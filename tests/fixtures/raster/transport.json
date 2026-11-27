@@ -1,0 +1,153 @@
+{
+  "source": "raster/asymmetric-rgba.png",
+  "source_sha256": "fb15219d0b84e22dca9967e5bde37f26a19dc7ee2de34cf8ccb34a6d300d0d71",
+  "source_url": "https://github.com/cyruscook/quanta/blob/main/tests/fixtures/raster/asymmetric-rgba.png",
+  "source_revision": "asymmetric-rgba-v1",
+  "license": "CC0-1.0",
+  "credit": "Quanta project synthetic chart",
+  "stage": "Document, display-referred RGB, output encoding",
+  "frame": "8 by 6 source, 4 by 3 observation frame, exact 3 by 2 output region",
+  "expected_derivation": "Chart construction, patch arithmetic, and optimistic head comparison",
+  "comparison": "Exact structured values across the Rust service, CLI, and MCP",
+  "steps": [
+    {
+      "id": "initial",
+      "command": "open",
+      "request": {"document": "$document", "source": "$source", "interpretation": "srgb-v1"},
+      "expect": {"/head": "$initial/revision/id"}
+    },
+    {
+      "id": "registry",
+      "command": "describe",
+      "request": {"document": "$document", "operation": "exposure", "version": 1},
+      "expect": {"/operation/type": "exposure", "/operation/version": 1, "/operation/parameters/0/units": "EV"}
+    },
+    {
+      "id": "preview",
+      "command": "render",
+      "request": {"document": "$document", "revision": "$initial/revision/id", "long_edge": 4},
+      "expect": {"/frame/width": 4, "/frame/height": 3}
+    },
+    {
+      "id": "mask",
+      "command": "mask",
+      "request": {
+        "document": "$document",
+        "frame": "$preview/frame/id",
+        "geometry": {"type": "rectangle", "x": 0, "y": 0, "width": 2, "height": 3, "feather": 0.5}
+      }
+    },
+    {
+      "id": "unknown_frame",
+      "command": "mask",
+      "request": {"document": "$document", "frame": "obsolete-frame", "geometry": {"type": "rectangle", "x": 0, "y": 0, "width": 1, "height": 1}},
+      "expect": {"/error/code": "frame_mismatch", "/error/field": "frame"},
+      "error": true
+    },
+    {
+      "id": "candidate",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$initial/revision/id",
+        "edits": [{"action": "insert", "node": {"id": "lift", "type": "exposure", "version": 1, "params": {"ev": 0.35}, "mask": "$mask/mask/id"}}]
+      }
+    },
+    {
+      "id": "repeated",
+      "command": "apply",
+      "request": "$candidate_request",
+      "expect": {"/revision/recipe_digest": "$candidate/revision/recipe_digest"}
+    },
+    {
+      "id": "before_failure",
+      "command": "describe",
+      "request": {"document": "$document"}
+    },
+    {
+      "id": "invalid",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$candidate/revision/id",
+        "edits": [
+          {"action": "set", "node_id": "lift", "params": {"ev": 0.25}},
+          {"action": "set", "node_id": "lift", "params": {"ev": 99}}
+        ]
+      },
+      "expect": {"/error/retryable": false, "/error/node_id": "lift"},
+      "error": true
+    },
+    {
+      "id": "after_failure",
+      "command": "describe",
+      "request": {"document": "$document"},
+      "expect": {"/revisions": "$before_failure/revisions", "/head": "$initial/revision/id"}
+    },
+    {
+      "id": "unsupported",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$initial/revision/id",
+        "edits": [{"action": "insert", "node": {"id": "balance", "type": "white_balance", "version": 1, "params": {}}}]
+      },
+      "expect": {"/error/code": "unsupported_operation", "/error/node_id": "balance"},
+      "error": true
+    },
+    {
+      "id": "region",
+      "command": "render",
+      "request": {
+        "document": "$document",
+        "revision": "$candidate/revision/id",
+        "region": {"x": 2, "y": 1, "width": 3, "height": 2}
+      },
+      "expect": {"/frame/width": 3, "/frame/height": 2}
+    },
+    {
+      "id": "measurement",
+      "command": "measure",
+      "request": {
+        "document": "$document",
+        "revision": "$candidate/revision/id",
+        "measurement": {"stage": "output", "mask": "$mask/mask/id"}
+      }
+    },
+    {
+      "id": "difference",
+      "command": "compare",
+      "request": {"document": "$document", "revision": "$initial/revision/id", "other_revision": "$candidate/revision/id"}
+    },
+    {
+      "id": "saved",
+      "command": "save",
+      "request": {"document": "$document", "revision": "$candidate/revision/id", "expected_head": "$initial/revision/id"}
+    },
+    {
+      "id": "conflict",
+      "command": "save",
+      "request": {"document": "$document", "revision": "$initial/revision/id", "expected_head": "$initial/revision/id"},
+      "expect": {"/error/code": "head_conflict", "/error/retryable": false},
+      "error": true
+    },
+    {
+      "id": "encoded",
+      "command": "export",
+      "request": {"document": "$document", "revision": "$candidate/revision/id", "destination": "$destination", "format": "png"}
+    },
+    {
+      "id": "destination_collision",
+      "command": "export",
+      "request": {"document": "$document", "revision": "$initial/revision/id", "destination": "$destination", "format": "png"},
+      "expect": {"/error/code": "destination_conflict", "/error/field": "destination"},
+      "error": true
+    },
+    {
+      "id": "reopened",
+      "command": "open",
+      "request": {"document": "$document"},
+      "expect": {"/head": "$candidate/revision/id", "/revision/recipe_digest": "$candidate/revision/recipe_digest"}
+    }
+  ]
+}

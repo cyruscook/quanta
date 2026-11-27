@@ -1,0 +1,115 @@
+use std::{fs::File, io::Read, sync::Arc};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use quanta_service::{Command, Service};
+use rmcp::{
+    ErrorData, RoleServer, ServerHandler, ServiceExt,
+    model::{
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
+        Implementation, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+        Tool,
+    },
+    service::{QuitReason, RequestContext},
+    transport::stdio,
+};
+use serde_json::{Value, json};
+
+struct Quanta(Arc<Service>);
+
+impl ServerHandler for Quanta {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("quanta-mcp", env!("CARGO_PKG_VERSION")))
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(
+            Command::ALL
+                .iter()
+                .map(|command| {
+                    Tool::new(
+                        format!("quanta_{}", command.name()),
+                        command.description(),
+                        command.input_schema(),
+                    )
+                })
+                .collect(),
+        ))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let command = request
+            .name
+            .strip_prefix("quanta_")
+            .and_then(|name| name.parse::<Command>().ok())
+            .ok_or_else(|| {
+                ErrorData::new(
+                    ErrorCode::METHOD_NOT_FOUND,
+                    format!("Unknown Quanta tool {}", request.name),
+                    None,
+                )
+            })?;
+        let arguments = Value::Object(request.arguments.unwrap_or_default());
+        let service = Arc::clone(&self.0);
+
+        // A running command may finish persisting its result after the client disconnects.
+        let result =
+            tokio::task::spawn_blocking(move || match service.execute(command, arguments) {
+                Ok(body) => {
+                    let images: Vec<_> = [
+                        "/preview",
+                        "/aligned_previews/left",
+                        "/aligned_previews/right",
+                    ]
+                    .into_iter()
+                    .filter_map(|pointer| body.pointer(pointer))
+                    .filter_map(inline_preview)
+                    .collect();
+                    let mut result = CallToolResult::structured(body);
+                    result.content.extend(images);
+                    result
+                }
+                Err(error) => CallToolResult::structured_error(json!({ "error": error })),
+            })
+            .await
+            .map_err(|error| {
+                ErrorData::internal_error(format!("Quanta worker failed: {error}"), None)
+            })?;
+        Ok(result.into())
+    }
+}
+
+fn inline_preview(preview: &Value) -> Option<ContentBlock> {
+    // Larger images remain available by their artifact path in structuredContent.
+    const MAX_INLINE_BYTES: u64 = 1024 * 1024;
+    let mime_type = preview.get("mime_type")?.as_str()?;
+    if mime_type != "image/png" {
+        return None;
+    }
+    let path = preview.get("path")?.as_str()?;
+    let mut bytes = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(MAX_INLINE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() <= MAX_INLINE_BYTES as usize)
+        .then(|| ContentBlock::image(STANDARD.encode(bytes), mime_type))
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let server = Quanta(Arc::new(Service::new())).serve(stdio()).await?;
+    if let QuitReason::JoinError(error) = server.waiting().await? {
+        return Err(error.into());
+    }
+    Ok(())
+}

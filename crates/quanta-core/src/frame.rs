@@ -1,0 +1,122 @@
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Rect {
+    pub fn fits(self, width: u32, height: u32) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self
+                .x
+                .checked_add(self.width)
+                .is_some_and(|end| end <= width)
+            && self
+                .y
+                .checked_add(self.height)
+                .is_some_and(|end| end <= height)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
+pub struct Frame {
+    pub id: String,
+    pub source_fingerprint: String,
+    pub revision: String,
+    pub width: u32,
+    pub height: u32,
+    pub region: Rect,
+    pub full_width: u32,
+    pub full_height: u32,
+    /// Maps continuous source coordinates (before orientation) to this frame.
+    /// For [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.
+    pub source_to_frame: [f64; 6],
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
+pub struct Mask {
+    pub id: String,
+    pub source_fingerprint: String,
+    pub frame: String,
+    /// Evaluates the stored shape in its original observation frame.
+    pub source_to_frame: [f64; 6],
+    pub kind: MaskKind,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MaskKind {
+    Rectangle {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        #[serde(default)]
+        feather: f64,
+    },
+    Ellipse {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        #[serde(default)]
+        feather: f64,
+    },
+    Polygon {
+        points: Vec<[f64; 2]>,
+        #[serde(default)]
+        feather: f64,
+    },
+    Gradient {
+        start: [f64; 2],
+        end: [f64; 2],
+    },
+    Brush {
+        points: Vec<[f64; 2]>,
+        radius: f64,
+        #[serde(default)]
+        feather: f64,
+    },
+    LuminanceRange {
+        min: f64,
+        max: f64,
+        #[serde(default)]
+        feather: f64,
+        upstream_revision: String,
+    },
+    Combine {
+        operation: MaskOperation,
+        left: String,
+        right: String,
+    },
+    Raster {
+        digest: String,
+        width: u32,
+        height: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskOperation {
+    Union,
+    Intersection,
+    Subtract,
+}
+
+impl MaskOperation {
+    pub fn coverage(self, left: f32, right: f32) -> f32 {
+        match self {
+            Self::Union => left.max(right),
+            Self::Intersection => left.min(right),
+            Self::Subtract => left * (1.0 - right),
+        }
+    }
+}

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "decoder": "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7",
+  "request": {"plane": 0},
+  "stage": "decoder_output_before_calibration",
+  "frame": "unoriented_full_sensor_plane",
+  "sample_order": "row-major unsigned 16-bit little-endian. Bayer has one sample per site. Linear RGB is interleaved R, G, B.",
+  "comparison": "Exact sample SHA-256 and exact numeric metadata",
+  "cases": [
+    {
+      "file": "portrait.dng",
+      "source_url": "https://images-assets.nasa.gov/image/S99-00858/S99-00858~small.jpg",
+      "source_revision": "S99-00858 small JPEG, SHA-256 48ec9cf67370232767b830a776f80372539b14d9695e7418bebea999eef9ae3c",
+      "license": "U.S. public domain (NASA photograph); fixture conversion CC0-1.0",
+      "credit": "NASA, official portrait of Eileen M. Collins, STS-93 commander; Quanta reference sensor conversion",
+      "sha256": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+      "sample_sha256": "b6b9b15c5e144784a1746057fd0c00141098769caaf605cad49f382d94579cc2",
+      "reference": "generate.py with Pillow 13.0.0 checks the source digest, resizes to 256x320, inverts sRGB, scales into the reference sensor range, and samples a 2x2 Bayer array with site calibration. Hash the packed strip independently of the Rust decoder.",
+      "expected": {
+        "mode": "uncompressed-16bit-bayer-v1",
+        "dimensions": [258, 322],
+        "active_area": [1, 1, 257, 321],
+        "orientation": 1,
+        "bayer": [2, 1, 1, 0],
+        "black_by_site": [67, 66, 65, 64],
+        "white_by_site": [16383, 16383, 16383, 16383],
+        "as_shot_gain": [2, 1, 1.5]
+      }
+    },
+    {
+      "file": "linear.dng",
+      "source_url": "generate.py",
+      "source_revision": "Quanta reference linear chart v1",
+      "license": "CC0-1.0",
+      "credit": "Quanta contributors",
+      "sha256": "b872bb8dc1b28eff9b69820d5fc734f7dd21f94e888bf019b6463318ac2e247a",
+      "sample_sha256": "bcfc93253745fb52304bcf28f19cdf06190db8d9392a9d8665221f661f90ed87",
+      "reference": "generate.py writes a direct numeric RGB ramp and one saturated sample per channel in the active area. Hash the packed strip independently of the Rust decoder.",
+      "expected": {
+        "mode": "uncompressed-16bit-linear-rgb-v1",
+        "dimensions": [7, 5],
+        "active_area": [1, 1, 6, 4],
+        "orientation": 6,
+        "black": [16, 32, 48],
+        "white": [4095, 8191, 16383],
+        "as_shot_gain": [2, 1, 1.5]
+      }
+    },
+    {
+      "file": "canon-7d.CR2",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/131/nice/Canon%20-%20EOS%207D%20-%20RAW%20%283%3A2%29.CR2",
+      "source_revision": "raw.pixls.us record 131, 2016-12-29",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Canon EOS 7D sample contributor",
+      "sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8",
+      "sample_sha256": "021193290ebe4ce067fdec35a697704c89bca4addd0c414c72398a08c309f75e",
+      "reference": "LibRaw 0.22.2 through rawpy 0.28.0, raw_image.astype('<u2').tobytes(order='C'). Use LibRaw for the inclusive active margins and the D65 XYZ-to-camera matrix. ExifTool 13.50 verifies the embedded Canon PerChannelBlackLevel (four sites), SpecularWhiteLevel and WB_RGGBLevelsAsShot. Divide the camera gain by green and preserve the image-plane Bayer origin.",
+      "expected": {
+        "mode": "full-size-14bit-bayer-v1",
+        "dimensions": [5360, 3516],
+        "active_area": [158, 52, 5360, 3516],
+        "orientation": 1,
+        "bayer": [1, 2, 0, 1],
+        "black_by_site": [2046, 2046, 2049, 2049],
+        "white_by_site": [11222, 11222, 11222, 11222],
+        "as_shot_gain": [2.115234375, 1, 1.48828125]
+      }
+    },
+    {
+      "file": "canon-7d-sraw.CR2",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/129/nice/Canon%20-%20EOS%207D%20-%20sRAW2%20%28sRAW%29%20%283%3A2%29.CR2",
+      "source_revision": "raw.pixls.us record 129, 2016-12-29",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Canon EOS 7D sample contributor",
+      "sha256": "3789b1ba5d880613104637c40a06619cd9f3b54b0cf62d2d95b9f9e885edcf6e",
+      "expected_error": {"code": "unsupported_recording_mode", "field": "source"}
+    }
+  ]
+}

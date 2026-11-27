@@ -1,0 +1,23 @@
+{
+  "id": "cpu-point-v1-raw-portrait-face",
+  "source": "portrait.dng",
+  "source_url": "https://images.nasa.gov/details/S99-00858",
+  "source_sha256": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+  "source_revision": "NASA S99-00858 small JPEG, SHA-256 48ec9cf67370232767b830a776f80372539b14d9695e7418bebea999eef9ae3c",
+  "credit": "NASA, official portrait of Eileen M. Collins, STS-93 commander; Quanta face and neck annotation",
+  "license": "U.S. public domain (NASA photograph); CC0-1.0 (fixture conversion and annotated outline)",
+  "stage": "Exact full-resolution sRGB render of the baseline revision",
+  "frame": {"width": 256, "height": 320, "orientation": 1},
+  "model_revision": "1",
+  "weights_sha256": "ee09def4e3938c0a582359435a141d006ff46da2085e945d74f812b38a999607",
+  "normalized_request": {
+    "model": "cpu-point-v1",
+    "positive_points": [[107.5, 82.5], [107.5, 65.5], [109.5, 97.5], [126.5, 87.5]],
+    "negative_points": [[157.5, 82.5], [103.5, 47.5], [125.5, 116.5]],
+    "seed": 0
+  },
+  "reference": "portrait-face-reference.png",
+  "reference_sha256": "f5ffd40bfe7a8918e3eea57417067f6429b9de02a3018753703ec5cff6ddbc94",
+  "reference_derivation": "Manually trace the face and neck on the 256 by 320 source image. Rasterize with generate_portrait_label.py and Pillow 13.0.0. The outline is independent of the model output.",
+  "minimum_iou": 0.7
+}
