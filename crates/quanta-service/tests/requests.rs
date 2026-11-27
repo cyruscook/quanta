@@ -49,3 +49,25 @@ fn export_distinguishes_render_quality_and_jpeg_quality() {
         "exact"
     );
 }
+
+#[test]
+fn disposable_artifact_paths_cannot_host_the_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("document");
+    let cache = document.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let source = cache.join("original.png");
+    let original = quanta_io::encode(1, 1, &[[0.1, 0.2, 0.3, 1.0]], &Default::default()).unwrap();
+    std::fs::write(&source, &original).unwrap();
+
+    let error = Service::new()
+        .execute(
+            Command::Open,
+            json!({"document": document, "source": source}),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, "invalid_source");
+    assert_eq!(error.field.as_deref(), Some("source"));
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    assert!(!document.join("manifest.json").exists());
+}

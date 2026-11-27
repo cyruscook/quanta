@@ -134,6 +134,14 @@ fn jpeg_export_has_deterministic_metadata_and_composites_transparency() {
     let receipt = export(&source, &destination, 8, 8, &transparent, &options).unwrap();
     let bytes = fs::read(&destination).unwrap();
     assert_eq!(bytes, encode(8, 8, &transparent, &options).unwrap());
+    let mut jpeg = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes)).unwrap();
+    let profile = image::ImageDecoder::icc_profile(&mut jpeg)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        &profile[24..36],
+        &[0x07, 0xd0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]
+    );
     assert_eq!(receipt.digest, sha256(&bytes));
     assert_eq!(receipt.alpha, Alpha::None);
     assert_eq!(receipt.quality, Some(100));

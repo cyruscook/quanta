@@ -5,7 +5,7 @@ use std::{
 };
 
 use image::{ExtendedColorType, ImageEncoder, codecs::jpeg::JpegEncoder};
-use moxcms::{ColorDateTime, ColorProfile};
+use moxcms::ColorProfile;
 use quanta_core::{Alpha, Error, QResult, sha256};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -278,16 +278,11 @@ fn quantize(sample: f32, max_value: u16) -> u16 {
 }
 
 fn output_icc() -> QResult<Vec<u8>> {
-    let mut profile = ColorProfile::new_srgb();
-    profile.creation_date_time = ColorDateTime {
-        year: 2000,
-        month: 1,
-        day_of_the_month: 1,
-        hours: 0,
-        minutes: 0,
-        seconds: 0,
-    };
-    profile.encode().map_err(encode_error)
+    let mut profile = ColorProfile::new_srgb().encode().map_err(encode_error)?;
+    // moxcms 0.8.1 writes the current time at ICC header bytes 24 through 35.
+    // The generated profile has an unset profile ID, so normalizing this date is sufficient.
+    profile[24..36].copy_from_slice(&[0x07, 0xd0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+    Ok(profile)
 }
 
 fn validate_encoded(

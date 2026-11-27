@@ -6,17 +6,41 @@ use image::{
 };
 use moxcms::{ColorProfile, DataColorSpace, Layout, RenderingIntent, TransformOptions};
 use quanta_core::{Alpha, Error, InputDomain, Interpretation, QResult, Transfer, sha256};
+use zune_core::{bytestream::ZCursor, options::DecoderOptions};
 
 use crate::{
     DecodedImage, DecodedPixels, ImageInfo, LINEAR_SRGB, SRGB, check_dimensions, decode_error,
     unsupported,
 };
 
-const JPEG_DECODER: &str = "image-0.25.10/jpeg";
+const JPEG_DECODER: &str = "image-0.25.10/zune-jpeg-0.5.15";
 const PNG_DECODER: &str = "image-0.25.10/png-0.18.1";
 const ICC_TRANSFORM: &str = "moxcms-0.8.1/relative-colorimetric-f32-v1";
 
 pub(crate) fn decode_jpeg(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> {
+    let mut header_decoder = zune_jpeg::JpegDecoder::new_with_options(
+        ZCursor::new(bytes),
+        DecoderOptions::default()
+            .set_strict_mode(false)
+            .set_max_width(usize::MAX)
+            .set_max_height(usize::MAX),
+    );
+    header_decoder.decode_headers().map_err(decode_error)?;
+    let info = header_decoder
+        .info()
+        .ok_or_else(|| decode_error("Missing JPEG header"))?;
+    if info.multi_picture_information.is_some() || !info.gain_map_info.is_empty() {
+        return Err(Error::new(
+            "unsupported_plane",
+            "Multipicture JPEG and JPEG HDR gain-map planes are outside the supported codec matrix",
+        )
+        .field("plane"));
+    }
+    if !matches!(info.components, 1 | 3) {
+        return Err(unsupported(
+            "JPEG supports grayscale and RGB color channels",
+        ));
+    }
     let decoder = JpegDecoder::new(Cursor::new(bytes)).map_err(decode_error)?;
     decode_raster(
         decoder,
@@ -48,6 +72,13 @@ pub(crate) fn decode_png(bytes: &[u8], requested: Option<&str>) -> QResult<Decod
                 .field("interpretation"),
         );
     }
+    if info.icc_profile.is_none() && has_png_profile_chunk(&bytes[8..]) {
+        return Err(Error::new(
+            "invalid_profile",
+            "PNG contains an invalid embedded ICC chunk",
+        )
+        .field("interpretation.profile"));
+    }
     let bit_depth = info.bit_depth as u8;
     let srgb_chromaticities =
         png::SourceChromaticities::new((0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06));
@@ -61,6 +92,28 @@ pub(crate) fn decode_png(bytes: &[u8], requested: Option<&str>) -> QResult<Decod
     let decoder =
         PngDecoder::with_limits(Cursor::new(bytes), Limits::default()).map_err(decode_error)?;
     decode_raster(decoder, "png", PNG_DECODER, bit_depth, color, requested)
+}
+
+// The PNG crate intentionally ignores decompression errors inside iCCP. Detect the
+// chunk itself so malformed embedded profiles cannot silently select an untagged fallback.
+fn has_png_profile_chunk(mut chunks: &[u8]) -> bool {
+    while let Some(header) = chunks.get(..8) {
+        match &header[4..] {
+            b"iCCP" => return true,
+            b"IDAT" | b"IEND" => return false,
+            _ => {}
+        }
+        let length = u32::from_be_bytes([header[0], header[1], header[2], header[3]]);
+        let next = u64::from(length) + 12;
+        let Ok(next) = usize::try_from(next) else {
+            return false;
+        };
+        let Some(remaining) = chunks.get(next..) else {
+            return false;
+        };
+        chunks = remaining;
+    }
+    false
 }
 
 #[derive(Default)]

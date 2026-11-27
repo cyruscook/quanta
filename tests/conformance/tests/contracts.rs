@@ -541,6 +541,14 @@ async fn raw_portrait_real_worker_acceptance() {
             .expect("RAW portrait replay reference manifest"),
     )
     .unwrap();
+    let labeled_case: Value = serde_json::from_slice(
+        &fs::read(fixture(
+            reference["segmentation_reference"].as_str().unwrap(),
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(reference["source_sha256"], labeled_case["source_sha256"]);
     let source = fixture(reference["source"].as_str().unwrap());
     assert!(
         source.is_file(),
@@ -588,23 +596,18 @@ async fn raw_portrait_real_worker_acceptance() {
         .success();
     assert_eq!(first_preview["frame"]["width"], 256);
     assert_eq!(first_preview["frame"]["height"], 320);
-    let segment_request = json!({
-        "document": document,
-        "revision": baseline,
-        "frame": first_preview["frame"]["id"],
-        "model": reference["segmentation"]["model"],
-        "positive_points": reference["segmentation"]["positive_points"],
-        "negative_points": reference["segmentation"]["negative_points"],
-        "seed": reference["segmentation"]["seed"],
-        "idempotency_key": "face-1"
-    });
+    let mut segment_request = labeled_case["normalized_request"].clone();
+    segment_request["document"] = json!(document);
+    segment_request["revision"] = json!(baseline);
+    segment_request["frame"] = first_preview["frame"]["id"].clone();
+    segment_request["idempotency_key"] = json!("face-1");
     let segmented = cli
         .call(Command::Segment, segment_request.clone(), &online)
         .await
         .success();
     assert_eq!(
         segmented["metadata"]["model"]["weights_sha256"],
-        reference["segmentation"]["weights_sha256"]
+        labeled_case["weights_sha256"]
     );
     let mask = segmented["mask_ids"][0]
         .as_str()
@@ -629,6 +632,15 @@ async fn raw_portrait_real_worker_acceptance() {
         .await
         .success();
     assert_eq!(overlay["preview"]["mime_type"], "image/png");
+    let coverage = cli
+        .call(
+            Command::Render,
+            json!({"document": document, "revision": baseline, "coverage": mask}),
+            &online,
+        )
+        .await
+        .success();
+    assert_labeled_coverage(&coverage, &labeled_case);
     let first = cli
         .call(
             Command::Apply,
@@ -736,12 +748,12 @@ async fn raw_portrait_real_worker_acceptance() {
     assert!(
         mask_pixels
             .chunks_exact(16)
-            .any(|pixel| f32::from_le_bytes(pixel[..4].try_into().unwrap()) == 0.0)
+            .any(|pixel| coverage_value(pixel) == 0.0)
     );
     assert!(
         mask_pixels
             .chunks_exact(16)
-            .any(|pixel| f32::from_le_bytes(pixel[..4].try_into().unwrap()) > 0.0)
+            .any(|pixel| coverage_value(pixel) > 0.0)
     );
     assert_eq!(exact["frame"]["width"], width);
     assert_eq!(exact["frame"]["height"], height);
@@ -775,6 +787,37 @@ async fn raw_portrait_real_worker_acceptance() {
         "RAW portrait replay head {head}, mask {mask_digest}, pixels {}",
         full_original["pixel_digest"]
     );
+}
+
+fn assert_labeled_coverage(render: &Value, labeled_case: &Value) {
+    let label = labeled_case["reference"].as_str().unwrap();
+    let label_bytes = fs::read(fixture(&format!("raw/{label}"))).unwrap();
+    assert_eq!(labeled_case["reference_sha256"], sha256(&label_bytes));
+    let label = image::load_from_memory(&label_bytes).unwrap().to_luma8();
+    assert_eq!(render["frame"]["width"], label.width());
+    assert_eq!(render["frame"]["height"], label.height());
+
+    let actual = packed_pixels(render);
+    assert_eq!(actual.len(), label.len() * 16);
+    let mut intersection = 0;
+    let mut union = 0;
+    for (pixel, labeled) in actual.chunks_exact(16).zip(label.as_raw()) {
+        let covered = coverage_value(pixel) > 0.5;
+        let expected = *labeled > 127;
+        intersection += usize::from(covered && expected);
+        union += usize::from(covered || expected);
+    }
+    assert!(union > 0);
+    let iou = intersection as f64 / union as f64;
+    let minimum = labeled_case["minimum_iou"].as_f64().unwrap();
+    assert!(
+        iou >= minimum,
+        "portrait mask IoU {iou:.3} is below {minimum:.3}"
+    );
+}
+
+fn coverage_value(pixel: &[u8]) -> f32 {
+    f32::from_le_bytes(pixel[..4].try_into().unwrap())
 }
 
 fn packed_pixels(render: &Value) -> Vec<u8> {

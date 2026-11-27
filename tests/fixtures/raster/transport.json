@@ -120,6 +120,18 @@
       "request": {"document": "$document", "revision": "$initial/revision/id", "other_revision": "$candidate/revision/id"}
     },
     {
+      "id": "aligned",
+      "command": "compare",
+      "request": {"document": "$document", "revision": "$initial/revision/id", "other_revision": "$candidate/revision/id", "mode": "aligned"},
+      "expect": {"/mode": "aligned", "/aligned_previews/left/mime_type": "image/png", "/aligned_previews/right/mime_type": "image/png"}
+    },
+    {
+      "id": "statistics",
+      "command": "compare",
+      "request": {"document": "$document", "revision": "$initial/revision/id", "other_revision": "$candidate/revision/id", "mode": "statistics"},
+      "expect": {"/mode": "statistics"}
+    },
+    {
       "id": "saved",
       "command": "save",
       "request": {"document": "$document", "revision": "$candidate/revision/id", "expected_head": "$initial/revision/id"}

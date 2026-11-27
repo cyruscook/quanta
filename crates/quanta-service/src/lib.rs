@@ -64,14 +64,16 @@ impl Service {
                 {
                     return Err(open_interpretation_error("plane"));
                 }
-                if let Some(interpretation) = request.interpretation.as_deref() {
-                    if Some(interpretation) != manifest.source.interpretation_override.as_deref() {
-                        return Err(open_interpretation_error("interpretation"));
-                    }
+                if let Some(interpretation) = request.interpretation.as_deref()
+                    && Some(interpretation) != manifest.source.interpretation_override.as_deref()
+                {
+                    return Err(open_interpretation_error("interpretation"));
                 }
                 match (request.relink, request.source) {
                     (true, Some(source)) => {
-                        store.relink(canonical_source(&source)?)?;
+                        let locator = canonical_source(&source)?;
+                        require_source_outside_managed_paths(store.root(), &locator)?;
+                        store.relink(locator)?;
                     }
                     (true, None) => {
                         return Err(Error::new(
@@ -97,6 +99,9 @@ impl Service {
             Err(error) if error.code == "document_not_found" && !request.relink => {
                 let source = request.source.ok_or(error)?;
                 let locator = canonical_source(&source)?;
+                if let Ok(document) = request.document.canonicalize() {
+                    require_source_outside_managed_paths(&document, &locator)?;
+                }
                 let bytes = read_source(&locator)?;
                 let decoded =
                     quanta_io::decode(&bytes, request.plane, request.interpretation.as_deref())?;
@@ -281,6 +286,36 @@ fn open_interpretation_error(field: &str) -> Error {
         "A reopened document uses the interpretation and plane recorded at creation",
     )
     .field(field)
+}
+
+fn require_source_outside_managed_paths(document: &Path, locator: &Path) -> Result<()> {
+    if is_managed_path(document, locator) {
+        return Err(Error::new(
+            "invalid_source",
+            "The source overlaps files managed by the document store",
+        )
+        .field("source")
+        .detail("locator", locator.display().to_string()));
+    }
+    Ok(())
+}
+
+fn is_managed_path(document: &Path, path: &Path) -> bool {
+    path.strip_prefix(document)
+        .ok()
+        .and_then(|relative| relative.components().next())
+        .and_then(|component| component.as_os_str().to_str())
+        .is_some_and(|name| {
+            [".lock", "manifest.json", "blobs", "cache"]
+                .iter()
+                .any(|protected| {
+                    if cfg!(windows) {
+                        name.eq_ignore_ascii_case(protected)
+                    } else {
+                        name == *protected
+                    }
+                })
+        })
 }
 
 fn read_source(path: &Path) -> Result<Vec<u8>> {

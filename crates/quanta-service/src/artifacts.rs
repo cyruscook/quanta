@@ -67,6 +67,11 @@ fn artifact(
 ) -> Result<PathBuf> {
     let cache = document.join("cache");
     fs::create_dir_all(&cache).map_err(cache_error)?;
+    if !fs::symlink_metadata(&cache).map_err(cache_error)?.is_dir() {
+        return Err(cache_error(
+            "The artifact cache must be a directory within the document",
+        ));
+    }
     let path = cache.join(format!("{digest}.{suffix}"));
     let mut temp = NamedTempFile::new_in(&cache).map_err(cache_error)?;
     write(temp.as_file_mut()).map_err(cache_error)?;

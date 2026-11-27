@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verify the distributed CPU renderer, fitted segmentation model, and RAW camera matrix.
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
+cd "$(dirname "$0")/.."
 export QUANTA_RAW_CACHE="${QUANTA_RAW_CACHE:-$PWD/target/raw-corpus}"
 python3 tests/fixtures/raw/fetch_large.py "$QUANTA_RAW_CACHE"
 cargo build --workspace --release --locked

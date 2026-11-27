@@ -531,3 +531,51 @@ impl CutGraph {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CutGraph;
+
+    #[test]
+    fn residual_cut_matches_exhaustive_minimum() {
+        const SOURCE: usize = 4;
+        const SINK: usize = 5;
+        let links = [
+            (SOURCE, 0, 13, 0),
+            (SOURCE, 1, 8, 0),
+            (0, 1, 5, 1),
+            (0, 2, 6, 4),
+            (1, 2, 3, 2),
+            (1, 3, 3, 1),
+            (2, 3, 5, 5),
+            (2, SINK, 4, 0),
+            (3, SINK, 17, 0),
+        ];
+        let mut cut = CutGraph::new(6);
+        for (from, to, forward, backward) in links {
+            cut.edge(from, to, forward, backward);
+        }
+        let solved = cut.foreground(SOURCE, SINK);
+        let cost = |foreground: &[bool]| {
+            links
+                .iter()
+                .map(
+                    |&(from, to, forward, backward)| match (foreground[from], foreground[to]) {
+                        (true, false) => forward,
+                        (false, true) => backward,
+                        _ => 0,
+                    },
+                )
+                .sum::<i32>()
+        };
+        let minimum = (0..16)
+            .map(|bits| {
+                let foreground: [bool; 6] =
+                    std::array::from_fn(|index| index == SOURCE || bits & (1 << index) != 0);
+                cost(&foreground)
+            })
+            .min();
+        assert!(solved[SOURCE] && !solved[SINK]);
+        assert_eq!(Some(cost(&solved)), minimum);
+    }
+}

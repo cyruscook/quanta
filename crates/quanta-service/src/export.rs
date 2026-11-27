@@ -4,7 +4,7 @@ use quanta_core::{Error, Result};
 use quanta_render::OutputProfile;
 use quanta_store::Store;
 
-use crate::{ExportRequest, ExportResult, RenderContext, Service};
+use crate::{ExportRequest, ExportResult, RenderContext, Service, is_managed_path};
 
 impl Service {
     pub fn export(&self, request: ExportRequest) -> Result<ExportResult> {
@@ -85,7 +85,7 @@ fn resolve_destination(destination: &Path) -> Result<PathBuf> {
 fn protect_store(document: &Path, destination: &Path) -> Result<()> {
     let existing = destination.canonicalize().ok();
     for path in std::iter::once(destination).chain(existing.as_deref()) {
-        if document_entry(document, path) {
+        if is_managed_path(document, path) {
             return Err(Error::new(
                 "protected_destination",
                 "The destination overlaps files managed by the document store",
@@ -95,22 +95,4 @@ fn protect_store(document: &Path, destination: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn document_entry(document: &Path, path: &Path) -> bool {
-    path.strip_prefix(document)
-        .ok()
-        .and_then(|relative| relative.components().next())
-        .and_then(|component| component.as_os_str().to_str())
-        .is_some_and(|name| {
-            [".lock", "manifest.json", "blobs", "cache"]
-                .iter()
-                .any(|protected| {
-                    if cfg!(windows) {
-                        name.eq_ignore_ascii_case(protected)
-                    } else {
-                        name == *protected
-                    }
-                })
-        })
 }
