@@ -1,0 +1,51 @@
+{
+  "credit": "Quanta contributors",
+  "license": "CC0-1.0",
+  "revision": 1,
+  "source": "generate.py",
+  "oracle": "Pillow 13.0.0, Little CMS 2.19, relative colorimetric RGB8",
+  "request": "Decode embedded ICC to the display sRGB working encoding",
+  "expected_rgb8": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      75,
+      75,
+      75
+    ],
+    [
+      137,
+      188,
+      225
+    ],
+    [
+      187,
+      99,
+      56
+    ],
+    [
+      255,
+      0,
+      0
+    ],
+    [
+      255,
+      255,
+      255
+    ]
+  ],
+  "tolerance_codes": 1,
+  "cases": [
+    {
+      "file": "linear-rgb.png",
+      "sha256": "c3d6eb7718ae57c3b13dda630e02e5f64b397e5e10543701f077a23fd25a2812"
+    },
+    {
+      "file": "invalid-rgb.png",
+      "sha256": "7b796e988c5e37f7c4ae80c66129a239aa027c3ad0cd599d38c7abc384acb0f6"
+    }
+  ]
+}

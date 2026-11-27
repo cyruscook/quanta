@@ -1,0 +1,123 @@
+{
+  "credit": "Quanta contributors",
+  "license": "CC0-1.0",
+  "revision": 1,
+  "upstream_scenario": "https://github.com/recurser/exif-orientation-examples/tree/219294e144531b0c01247913cb58b6f5531b5081",
+  "source": "Project-owned asymmetric geometric charts; see generate.py.",
+  "request": "Open with named untagged fallback, then export at original dimensions as PNG.",
+  "expected": "Upright sRGB quadrant-center colors within 2 quantization levels of the chart.",
+  "cases": [
+    {
+      "file": "landscape-1.jpg",
+      "sha256": "8ff8b23308c588854fbde4b05b2fdbf368ec2cd3197cab366d02dd6b5e2978ec",
+      "orientation": 1,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "landscape-2.jpg",
+      "sha256": "2eb202e2a1d4413b35cac4b1dc20d348fe84ff3d7d5d3cd464b85f0521ff7d64",
+      "orientation": 2,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "landscape-3.jpg",
+      "sha256": "6f2d13b35edcd88239d7de349f37fb0f056d70ee4b5aa32c88ac701fc75d7dc4",
+      "orientation": 3,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "landscape-4.jpg",
+      "sha256": "3881f83aae62eab165e2ee7b37b1e2875c6956eca47dd92a07bfeb335bba5527",
+      "orientation": 4,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "landscape-5.jpg",
+      "sha256": "1ec54e97206a479da870a8ab5f0321eb8c62f2a7ca6b0db70d2e84c69eb5e92f",
+      "orientation": 5,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "landscape-6.jpg",
+      "sha256": "1061fb210dd72ed862fede3f824c4bd553c21071da815fa0119fe27d742c135f",
+      "orientation": 6,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "landscape-7.jpg",
+      "sha256": "46ecb8cfc4ce5e8883934c5ac9113fd5c4ad9cfbd040a97b395cf4292eb083e6",
+      "orientation": 7,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "landscape-8.jpg",
+      "sha256": "e209b5e8fbfc7018eb2852a906878b230b3038d6f2849b7add7d25ee43e7928b",
+      "orientation": 8,
+      "width": 48,
+      "height": 32
+    },
+    {
+      "file": "portrait-1.jpg",
+      "sha256": "becb5605ba217cff1737771e09ce7b7a9e55cbdbb79f4a850e3d8c0505473b55",
+      "orientation": 1,
+      "width": 32,
+      "height": 48
+    },
+    {
+      "file": "portrait-2.jpg",
+      "sha256": "91bccda222cf1cef51e3cfceab9843b2f6715f4f2d95573c5570a808f48f466f",
+      "orientation": 2,
+      "width": 32,
+      "height": 48
+    },
+    {
+      "file": "portrait-3.jpg",
+      "sha256": "6bc86c3a4b439029fa73802e5c64dcc108d7096207c2f09123d9a0545aa5f5ee",
+      "orientation": 3,
+      "width": 32,
+      "height": 48
+    },
+    {
+      "file": "portrait-4.jpg",
+      "sha256": "75dce155949c96c9a2f40f8295427f443692e17a73b7a06bda56a00a23179779",
+      "orientation": 4,
+      "width": 32,
+      "height": 48
+    },
+    {
+      "file": "portrait-5.jpg",
+      "sha256": "72b015089ed01297f3fe77a1e1a6a8bdd12b417af2e1c7c3de55d2ad801c1644",
+      "orientation": 5,
+      "width": 32,
+      "height": 48
+    },
+    {
+      "file": "portrait-6.jpg",
+      "sha256": "3cc70b9f5b8bad71b0103c9332fa5513f97714640e8a1ecf205ef9ce4a6bc1ae",
+      "orientation": 6,
+      "width": 32,
+      "height": 48
+    },
+    {
+      "file": "portrait-7.jpg",
+      "sha256": "7d80ced6b2788aa32d5daf5e29568cf61892227e293e30a7a811b3c93221755d",
+      "orientation": 7,
+      "width": 32,
+      "height": 48
+    },
+    {
+      "file": "portrait-8.jpg",
+      "sha256": "f62f25897bc69dcc3ac0addd03965fc2dc925e23a166e4e978c610b3b5567ef8",
+      "orientation": 8,
+      "width": 32,
+      "height": 48
+    }
+  ]
+}

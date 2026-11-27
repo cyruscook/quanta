@@ -1,0 +1,198 @@
+{
+  "credit": "Willem van Schaik",
+  "license": "PngSuite.LICENSE",
+  "source": "https://github.com/image-rs/image-png/tree/b2f10c6a7e3127d4aaf231f3eae731a33e6eb0bc/tests/pngsuite",
+  "derivation": "Decoded by Pillow 13.0.0; 16-bit samples compared within one 8-bit code value.",
+  "request": "decode the sole plane; sample declared coordinates before the view transform",
+  "cases": [
+    {
+      "file": "basi2c08.png",
+      "sha256": "b2690d4475cdc39faf5a7d2de20de4e14eb96c6360fa791ec2003b4085ecacde",
+      "samples": [
+        {
+          "x": 0,
+          "y": 0,
+          "rgba8": [
+            255,
+            255,
+            255,
+            255
+          ]
+        },
+        {
+          "x": 11,
+          "y": 17,
+          "rgba8": [
+            212,
+            255,
+            255,
+            255
+          ]
+        },
+        {
+          "x": 31,
+          "y": 31,
+          "rgba8": [
+            0,
+            0,
+            0,
+            255
+          ]
+        },
+        {
+          "x": 0,
+          "y": 31,
+          "rgba8": [
+            31,
+            31,
+            31,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "file": "basn3p08.png",
+      "sha256": "d58256cd2eb16b5740d4c1403d25ce43d8dd03e270627ab709d2fb141e3d904c",
+      "samples": [
+        {
+          "x": 0,
+          "y": 0,
+          "rgba8": [
+            1,
+            0,
+            0,
+            255
+          ]
+        },
+        {
+          "x": 11,
+          "y": 17,
+          "rgba8": [
+            255,
+            255,
+            17,
+            255
+          ]
+        },
+        {
+          "x": 31,
+          "y": 31,
+          "rgba8": [
+            255,
+            254,
+            255,
+            255
+          ]
+        },
+        {
+          "x": 0,
+          "y": 31,
+          "rgba8": [
+            255,
+            254,
+            254,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "file": "basn6a16.png",
+      "sha256": "8f9d81060aebf4576461403c5057de7f23f73157016b659402b906df805845aa",
+      "samples": [
+        {
+          "x": 0,
+          "y": 0,
+          "rgba8": [
+            255,
+            255,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 11,
+          "y": 17,
+          "rgba8": [
+            255,
+            85,
+            0,
+            181
+          ]
+        },
+        {
+          "x": 31,
+          "y": 31,
+          "rgba8": [
+            0,
+            0,
+            255,
+            0
+          ]
+        },
+        {
+          "x": 0,
+          "y": 31,
+          "rgba8": [
+            255,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "file": "tbbn3p08.png",
+      "sha256": "8eb43a6020fda8ed7c8c9b88b974ef794ee8452db29212ae7e5c11003bfd76a3",
+      "samples": [
+        {
+          "x": 0,
+          "y": 0,
+          "rgba8": [
+            255,
+            255,
+            255,
+            0
+          ]
+        },
+        {
+          "x": 11,
+          "y": 17,
+          "rgba8": [
+            0,
+            198,
+            0,
+            255
+          ]
+        },
+        {
+          "x": 31,
+          "y": 31,
+          "rgba8": [
+            255,
+            255,
+            255,
+            0
+          ]
+        },
+        {
+          "x": 0,
+          "y": 31,
+          "rgba8": [
+            255,
+            255,
+            255,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "file": "xhdn0g08.png",
+      "sha256": "318864720c8fc0dbe4884035f2183cc3bd3d92ec60d447879982942600e9fe2e",
+      "invalid": true
+    }
+  ]
+}
