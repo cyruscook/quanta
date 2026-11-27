@@ -7,3 +7,5 @@ The RAW adapter uses the unmodified rawler source. The source archive includes i
 The optional SAM 3.1 worker uses a separately installed inference environment. Obtain model weights from the model publisher under its access terms. The source bundle contains the integration and reference fixtures. Fixture credits and redistribution terms are recorded alongside each corpus.
 
 The rawspeed.rs decoder entry point at `c3ff3a9af8777a61294585dcf6f6dcf8d7b5bedc` selects its headerless-data demuxer. Quanta uses rawler 0.8.0 at `ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7` for container inspection and packed samples. The Canon reference compares the sample plane against LibRaw and its calibration tags against ExifTool. [RAW fixture references](../tests/fixtures/raw/manifest.json)
+
+For a GitHub release, create a draft for the version, then push its matching `v` tag. The tag workflow runs the optimized acceptance suite and builds the vendored archive from that tag. It attaches the archive and its checksum to the draft. Publish after the workflow succeeds.
