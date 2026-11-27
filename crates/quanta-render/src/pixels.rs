@@ -1,0 +1,438 @@
+use quanta_core::{Alpha, Error, InputDomain, QResult, Recipe, Transfer};
+use quanta_io::{DecodedImage, DecodedPixels, RawLayout, RawPlane};
+
+use crate::geometry::{Affine, Geometry};
+use crate::{OutputProfile, SharpenSettings, number, pixel_center, pixel_count};
+
+pub(crate) fn allocate_pixels(length: usize) -> QResult<Vec<[f32; 4]>> {
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(length)
+        .map_err(|_| allocation_error())?;
+    pixels.resize(length, [0.0; 4]);
+    Ok(pixels)
+}
+
+pub(crate) fn allocation_error() -> Error {
+    Error::new(
+        "render_error",
+        "Insufficient memory for the requested pixel grid",
+    )
+    .field("resolution")
+}
+
+pub(crate) fn build_working_pixels(
+    decoded: &DecodedImage,
+    recipe: &Recipe,
+) -> QResult<Vec<[f32; 4]>> {
+    let input = &recipe.source.interpretation;
+    let count = pixel_count(input.width, input.height)?;
+    match (&decoded.pixels, input.domain) {
+        (
+            DecodedPixels::Raster(samples),
+            InputDomain::DisplayReferred | InputDomain::SceneLinear,
+        ) => {
+            if samples.len() != count {
+                return Err(invalid_source(
+                    "Decoded raster length does not match the recorded dimensions",
+                ));
+            }
+            let mut output = allocate_pixels(count)?;
+            for (source, pixel) in samples.iter().zip(&mut output) {
+                if !source.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&source[3]) {
+                    return Err(invalid_source(
+                        "Decoded raster contains a nonfinite sample or invalid alpha",
+                    ));
+                }
+                let alpha = if input.alpha == Alpha::None {
+                    1.0
+                } else {
+                    source[3]
+                };
+                let mut rgb = [source[0], source[1], source[2]];
+                if input.alpha == Alpha::Premultiplied {
+                    rgb = if alpha > 0.0 {
+                        rgb.map(|v| v / alpha)
+                    } else {
+                        [0.0; 3]
+                    };
+                }
+                rgb = match (input.transfer, input.domain) {
+                    (Transfer::Srgb, InputDomain::SceneLinear) => rgb.map(srgb_to_linear),
+                    (Transfer::Linear, InputDomain::DisplayReferred) => rgb.map(linear_to_srgb),
+                    _ => rgb,
+                };
+                *pixel = [rgb[0], rgb[1], rgb[2], alpha];
+            }
+            Ok(output)
+        }
+        (DecodedPixels::Raw(plane), InputDomain::Raw) => raw_working_pixels(plane, recipe),
+        _ => Err(invalid_source(
+            "Decoded pixel layout is incompatible with the recorded domain",
+        )),
+    }
+}
+
+fn invalid_source(message: &str) -> Error {
+    Error::new("invalid_source", message).field("source")
+}
+
+pub(crate) fn validate_raw(plane: &RawPlane, width: u32, height: u32) -> QResult<()> {
+    let [left, top, right, bottom] = plane.active_area;
+    if right.checked_sub(left) != Some(width)
+        || bottom.checked_sub(top) != Some(height)
+        || right > plane.width
+        || bottom > plane.height
+        || width == 0
+        || height == 0
+    {
+        return Err(invalid_source(
+            "Decoded RAW active area does not match the recorded source",
+        ));
+    }
+    let channels = match plane.layout {
+        RawLayout::Bayer(cfa) => {
+            if width < 2
+                || height < 2
+                || cfa.iter().any(|&c| c > 2)
+                || cfa.iter().filter(|&&c| c == 0).count() != 1
+                || cfa.iter().filter(|&&c| c == 2).count() != 1
+                || cfa[0] == cfa[1]
+                || cfa[0] == cfa[2]
+                || cfa[1] == cfa[3]
+                || cfa[2] == cfa[3]
+            {
+                return Err(invalid_source("Unsupported Bayer pattern or active area"));
+            }
+            1
+        }
+        RawLayout::LinearRgb => 3,
+    };
+    let expected = u64::from(plane.width)
+        .checked_mul(u64::from(plane.height))
+        .and_then(|count| count.checked_mul(channels));
+    if expected != Some(plane.samples.len() as u64) {
+        return Err(invalid_source(
+            "Decoded RAW sample count does not match the plane layout",
+        ));
+    }
+    let valid_levels = |black: f32, white: f32| {
+        black.is_finite() && white.is_finite() && black >= 0.0 && white > black
+    };
+    if let RawLayout::Bayer(cfa) = plane.layout {
+        for (site, color) in cfa.into_iter().enumerate() {
+            let (black, white) = levels(plane, color as usize, Some(site));
+            if !valid_levels(black, white) {
+                return Err(invalid_source("Invalid Bayer-site black or white level"));
+            }
+        }
+    } else {
+        for channel in 0..3 {
+            let (black, white) = levels(plane, channel, None);
+            if !valid_levels(black, white) {
+                return Err(invalid_source("Invalid RAW channel black or white level"));
+            }
+        }
+    }
+    if plane
+        .as_shot_wb
+        .iter()
+        .any(|gain| !gain.is_finite() || *gain <= 0.0)
+        || plane.camera_to_xyz.iter().flatten().any(|v| !v.is_finite())
+    {
+        return Err(invalid_source("Invalid RAW white balance or camera matrix"));
+    }
+    Ok(())
+}
+
+fn site_index(x: u32, y: u32) -> usize {
+    ((y % 2) * 2 + x % 2) as usize
+}
+
+fn levels(plane: &RawPlane, channel: usize, site: Option<usize>) -> (f32, f32) {
+    let black = site
+        .and_then(|index| plane.bayer_black_levels.map(|levels| levels[index]))
+        .unwrap_or(plane.black_levels[channel]);
+    let white = site
+        .and_then(|index| plane.bayer_white_levels.map(|levels| levels[index]))
+        .unwrap_or(plane.white_levels[channel]);
+    (black, white)
+}
+
+pub(crate) fn raw_site(plane: &RawPlane, x: u32, y: u32, channel: usize) -> (f32, f32, f32) {
+    let index = y as usize * plane.width as usize + x as usize;
+    let (index, site) = match plane.layout {
+        RawLayout::Bayer(_) => (index, Some(site_index(x, y))),
+        RawLayout::LinearRgb => (index * 3 + channel, None),
+    };
+    let (black, white) = levels(plane, channel, site);
+    (f32::from(plane.samples[index]), black, white)
+}
+
+fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]>> {
+    let input = &recipe.source.interpretation;
+    validate_raw(plane, input.width, input.height)?;
+    let count = pixel_count(input.width, input.height)?;
+    let mut output = allocate_pixels(count)?;
+    let mut white_balance = plane.as_shot_wb;
+    for node in recipe
+        .operations
+        .iter()
+        .filter(|node| node.kind == "white_balance")
+    {
+        for (gain, name) in white_balance.iter_mut().zip(["red", "green", "blue"]) {
+            *gain *= number(node, name)? as f32;
+        }
+    }
+    let [left, top, _, _] = plane.active_area;
+    for (index, pixel) in output.iter_mut().enumerate() {
+        let x = left + (index % input.width as usize) as u32;
+        let y = top + (index / input.width as usize) as u32;
+        let mut camera = match plane.layout {
+            RawLayout::Bayer(cfa) => demosaic(plane, cfa, x, y),
+            RawLayout::LinearRgb => [0, 1, 2].map(|channel| calibrated(plane, x, y, channel)),
+        };
+        for (sample, gain) in camera.iter_mut().zip(white_balance) {
+            *sample *= gain;
+        }
+        let xyz = matrix(plane.camera_to_xyz, camera);
+        let rgb = matrix(
+            [
+                [3.240_454_2, -1.537_138_5, -0.498_531_4],
+                [-0.969_266, 1.876_010_8, 0.041_556],
+                [0.055_643_4, -0.204_025_9, 1.057_225_2],
+            ],
+            xyz,
+        );
+        if rgb.iter().any(|value| !value.is_finite()) {
+            return Err(invalid_source(
+                "RAW calibration produced a nonfinite working sample",
+            ));
+        }
+        *pixel = [rgb[0], rgb[1], rgb[2], 1.0];
+    }
+    Ok(output)
+}
+
+fn matrix(matrix: [[f32; 3]; 3], [x, y, z]: [f32; 3]) -> [f32; 3] {
+    matrix.map(|[a, b, c]| a * x + b * y + c * z)
+}
+
+fn calibrated(plane: &RawPlane, x: u32, y: u32, channel: usize) -> f32 {
+    let (value, black, white) = raw_site(plane, x, y, channel);
+    ((value - black) / (white - black)).clamp(0.0, 1.0)
+}
+
+fn demosaic(plane: &RawPlane, cfa: [u8; 4], x: u32, y: u32) -> [f32; 3] {
+    let [left, top, right, bottom] = plane.active_area;
+    let known = cfa[site_index(x, y)] as usize;
+    let mut sums = [0.0; 3];
+    let mut counts = [0.0; 3];
+    for ny in y.saturating_sub(1).max(top)..=y.saturating_add(1).min(bottom - 1) {
+        for nx in x.saturating_sub(1).max(left)..=x.saturating_add(1).min(right - 1) {
+            let channel = cfa[site_index(nx, ny)] as usize;
+            if channel != known {
+                sums[channel] += calibrated(plane, nx, ny, channel);
+                counts[channel] += 1.0;
+            }
+        }
+    }
+    sums[known] = calibrated(plane, x, y, known);
+    counts[known] = 1.0;
+    [0, 1, 2].map(|channel| sums[channel] / counts[channel])
+}
+
+pub(crate) fn srgb_to_linear(value: f32) -> f32 {
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        libm::powf((value + 0.055) / 1.055, 2.4)
+    }
+}
+
+fn linear_to_srgb(value: f32) -> f32 {
+    if value <= 0.0031308 {
+        12.92 * value
+    } else {
+        1.055 * libm::powf(value, 1.0 / 2.4) - 0.055
+    }
+}
+
+pub(crate) fn convert_output(pixels: &mut [[f32; 4]], domain: InputDomain, profile: OutputProfile) {
+    if profile == OutputProfile::Working {
+        return;
+    }
+    for pixel in pixels {
+        for value in &mut pixel[..3] {
+            let bounded = value.clamp(0.0, 1.0);
+            *value = match (domain, profile) {
+                (InputDomain::DisplayReferred, OutputProfile::LinearSrgb) => {
+                    srgb_to_linear(bounded)
+                }
+                (InputDomain::SceneLinear | InputDomain::Raw, OutputProfile::Srgb) => {
+                    if bounded == 1.0 {
+                        1.0
+                    } else {
+                        linear_to_srgb(bounded)
+                    }
+                }
+                _ => bounded,
+            };
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PixelBounds {
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
+pub(crate) fn resize(
+    pixels: &[[f32; 4]],
+    source_width: u32,
+    geometry: Geometry,
+    width: u32,
+    height: u32,
+    source_to_full: Affine,
+) -> QResult<Vec<[f32; 4]>> {
+    let canvas_to_source = geometry.source_to_canvas.inverse()?;
+    let corner = canvas_to_source.point([0.0, 0.0]);
+    let opposite = canvas_to_source.point([f64::from(geometry.width), f64::from(geometry.height)]);
+    let bounds = PixelBounds {
+        left: corner[0].min(opposite[0]) as u32,
+        top: corner[1].min(opposite[1]) as u32,
+        right: corner[0].max(opposite[0]) as u32,
+        bottom: corner[1].max(opposite[1]) as u32,
+    };
+    let inverse = source_to_full.inverse()?;
+    let mut result = allocate_pixels(pixel_count(width, height)?)?;
+    for (index, pixel) in result.iter_mut().enumerate() {
+        let point = inverse.point(pixel_center(index, width));
+        *pixel = sample_bilinear(pixels, source_width, bounds, point);
+    }
+    Ok(result)
+}
+
+pub(crate) fn sample_bilinear(
+    pixels: &[[f32; 4]],
+    width: u32,
+    bounds: PixelBounds,
+    [x, y]: [f64; 2],
+) -> [f32; 4] {
+    let x = (x - 0.5).clamp(f64::from(bounds.left), f64::from(bounds.right - 1));
+    let y = (y - 0.5).clamp(f64::from(bounds.top), f64::from(bounds.bottom - 1));
+    let (x0, y0) = (x as usize, y as usize);
+    let (x1, y1) = (
+        (x0 + 1).min(bounds.right as usize - 1),
+        (y0 + 1).min(bounds.bottom as usize - 1),
+    );
+    let (tx, ty) = (x - x0 as f64, y - y0 as f64);
+    let width = width as usize;
+    if tx == 0.0 && ty == 0.0 {
+        return pixels[y0 * width + x0];
+    }
+    let weights = [
+        (1.0 - tx) * (1.0 - ty),
+        tx * (1.0 - ty),
+        (1.0 - tx) * ty,
+        tx * ty,
+    ];
+    let neighbors = [
+        pixels[y0 * width + x0],
+        pixels[y0 * width + x1],
+        pixels[y1 * width + x0],
+        pixels[y1 * width + x1],
+    ];
+    let mut sums = [0.0; 4];
+    for (pixel, weight) in neighbors.into_iter().zip(weights) {
+        let visible_weight = weight * f64::from(pixel[3]);
+        for channel in 0..3 {
+            sums[channel] += f64::from(pixel[channel]) * visible_weight;
+        }
+        sums[3] += visible_weight;
+    }
+    if sums[3] > 0.0 {
+        [
+            (sums[0] / sums[3]) as f32,
+            (sums[1] / sums[3]) as f32,
+            (sums[2] / sums[3]) as f32,
+            sums[3].clamp(0.0, 1.0) as f32,
+        ]
+    } else {
+        [0.0; 4]
+    }
+}
+
+pub(crate) fn sharpen(
+    pixels: &mut [[f32; 4]],
+    width: u32,
+    height: u32,
+    settings: &SharpenSettings,
+) -> QResult<()> {
+    if settings.amount == 0.0 || (settings.radius_x == 0 && settings.radius_y == 0) {
+        return Ok(());
+    }
+    let (width, height) = (width as usize, height as usize);
+    let (rx, ry) = (settings.radius_x as usize, settings.radius_y as usize);
+    let premultiplied = |pixel: [f32; 4]| {
+        let alpha = f64::from(pixel[3]);
+        [
+            f64::from(pixel[0]) * alpha,
+            f64::from(pixel[1]) * alpha,
+            f64::from(pixel[2]) * alpha,
+            alpha,
+        ]
+    };
+    let mut horizontal = Vec::new();
+    horizontal
+        .try_reserve_exact(pixels.len())
+        .map_err(|_| allocation_error())?;
+    for row in pixels.chunks_exact(width) {
+        let mut sum = [0.0; 4];
+        for pixel in &row[..=(rx.min(width - 1))] {
+            accumulate(&mut sum, premultiplied(*pixel), 1.0);
+        }
+        for x in 0..width {
+            horizontal.push(sum);
+            if x >= rx {
+                accumulate(&mut sum, premultiplied(row[x - rx]), -1.0);
+            }
+            if let Some(pixel) = row.get(x + rx + 1) {
+                accumulate(&mut sum, premultiplied(*pixel), 1.0);
+            }
+        }
+    }
+    for x in 0..width {
+        let mut sum = [0.0; 4];
+        for y in 0..=ry.min(height - 1) {
+            accumulate(&mut sum, horizontal[y * width + x], 1.0);
+        }
+        for y in 0..height {
+            let pixel = &mut pixels[y * width + x];
+            if sum[3] > 0.0 && pixel[3] > 0.0 {
+                for (channel, &blur) in pixel[..3].iter_mut().zip(&sum[..3]) {
+                    let original = f64::from(*channel);
+                    let detail = original - blur / sum[3];
+                    *channel =
+                        (original + f64::from(settings.amount) * detail).clamp(0.0, 1.0) as f32;
+                }
+            }
+            if y >= ry {
+                accumulate(&mut sum, horizontal[(y - ry) * width + x], -1.0);
+            }
+            if y + ry + 1 < height {
+                accumulate(&mut sum, horizontal[(y + ry + 1) * width + x], 1.0);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn accumulate(sum: &mut [f64; 4], value: [f64; 4], sign: f64) {
+    for (channel, value) in sum.iter_mut().zip(value) {
+        *channel += sign * value;
+    }
+}

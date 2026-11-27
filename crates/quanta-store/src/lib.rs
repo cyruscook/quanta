@@ -1,0 +1,492 @@
+//! Local document manifests and content-addressed dependencies.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File, OpenOptions},
+    io::{self, BufReader, Write},
+    path::{Path, PathBuf},
+};
+
+pub use quanta_core::Source;
+use quanta_core::{
+    Edit, Error, Frame, Mask, MaskKind, RENDERER_VERSION, Recipe, Result, Revision, sha256,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tempfile::NamedTempFile;
+
+const MANIFEST_VERSION: u32 = 1;
+const MANIFEST_FILE: &str = "manifest.json";
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Manifest {
+    pub version: u32,
+    pub source: Source,
+    pub head: String,
+    pub revisions: BTreeMap<String, Revision>,
+    #[serde(default)]
+    pub masks: BTreeMap<String, Mask>,
+    #[serde(default)]
+    pub frames: BTreeMap<String, Frame>,
+    #[serde(default)]
+    pub frame_settings: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub inferences: BTreeMap<String, InferenceRecord>,
+}
+
+impl Manifest {
+    pub fn revision(&self, id: &str) -> Result<&Revision> {
+        self.revisions.get(id).ok_or_else(|| {
+            Error::new(
+                "revision_not_found",
+                "Revision is unavailable in this document",
+            )
+            .field("revision")
+            .detail("revision", id)
+        })
+    }
+
+    pub fn mask(&self, id: &str) -> Result<&Mask> {
+        self.masks.get(id).ok_or_else(|| {
+            Error::new("mask_not_found", "Mask is unavailable in this document")
+                .field("mask")
+                .detail("mask", id)
+        })
+    }
+
+    pub fn frame(&self, id: &str) -> Result<&Frame> {
+        self.frames.get(id).ok_or_else(|| {
+            Error::new("frame_mismatch", "Frame is unavailable in this document")
+                .field("frame")
+                .detail("frame", id)
+        })
+    }
+
+    fn mask_dependencies(&self, recipe: &Recipe) -> Result<BTreeSet<String>> {
+        let mut dependencies = BTreeSet::new();
+        let fingerprint = self.source.identity.fingerprint();
+        for node in &recipe.operations {
+            if let Some(mask) = &node.mask {
+                self.add_mask_dependencies(mask, &fingerprint, &mut dependencies)
+                    .map_err(|error| error.node(&node.id))?;
+            }
+        }
+        Ok(dependencies)
+    }
+
+    fn add_mask_dependencies(
+        &self,
+        id: &str,
+        fingerprint: &str,
+        dependencies: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        let mut pending = vec![id];
+        let mut visited = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let mask = self.mask(id)?;
+            if mask.source_fingerprint != fingerprint {
+                return Err(
+                    Error::new("frame_mismatch", "Mask belongs to a different source")
+                        .field("mask")
+                        .detail("mask", id),
+                );
+            }
+            dependencies.insert(id.into());
+            match &mask.kind {
+                MaskKind::Combine { left, right, .. } => {
+                    pending.extend([left.as_str(), right.as_str()]);
+                }
+                MaskKind::Raster { digest, .. } => {
+                    dependencies.insert(digest.clone());
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct InferenceRecord {
+    pub request_digest: String,
+    pub mask_ids: Vec<String>,
+    pub metadata: Value,
+}
+
+#[derive(Clone, Debug)]
+pub struct Store {
+    root: PathBuf,
+}
+
+impl Store {
+    /// Opens the manifest without requiring the original bytes or renderer to be available.
+    pub fn open(root: impl AsRef<Path>) -> Result<Self> {
+        let root = root.as_ref();
+        let canonical_root = root
+            .canonicalize()
+            .map_err(|error| manifest_io_error(error, root))?;
+        let store = Self {
+            root: canonical_root,
+        };
+        store.read()?;
+        Ok(store)
+    }
+
+    pub fn create(root: impl AsRef<Path>, mut source: Source, mut recipe: Recipe) -> Result<Self> {
+        let root = root.as_ref();
+        source.locator = canonical_source(&source.locator)?;
+        verify_source(&source, &read_source(&source.locator)?)?;
+        if recipe.source != source.identity {
+            return Err(Error::new(
+                "invalid_source",
+                "Recipe source differs from document source",
+            )
+            .field("source"));
+        }
+        if recipe.renderer_available() {
+            recipe.normalize()?;
+        }
+        let revision = Revision::new(None, recipe);
+        let manifest = Manifest {
+            version: MANIFEST_VERSION,
+            source,
+            head: revision.id.clone(),
+            revisions: BTreeMap::from([(revision.id.clone(), revision)]),
+            masks: BTreeMap::new(),
+            frames: BTreeMap::new(),
+            frame_settings: BTreeMap::new(),
+            inferences: BTreeMap::new(),
+        };
+        fs::create_dir_all(root).map_err(|error| store_io_error(error, root))?;
+        let store = Self {
+            root: root
+                .canonicalize()
+                .map_err(|error| store_io_error(error, root))?,
+        };
+        let _lock = store.lock()?;
+        match store.read() {
+            Ok(_) => {
+                return Err(Error::new("document_exists", "Document already exists")
+                    .field("document")
+                    .detail("document", path_value(&store.root)));
+            }
+            Err(error) if error.code == "document_not_found" => {}
+            Err(error) => return Err(error),
+        }
+        let blobs = store.blobs();
+        fs::create_dir_all(&blobs).map_err(|error| store_io_error(error, &blobs))?;
+        store.write_manifest(&manifest)?;
+        Ok(store)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn read(&self) -> Result<Manifest> {
+        let path = self.root.join(MANIFEST_FILE);
+        let file = File::open(&path).map_err(|error| manifest_io_error(error, &path))?;
+        let raw: Value = serde_json::from_reader(BufReader::new(file))
+            .map_err(|error| invalid_manifest(error, &path))?;
+        let version = raw
+            .get("version")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| invalid_manifest("Missing or invalid version", &path))?;
+        if version != u64::from(MANIFEST_VERSION) {
+            return Err(Error::new(
+                "unsupported_manifest",
+                "Document manifest version is unavailable",
+            )
+            .field("version")
+            .detail("manifest_version", version)
+            .detail("available_version", MANIFEST_VERSION));
+        }
+        let manifest: Manifest =
+            serde_json::from_value(raw).map_err(|error| invalid_manifest(error, &path))?;
+        if !manifest.revisions.contains_key(&manifest.head) {
+            return Err(invalid_manifest("Head revision is missing", &path));
+        }
+        Ok(manifest)
+    }
+
+    /// Runs a transaction under the document's cross-process writer lock.
+    /// Returning an error leaves the previous manifest visible.
+    pub fn transact<T>(&self, update: impl FnOnce(&mut Manifest) -> Result<T>) -> Result<T> {
+        let _lock = self.lock()?;
+        let before = self.read()?;
+        let mut after = before.clone();
+        let result = update(&mut after)?;
+        if before != after {
+            self.write_manifest(&after)?;
+        }
+        Ok(result)
+    }
+
+    pub fn apply(&self, base: &str, edits: &[Edit]) -> Result<Revision> {
+        self.apply_checked(base, edits, |_| Ok(()))
+    }
+
+    pub fn apply_checked(
+        &self,
+        base: &str,
+        edits: &[Edit],
+        validate: impl FnOnce(&Recipe) -> Result<()>,
+    ) -> Result<Revision> {
+        self.transact(|manifest| {
+            let base = manifest.revision(base)?;
+            let mut recipe = base.recipe.patch(edits)?;
+            let prior_mask_dependencies = manifest.mask_dependencies(&base.recipe)?;
+            recipe.dependencies = recipe
+                .dependencies
+                .difference(&prior_mask_dependencies)
+                .cloned()
+                .collect();
+            recipe
+                .dependencies
+                .extend(manifest.mask_dependencies(&recipe)?);
+            validate(&recipe)?;
+            let revision = Revision::new(Some(base.id.clone()), recipe);
+            manifest
+                .revisions
+                .insert(revision.id.clone(), revision.clone());
+            Ok(revision)
+        })
+    }
+
+    pub fn save(&self, revision: &str, expected_head: &str) -> Result<Revision> {
+        self.transact(|manifest| {
+            if manifest.head != expected_head {
+                return Err(Error::new("head_conflict", "Document head changed")
+                    .field("expected_head")
+                    .detail("expected_head", expected_head)
+                    .detail("observed_head", manifest.head.as_str()));
+            }
+            let revision = manifest.revision(revision)?.clone();
+            manifest.head = revision.id.clone();
+            Ok(revision)
+        })
+    }
+
+    pub fn migrate(&self, base: &str) -> Result<Revision> {
+        self.migrate_checked(base, |_| Ok(()))
+    }
+
+    pub fn migrate_checked(
+        &self,
+        base: &str,
+        validate: impl FnOnce(&Recipe) -> Result<()>,
+    ) -> Result<Revision> {
+        self.transact(|manifest| {
+            let base = manifest.revision(base)?;
+            let mut recipe = base.recipe.clone();
+            recipe.renderer_version = RENDERER_VERSION.into();
+            recipe.normalize()?;
+            recipe
+                .dependencies
+                .extend(manifest.mask_dependencies(&recipe)?);
+            validate(&recipe)?;
+            let revision = Revision::new(Some(base.id.clone()), recipe);
+            manifest
+                .revisions
+                .insert(revision.id.clone(), revision.clone());
+            Ok(revision)
+        })
+    }
+
+    pub fn relink(&self, locator: PathBuf) -> Result<Source> {
+        let locator = canonical_source(&locator)?;
+        let bytes = read_source(&locator)?;
+        self.transact(|manifest| {
+            manifest.source.locator = locator;
+            verify_source(&manifest.source, &bytes)?;
+            Ok(manifest.source.clone())
+        })
+    }
+
+    pub fn verify_source(&self) -> Result<Source> {
+        let source = self.read()?.source;
+        verify_source(&source, &read_source(&source.locator)?)?;
+        Ok(source)
+    }
+
+    pub fn verify_source_bytes(&self, bytes: &[u8]) -> Result<Source> {
+        let source = self.read()?.source;
+        verify_source(&source, bytes)?;
+        Ok(source)
+    }
+
+    /// Commits the blob before a transaction can publish any reference to it.
+    pub fn put_blob(&self, bytes: &[u8]) -> Result<String> {
+        let digest = sha256(bytes);
+        let path = self.blob_path(&digest)?;
+        match self.read_blob(&digest) {
+            Ok(_) => {
+                sync_directory(&self.blobs())?;
+                return Ok(digest);
+            }
+            Err(error) if error.code == "blob_missing" => {}
+            Err(error) => return Err(error),
+        }
+        let blobs = self.blobs();
+        let file = temporary_file(&blobs, bytes)?;
+        match file.persist_noclobber(&path) {
+            Ok(_) => sync_directory(&blobs)?,
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                self.read_blob(&digest)?;
+                sync_directory(&blobs)?;
+            }
+            Err(error) => return Err(store_io_error(error.error, &path)),
+        }
+        Ok(digest)
+    }
+
+    pub fn read_blob(&self, digest: &str) -> Result<Vec<u8>> {
+        let path = self.blob_path(digest)?;
+        let bytes = fs::read(&path).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                Error::new("blob_missing", "Dependency blob is missing").detail("digest", digest)
+            } else {
+                store_io_error(error, &path)
+            }
+        })?;
+        let observed = sha256(&bytes);
+        if observed != digest {
+            return Err(
+                Error::new("blob_digest_mismatch", "Dependency blob digest differs")
+                    .detail("digest", digest)
+                    .detail("observed_digest", observed),
+            );
+        }
+        Ok(bytes)
+    }
+
+    fn blobs(&self) -> PathBuf {
+        self.root.join("blobs")
+    }
+
+    fn blob_path(&self, digest: &str) -> Result<PathBuf> {
+        if digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(
+                Error::new("invalid_digest", "Expected a lowercase SHA-256 digest").field("digest"),
+            );
+        }
+        Ok(self.blobs().join(digest))
+    }
+
+    fn lock(&self) -> Result<File> {
+        let path = self.root.join(".lock");
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|error| store_io_error(error, &path))?;
+        file.lock().map_err(|error| store_io_error(error, &path))?;
+        Ok(file)
+    }
+
+    fn write_manifest(&self, manifest: &Manifest) -> Result<()> {
+        let path = self.root.join(MANIFEST_FILE);
+        let bytes =
+            serde_json::to_vec_pretty(manifest).map_err(|error| invalid_manifest(error, &path))?;
+        temporary_file(&self.root, &bytes)?
+            .persist(&path)
+            .map_err(|error| store_io_error(error.error, &path))?;
+        sync_directory(&self.root)
+    }
+}
+
+fn canonical_source(locator: &Path) -> Result<PathBuf> {
+    locator
+        .canonicalize()
+        .map_err(|error| source_io_error(error, locator))
+}
+
+fn read_source(locator: &Path) -> Result<Vec<u8>> {
+    fs::read(locator).map_err(|error| source_io_error(error, locator))
+}
+
+fn verify_source(source: &Source, bytes: &[u8]) -> Result<()> {
+    let observed = sha256(bytes);
+    if observed != source.identity.digest {
+        return Err(Error::new(
+            "source_digest_mismatch",
+            "Source bytes differ from the original",
+        )
+        .field("source")
+        .detail("expected_digest", source.identity.digest.as_str())
+        .detail("observed_digest", observed)
+        .detail("locator", path_value(&source.locator)));
+    }
+    Ok(())
+}
+
+fn temporary_file(directory: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
+    let mut file =
+        NamedTempFile::new_in(directory).map_err(|error| store_io_error(error, directory))?;
+    file.write_all(bytes)
+        .map_err(|error| store_io_error(error, file.path()))?;
+    file.as_file()
+        .sync_all()
+        .map_err(|error| store_io_error(error, file.path()))?;
+    Ok(file)
+}
+
+#[cfg(unix)]
+fn sync_directory(path: &Path) -> Result<()> {
+    File::open(path)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| store_io_error(error, path))
+}
+
+#[cfg(not(unix))]
+fn sync_directory(_path: &Path) -> Result<()> {
+    Ok(())
+}
+
+fn path_value(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn manifest_io_error(error: io::Error, path: &Path) -> Error {
+    if error.kind() == io::ErrorKind::NotFound {
+        Error::new("document_not_found", "Document manifest is missing")
+            .field("document")
+            .detail("path", path_value(path))
+    } else {
+        store_io_error(error, path)
+    }
+}
+
+fn invalid_manifest(error: impl std::fmt::Display, path: &Path) -> Error {
+    Error::new(
+        "invalid_manifest",
+        format!("Invalid document manifest: {error}"),
+    )
+    .field("document")
+    .detail("path", path_value(path))
+}
+
+fn source_io_error(error: io::Error, path: &Path) -> Error {
+    Error::new("source_unavailable", format!("Cannot read source: {error}"))
+        .field("source")
+        .detail("locator", path_value(path))
+}
+
+fn store_io_error(error: io::Error, path: &Path) -> Error {
+    let retryable = matches!(
+        error.kind(),
+        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+    );
+    Error::new("store_io", format!("Document store I/O failed: {error}"))
+        .detail("path", path_value(path))
+        .retryable(retryable)
+}

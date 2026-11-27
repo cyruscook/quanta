@@ -1,0 +1,36 @@
+{
+  "id": "cpu-point-v1-orange-ball-mask",
+  "source": "tests/fixtures/sam31/generate.py",
+  "source_revision": "1",
+  "credit": "Quanta project",
+  "license": "CC0-1.0",
+  "stage": "CPU point model binary coverage on the 256 by 192 RGB8 input raster",
+  "input": "orange-ball.png",
+  "input_sha256": "9dd20aed808449323a210ecb3563a9d3ee73233c60176d7de0d848e7305debab",
+  "reference": "orange-ball-mask.png",
+  "reference_sha256": "b2f92524cbd05cf9d2bc8b26fb26132455ed2e516260e20a955a9f5d183a64c3",
+  "reference_derivation": "Pixel-center membership in the foreground sphere silhouette from the chart generator, independent of model output",
+  "model_revision": "1",
+  "weights_sha256": "ee09def4e3938c0a582359435a141d006ff46da2085e945d74f812b38a999607",
+  "normalized_request": {
+    "model": "cpu-point-v1",
+    "positive_points": [
+      [
+        88.5,
+        82.5
+      ]
+    ],
+    "negative_points": [
+      [
+        193.5,
+        115.5
+      ],
+      [
+        23.5,
+        35.5
+      ]
+    ],
+    "seed": 0
+  },
+  "minimum_iou": 0.95
+}

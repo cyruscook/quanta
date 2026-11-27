@@ -1,0 +1,1 @@
+jactionlint==2.2.0 --hash=sha256:4aafae7fc2b5901d77bb6c7777236311a136d76f329af6f10c5c21453b582bd7

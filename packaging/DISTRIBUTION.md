@@ -1,0 +1,9 @@
+# Source distribution
+
+`scripts/package-source` archives the current commit, copies every locked Rust dependency into a pristine vendor directory, installs the matching Cargo source configuration, and builds the prepared tree with Cargo networking disabled. The archive includes its notices and a SHA-256 sidecar in `dist/`. Extract the archive and use `cargo build --workspace --frozen` with the toolchain from `rust-toolchain.toml`.
+
+The RAW adapter uses the unmodified rawler source. The source archive includes its Cargo package, authorship, license text and camera data under `vendor/rawler-*/`. The upstream project publishes the library under LGPL-2.1. The upstream URL, selected version and checksum travel in the package metadata and lockfile. A downstream binary distributor needs to account for the library's license, including the recipient's ability to modify the library and relink. Quanta's initial release packaging distributes source. [dnglab / rawler](https://github.com/dnglab/dnglab/tree/main/rawler)
+
+The optional SAM 3.1 worker uses a separately installed inference environment. Obtain model weights from the model publisher under its access terms. The source bundle contains the integration and reference fixtures. Fixture credits and redistribution terms are recorded alongside each corpus.
+
+The rawspeed.rs decoder entry point at `c3ff3a9af8777a61294585dcf6f6dcf8d7b5bedc` selects its headerless-data demuxer. Quanta uses rawler 0.8.0 at `ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7` for container inspection and packed samples. The Canon reference compares the sample plane against LibRaw and its calibration tags against ExifTool. [RAW fixture references](../tests/fixtures/raw/manifest.json)

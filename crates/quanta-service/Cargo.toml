@@ -1,0 +1,17 @@
+[package]
+name = "quanta-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+quanta-core = { path = "../quanta-core" }
+quanta-io = { path = "../quanta-io" }
+quanta-ml = { path = "../quanta-ml" }
+quanta-render = { path = "../quanta-render" }
+quanta-store = { path = "../quanta-store" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error = "0.1"
+tempfile.workspace = true

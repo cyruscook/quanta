@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Package the committed release sources together with the locked dependency sources.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+name="quanta-${version}-source"
+out="$PWD/dist"
+mkdir -p "$out"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+mkdir -p "$stage/$name"
+git archive HEAD | tar -x -C "$stage/$name"
+(
+  cd "$stage/$name"
+  cargo vendor --locked --versioned-dirs vendor > "$stage/cargo-config.toml"
+  mkdir -p .cargo
+  cp packaging/offline-config.toml .cargo/config.toml
+  export CARGO_TARGET_DIR="$stage/build"
+  CARGO_NET_OFFLINE=true cargo build --workspace --frozen
+)
+epoch=$(git show -s --format=%ct HEAD)
+tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
+    -C "$stage" -cf - "$name" | gzip -n > "$stage/$name.tar.gz"
+mv "$stage/$name.tar.gz" "$out/"
+(cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")

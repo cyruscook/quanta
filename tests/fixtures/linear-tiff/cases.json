@@ -1,0 +1,66 @@
+{
+  "source": "generate.py",
+  "source_url": "https://github.com/cyruscook/quanta/blob/main/tests/fixtures/linear-tiff/generate.py",
+  "source_revision": "linear-tiff-rgb16-v1",
+  "license": "CC0-1.0",
+  "credit": "Quanta contributors",
+  "stage": "Decoded scene-linear samples and post-exposure working RGB",
+  "frame": "3 x 2 encoded raster, orientation 6, 2 x 3 upright working frame",
+  "dependencies": {
+    "decoder": "tiff-0.11.3-rgb16-v1",
+    "profile": "scene-linear-srgb-v1"
+  },
+  "request": {
+    "plane": 0,
+    "interpretation": "scene-linear-srgb-v1"
+  },
+  "width": 3,
+  "height": 2,
+  "orientation": 6,
+  "expected_rgb16": [
+    [
+      4096,
+      8192,
+      12288
+    ],
+    [
+      0,
+      65535,
+      32768
+    ],
+    [
+      65535,
+      0,
+      1
+    ],
+    [
+      30000,
+      20000,
+      10000
+    ],
+    [
+      500,
+      1000,
+      2000
+    ],
+    [
+      65535,
+      65535,
+      65535
+    ]
+  ],
+  "expected_derivation": "TIFF 6.0 directory and RGB sample bytes written by the generator. Divide by 65535 and double the marker channels for +1 EV.",
+  "comparison": "Exact independently generated sample codes; relative tolerance 1e-6 for reported working values.",
+  "cases": [
+    {
+      "file": "linear-rgb16-little.tiff",
+      "byte_order": "little",
+      "sha256": "eec87bd9f15b8785387e58421de890e1de31438b5e2baeed6f32926621ccd410"
+    },
+    {
+      "file": "linear-rgb16-big.tiff",
+      "byte_order": "big",
+      "sha256": "b6b3464e53819789c001cb99886733df6dce43db5c4724161027d5cd109b12fd"
+    }
+  ]
+}

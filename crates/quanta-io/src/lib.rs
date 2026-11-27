@@ -1,0 +1,151 @@
+//! Source interpretation and export for verified RAW and raster codecs.
+
+mod export;
+mod linear_tiff;
+mod raster;
+mod raw;
+
+use quanta_core::{Error, Interpretation, QResult};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub use export::{ExportFormat, ExportOptions, ExportReceipt, encode, encoder_version, export};
+
+const MAX_PIXELS: u64 = 64_000_000;
+pub(crate) const SRGB: &str = "srgb-v1";
+pub(crate) const LINEAR_SRGB: &str = "scene-linear-srgb-v1";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImageInfo {
+    pub plane: u32,
+    pub format: String,
+    pub interpretation: Interpretation,
+    pub interpretation_basis: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icc_digest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw: Option<RawInfo>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DecodedImage {
+    pub info: ImageInfo,
+    pub pixels: DecodedPixels,
+}
+
+#[derive(Clone, Debug)]
+pub enum DecodedPixels {
+    /// Unoriented, row-major RGB in the declared transfer function, with linear straight alpha.
+    Raster(Vec<[f32; 4]>),
+    /// Unoriented, uncalibrated integer photosite or camera-channel values.
+    Raw(RawPlane),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RawLayout {
+    /// Row-major pattern at the untrimmed plane origin. Red = 0, green = 1, blue = 2.
+    Bayer([u8; 4]),
+    /// Interleaved RGB camera channels, no mosaic.
+    LinearRgb,
+}
+
+#[derive(Clone, Debug)]
+pub struct RawPlane {
+    pub samples: Vec<u16>,
+    pub width: u32,
+    pub height: u32,
+    /// Left, top, right, bottom in the full sensor plane. Right and bottom are exclusive.
+    pub active_area: [u32; 4],
+    pub layout: RawLayout,
+    pub black_levels: [f32; 3],
+    pub white_levels: [f32; 3],
+    pub bayer_black_levels: Option<[f32; 4]>,
+    pub bayer_white_levels: Option<[f32; 4]>,
+    pub as_shot_wb: [f32; 3],
+    /// Maps white-balanced camera RGB to CIE XYZ with a D65 white point.
+    pub camera_to_xyz: [[f32; 3]; 3],
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RawInfo {
+    pub make: String,
+    pub model: String,
+    pub mode: String,
+    pub width: u32,
+    pub height: u32,
+    pub active_area: [u32; 4],
+    pub layout: RawLayout,
+    pub black_levels: [f32; 3],
+    pub white_levels: [f32; 3],
+    pub bayer_black_levels: Option<[f32; 4]>,
+    pub bayer_white_levels: Option<[f32; 4]>,
+    pub as_shot_wb: [f32; 3],
+    pub camera_to_xyz: [[f32; 3]; 3],
+    pub profile_digest: String,
+    pub calibration_applied: bool,
+    pub supported_development: Vec<String>,
+}
+
+/// Decode the photographic plane from the same bytes the caller verified for source identity.
+pub fn decode(
+    bytes: &[u8],
+    plane: Option<u32>,
+    interpretation: Option<&str>,
+) -> QResult<DecodedImage> {
+    if plane.unwrap_or_default() != 0 {
+        return Err(
+            Error::new("unsupported_plane", "The supported photographic plane is 0").field("plane"),
+        );
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        raster::decode_png(bytes, interpretation)
+    } else if bytes.starts_with(b"\xff\xd8") {
+        raster::decode_jpeg(bytes, interpretation)
+    } else if bytes.starts_with(b"II\x2a\x00") || bytes.starts_with(b"MM\x00\x2a") {
+        raw::decode(bytes, interpretation)
+    } else {
+        Err(unsupported(
+            "Input bytes do not identify a supported source format",
+        ))
+    }
+}
+
+pub fn codec_support() -> Value {
+    json!({
+        "input": [
+            {"format":"jpeg", "bit_depths":[8], "profiles":["embedded_rgb_icc", "embedded_gray_icc", SRGB]},
+            {"format":"png", "bit_depths":[1,2,4,8,16], "profiles":["embedded_rgb_icc", "embedded_gray_icc", SRGB, LINEAR_SRGB, "gamma_with_srgb_primaries"], "animation":false},
+            {"format":"tiff", "bit_depths":[16], "profiles":[LINEAR_SRGB], "layout":"chunky_rgb", "compression":"none", "planes":1, "embedded_profile":false, "explicit_interpretation":true, "decoder":linear_tiff::DECODER},
+            {"format":"cr2", "camera":"Canon EOS 7D", "mode":raw::CANON_MODE, "bit_depths":[14], "decoder":raw::DECODER},
+            {"format":"dng", "camera":"Quanta Reference Camera", "modes":[raw::DNG_BAYER, raw::DNG_LINEAR], "bit_depths":[16], "decoder":raw::DECODER}
+        ],
+        "output": [
+            {"format":"jpeg", "bit_depths":[8], "profile":SRGB, "encoder":encoder_version(ExportFormat::Jpeg)},
+            {"format":"png", "bit_depths":[8,16], "profile":SRGB, "encoder":encoder_version(ExportFormat::Png)}
+        ]
+    })
+}
+
+fn check_dimensions(width: u32, height: u32) -> QResult<usize> {
+    let count = u64::from(width) * u64::from(height);
+    if count == 0 || count > MAX_PIXELS {
+        return Err(Error::new(
+            "unsupported_dimensions",
+            "Image dimensions lie outside the supported pixel limits",
+        )
+        .field("dimensions")
+        .detail("width", width)
+        .detail("height", height)
+        .detail("max_pixels", MAX_PIXELS));
+    }
+    Ok(count as usize)
+}
+
+fn unsupported(message: impl Into<String>) -> Error {
+    Error::new("unsupported_source", message).field("source")
+}
+
+fn decode_error(error: impl std::fmt::Display) -> Error {
+    Error::new("decode_failed", error.to_string()).field("source")
+}

@@ -1,0 +1,15 @@
+[package]
+name = "quanta-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "quanta"
+path = "src/main.rs"
+
+[dependencies]
+quanta-core = { path = "../quanta-core" }
+quanta-service = { path = "../quanta-service" }
+serde_json.workspace = true

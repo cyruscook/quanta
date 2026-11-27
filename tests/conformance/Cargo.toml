@@ -1,0 +1,36 @@
+[package]
+name = "quanta-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Exercise the real entry points in fresh processes under ordinary cargo test.
+[[bin]]
+name = "conformance-quanta"
+path = "../../crates/quanta-cli/src/main.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "conformance-quanta-mcp"
+path = "../../crates/quanta-mcp/src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+base64 = "0.22"
+quanta-core = { path = "../../crates/quanta-core" }
+quanta-service = { path = "../../crates/quanta-service" }
+rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-io"] }
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+hex.workspace = true
+image.workspace = true
+rmcp = { version = "3.12.0", default-features = false, features = ["client", "transport-child-process"] }
+serde.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio = { version = "1", features = ["io-util", "process", "time"] }
