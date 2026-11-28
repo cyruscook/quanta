@@ -10,7 +10,7 @@ import time
 request = json.load(sys.stdin)
 if calls := os.environ.get("QUANTA_SAM31_TEST_CALLS"):
     with Path(calls).open("a", encoding="utf-8") as log:
-        log.write("segment\n")
+        log.write(f"{os.getpid()}\n")
 if release := os.environ.get("QUANTA_SAM31_TEST_RELEASE"):
     deadline = time.monotonic() + 10
     while not Path(release).is_file():

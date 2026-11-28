@@ -1,0 +1,16 @@
+{
+  "id": "canon-efs-17-55-17-f28-10m-v1",
+  "name": "Canon EF-S 17-55mm f/2.8 IS USM",
+  "focal_length_mm": 17.0,
+  "aperture": 2.8,
+  "focus_distance_m": 10.0,
+  "crop_factor": 1.622,
+  "aspect": [3, 2],
+  "ptlens": [0.0160544, -0.0422842, 0.00805163],
+  "tca_red": [1.0003199333, 0.0, 0.00000027],
+  "tca_blue": [1.0000628667, 0.0, -0.00005237],
+  "vignetting_pa": [-0.3742, -0.5552, 0.2884],
+  "credit": "The Lensfun project and calibration contributors",
+  "license": "CC-BY-SA-3.0",
+  "source": "https://github.com/lensfun/lensfun/blob/37238fcef563196fb798f6151cb9023968b26c40/data/db/slr-canon.xml#L1250-L1269"
+}

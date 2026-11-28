@@ -185,13 +185,15 @@ fn materialized_mask_and_key_survive_reopen_and_enter_recipe_identity() {
         },
         full_width: 1,
         full_height: 1,
-        source_to_frame: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        source_to_frame: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        geometry: None,
     };
     let mask = Mask {
         id: digest_json(&(&frame.id, &digest)),
         source_fingerprint,
         frame: frame.id.clone(),
         source_to_frame: frame.source_to_frame,
+        geometry: None,
         kind: MaskKind::Raster {
             digest: digest.clone(),
             width: 1,

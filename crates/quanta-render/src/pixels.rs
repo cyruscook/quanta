@@ -1,8 +1,8 @@
 use quanta_core::{Alpha, Error, InputDomain, QResult, Recipe, Transfer};
 use quanta_io::{DecodedImage, DecodedPixels, RawLayout, RawPlane};
 
-use crate::geometry::{Affine, Geometry};
 use crate::{OutputProfile, SharpenSettings, number, pixel_center, pixel_count};
+use quanta_core::{Affine, CanvasGeometry, GeometryMap, GeometryTransform};
 
 pub(crate) fn allocate_pixels(length: usize) -> QResult<Vec<[f32; 4]>> {
     let mut pixels = Vec::new();
@@ -184,6 +184,17 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
             *gain *= number(node, name)? as f32;
         }
     }
+    let highlights = recipe
+        .operations
+        .iter()
+        .filter(|node| node.kind == "highlight_reconstruction")
+        .map(|node| {
+            Ok((
+                number(node, "threshold")? as f32,
+                number(node, "strength")? as f32,
+            ))
+        })
+        .collect::<QResult<Vec<_>>>()?;
     let [left, top, _, _] = plane.active_area;
     for (index, pixel) in output.iter_mut().enumerate() {
         let x = left + (index % input.width as usize) as u32;
@@ -192,8 +203,12 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
             RawLayout::Bayer(cfa) => demosaic(plane, cfa, x, y),
             RawLayout::LinearRgb => [0, 1, 2].map(|channel| calibrated(plane, x, y, channel)),
         };
+        let calibrated = camera;
         for (sample, gain) in camera.iter_mut().zip(white_balance) {
             *sample *= gain;
+        }
+        for &(threshold, strength) in &highlights {
+            reconstruct_highlight(&mut camera, calibrated, threshold, strength);
         }
         let xyz = matrix(plane.camera_to_xyz, camera);
         let rgb = matrix(
@@ -212,6 +227,34 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
         *pixel = [rgb[0], rgb[1], rgb[2], 1.0];
     }
     Ok(output)
+}
+
+/// Estimates neutral working detail only for channels clipped in the calibrated camera sample.
+fn reconstruct_highlight(
+    camera: &mut [f32; 3],
+    calibrated: [f32; 3],
+    threshold: f32,
+    strength: f32,
+) {
+    if strength == 0.0 {
+        return;
+    }
+    let clipped = calibrated.map(|channel| channel >= threshold);
+    let remaining = clipped.iter().filter(|&&clip| !clip).count();
+    if remaining == 0 || remaining == 3 {
+        return;
+    }
+    let estimate = camera
+        .iter()
+        .zip(clipped)
+        .filter_map(|(&channel, clip)| (!clip).then_some(channel))
+        .sum::<f32>()
+        / remaining as f32;
+    for (channel, clip) in camera.iter_mut().zip(clipped) {
+        if clip {
+            *channel += (estimate - *channel) * strength;
+        }
+    }
 }
 
 fn matrix(matrix: [[f32; 3]; 3], [x, y, z]: [f32; 3]) -> [f32; 3] {
@@ -293,12 +336,15 @@ pub(crate) struct PixelBounds {
 pub(crate) fn resize(
     pixels: &[[f32; 4]],
     source_width: u32,
-    geometry: Geometry,
+    geometry: &CanvasGeometry,
     width: u32,
     height: u32,
     source_to_full: Affine,
 ) -> QResult<Vec<[f32; 4]>> {
-    let canvas_to_source = geometry.source_to_canvas.inverse()?;
+    let canvas_to_source = geometry
+        .source_to_canvas
+        .inverse()
+        .ok_or_else(invalid_geometry)?;
     let corner = canvas_to_source.point([0.0, 0.0]);
     let opposite = canvas_to_source.point([f64::from(geometry.width), f64::from(geometry.height)]);
     let bounds = PixelBounds {
@@ -307,13 +353,61 @@ pub(crate) fn resize(
         right: corner[0].max(opposite[0]) as u32,
         bottom: corner[1].max(opposite[1]) as u32,
     };
-    let inverse = source_to_full.inverse()?;
+    let inverse = source_to_full.inverse().ok_or_else(invalid_geometry)?;
     let mut result = allocate_pixels(pixel_count(width, height)?)?;
     for (index, pixel) in result.iter_mut().enumerate() {
         let point = inverse.point(pixel_center(index, width));
         *pixel = sample_bilinear(pixels, source_width, bounds, point);
     }
     Ok(result)
+}
+
+fn invalid_geometry() -> Error {
+    Error::new(
+        "frame_mismatch",
+        "The geometry has no unambiguous source mapping",
+    )
+    .field("frame")
+}
+
+pub(crate) fn resize_mapped(
+    mut pixels: Vec<[f32; 4]>,
+    map: &GeometryMap,
+) -> QResult<Vec<[f32; 4]>> {
+    for step in &map.steps {
+        let [input_width, input_height] = step.input;
+        let [width, height] = step.output;
+        let inverse_affine = if let GeometryTransform::Affine { coefficients } = step.transform {
+            let affine = Affine(coefficients);
+            if step.input == step.output && affine == Affine::IDENTITY {
+                continue;
+            }
+            Some(affine.inverse().ok_or_else(invalid_geometry)?)
+        } else {
+            None
+        };
+        let bounds = PixelBounds {
+            left: 0,
+            top: 0,
+            right: input_width,
+            bottom: input_height,
+        };
+        let mut output = allocate_pixels(pixel_count(width, height)?)?;
+        for (index, pixel) in output.iter_mut().enumerate() {
+            let center = pixel_center(index, width);
+            let source = if let Some(inverse) = inverse_affine {
+                let source = inverse.point(center);
+                crate::geometry::contains(input_width, input_height, source).then_some(source)
+            } else {
+                step.to_input(center)
+            };
+            if let Some(source) = source {
+                *pixel = sample_bilinear(&pixels, input_width, bounds, source);
+            }
+        }
+        pixels = output;
+    }
+    Ok(pixels)
 }
 
 pub(crate) fn sample_bilinear(
@@ -375,17 +469,35 @@ pub(crate) fn sharpen(
     if settings.amount == 0.0 || (settings.radius_x == 0 && settings.radius_y == 0) {
         return Ok(());
     }
+    box_neighborhood(
+        pixels,
+        width,
+        height,
+        settings.radius_x as usize,
+        settings.radius_y as usize,
+        |pixel, _, sum| {
+            if sum[3] > 0.0 && pixel[3] > 0.0 {
+                for (channel, &blur) in pixel[..3].iter_mut().zip(&sum[..3]) {
+                    let original = f64::from(*channel);
+                    let detail = original - blur / sum[3];
+                    *channel =
+                        (original + f64::from(settings.amount) * detail).clamp(0.0, 1.0) as f32;
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+pub(crate) fn box_neighborhood(
+    pixels: &mut [[f32; 4]],
+    width: u32,
+    height: u32,
+    rx: usize,
+    ry: usize,
+    mut update: impl FnMut(&mut [f32; 4], usize, [f64; 4]) -> QResult<()>,
+) -> QResult<()> {
     let (width, height) = (width as usize, height as usize);
-    let (rx, ry) = (settings.radius_x as usize, settings.radius_y as usize);
-    let premultiplied = |pixel: [f32; 4]| {
-        let alpha = f64::from(pixel[3]);
-        [
-            f64::from(pixel[0]) * alpha,
-            f64::from(pixel[1]) * alpha,
-            f64::from(pixel[2]) * alpha,
-            alpha,
-        ]
-    };
     let mut horizontal = Vec::new();
     horizontal
         .try_reserve_exact(pixels.len())
@@ -393,15 +505,15 @@ pub(crate) fn sharpen(
     for row in pixels.chunks_exact(width) {
         let mut sum = [0.0; 4];
         for pixel in &row[..=(rx.min(width - 1))] {
-            accumulate(&mut sum, premultiplied(*pixel), 1.0);
+            accumulate(&mut sum, associated(*pixel), 1.0);
         }
         for x in 0..width {
             horizontal.push(sum);
             if x >= rx {
-                accumulate(&mut sum, premultiplied(row[x - rx]), -1.0);
+                accumulate(&mut sum, associated(row[x - rx]), -1.0);
             }
             if let Some(pixel) = row.get(x + rx + 1) {
-                accumulate(&mut sum, premultiplied(*pixel), 1.0);
+                accumulate(&mut sum, associated(*pixel), 1.0);
             }
         }
     }
@@ -411,15 +523,8 @@ pub(crate) fn sharpen(
             accumulate(&mut sum, horizontal[y * width + x], 1.0);
         }
         for y in 0..height {
-            let pixel = &mut pixels[y * width + x];
-            if sum[3] > 0.0 && pixel[3] > 0.0 {
-                for (channel, &blur) in pixel[..3].iter_mut().zip(&sum[..3]) {
-                    let original = f64::from(*channel);
-                    let detail = original - blur / sum[3];
-                    *channel =
-                        (original + f64::from(settings.amount) * detail).clamp(0.0, 1.0) as f32;
-                }
-            }
+            let index = y * width + x;
+            update(&mut pixels[index], index, sum)?;
             if y >= ry {
                 accumulate(&mut sum, horizontal[(y - ry) * width + x], -1.0);
             }
@@ -431,7 +536,17 @@ pub(crate) fn sharpen(
     Ok(())
 }
 
-fn accumulate(sum: &mut [f64; 4], value: [f64; 4], sign: f64) {
+pub(crate) fn associated(pixel: [f32; 4]) -> [f64; 4] {
+    let alpha = f64::from(pixel[3]);
+    [
+        f64::from(pixel[0]) * alpha,
+        f64::from(pixel[1]) * alpha,
+        f64::from(pixel[2]) * alpha,
+        alpha,
+    ]
+}
+
+pub(crate) fn accumulate(sum: &mut [f64; 4], value: [f64; 4], sign: f64) {
     for (channel, value) in sum.iter_mut().zip(value) {
         *channel += sign * value;
     }

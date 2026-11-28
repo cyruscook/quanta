@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Error, Rect, Result, Stage, digest_json, operation, operation_schema};
+use crate::{Error, Result, Stage, digest_json, operation, operation_schema};
 
 pub const RENDERER_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub type Parameters = BTreeMap<String, Value>;
@@ -194,16 +194,15 @@ impl Recipe {
     /// Validates the resolved graph and expands defaults in place.
     pub fn normalize(&mut self) -> Result<()> {
         let interpretation = &self.source.interpretation;
-        let (mut width, mut height) = (interpretation.width, interpretation.height);
-        if width == 0 || height == 0 || !(1..=8).contains(&interpretation.orientation) {
-            return Err(
-                Error::new("invalid_source", "Invalid source dimensions or orientation")
-                    .field("source.interpretation"),
-            );
+        let (width, height) = (interpretation.width, interpretation.height);
+        if width == 0 || height == 0 {
+            return Err(Error::new("invalid_source", "Invalid source dimensions")
+                .field("source.interpretation"));
         }
-        if interpretation.orientation >= 5 {
-            std::mem::swap(&mut width, &mut height);
-        }
+        let mut geometry =
+            crate::CanvasGeometry::oriented(width, height, interpretation.orientation)?;
+        let profile_digest = crate::operations_geometry::calibration_digest();
+        let mut uses_calibration = false;
         let mut previous = Stage::Sensor;
         let mut ids = BTreeSet::new();
         for node in &mut self.operations {
@@ -220,40 +219,17 @@ impl Recipe {
                 );
             }
             previous = stage;
-            match node.kind.as_str() {
-                "crop" => {
-                    let dimensions = Rect {
-                        x: node.params["x"].as_u64().unwrap() as u32,
-                        y: node.params["y"].as_u64().unwrap() as u32,
-                        width: node.params["width"].as_u64().unwrap() as u32,
-                        height: node.params["height"].as_u64().unwrap() as u32,
-                    };
-                    if !dimensions.fits(width, height) {
-                        let field = if dimensions.x >= width {
-                            "params.x"
-                        } else if dimensions.y >= height {
-                            "params.y"
-                        } else if dimensions.width > width - dimensions.x {
-                            "params.width"
-                        } else {
-                            "params.height"
-                        };
-                        return Err(Error::new(
-                            "invalid_parameter",
-                            "Crop exceeds incoming canvas",
-                        )
-                        .field(field)
-                        .node(&node.id)
-                        .detail("incoming_width", width)
-                        .detail("incoming_height", height));
-                    }
-                    (width, height) = (dimensions.width, dimensions.height);
-                }
-                "rotate" if node.params["degrees"].as_i64().unwrap() % 180 != 0 => {
-                    std::mem::swap(&mut width, &mut height);
-                }
-                _ => {}
+            if crate::operations_geometry::is_lens_operation(&node.kind) {
+                crate::lens_calibration_for(node, width, height)?;
+                uses_calibration = true;
             }
+            operation::validate_retouch_coordinates(node, width, height)?;
+            geometry.apply(node)?;
+        }
+        if uses_calibration {
+            self.dependencies.insert(profile_digest);
+        } else {
+            self.dependencies.remove(&profile_digest);
         }
         Ok(())
     }

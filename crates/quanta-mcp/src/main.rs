@@ -1,7 +1,7 @@
 use std::{fs::File, io::Read, sync::Arc};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use quanta_service::{Command, Service};
+use quanta_service::{Command, ErrorEnvelope, Service};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -36,6 +36,7 @@ impl ServerHandler for Quanta {
                         command.description(),
                         command.input_schema(),
                     )
+                    .with_raw_output_schema(command.output_schema().into())
                 })
                 .collect(),
         ))
@@ -77,7 +78,7 @@ impl ServerHandler for Quanta {
                     result.content.extend(images);
                     result
                 }
-                Err(error) => CallToolResult::structured_error(json!({ "error": error })),
+                Err(error) => CallToolResult::structured_error(json!(ErrorEnvelope { error })),
             })
             .await
             .map_err(|error| {

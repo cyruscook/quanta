@@ -242,7 +242,7 @@ fn decode_raster(
     })
 }
 
-fn apply_icc(pixels: &mut [[f32; 4]], grayscale: bool, icc: &[u8]) -> QResult<()> {
+pub(crate) fn apply_icc(pixels: &mut [[f32; 4]], grayscale: bool, icc: &[u8]) -> QResult<()> {
     let bad_profile =
         |message: String| Error::new("invalid_profile", message).field("interpretation.profile");
     let source =

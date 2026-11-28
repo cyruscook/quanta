@@ -11,11 +11,12 @@ pub use quanta_core::Source;
 use quanta_core::{
     Edit, Error, Frame, Mask, MaskKind, RENDERER_VERSION, Recipe, Result, Revision, sha256,
 };
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
-const MANIFEST_VERSION: u32 = 1;
+pub const MANIFEST_VERSION: u32 = 1;
 const MANIFEST_FILE: &str = "manifest.json";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -62,13 +63,34 @@ impl Manifest {
         })
     }
 
-    fn mask_dependencies(&self, recipe: &Recipe) -> Result<BTreeSet<String>> {
+    fn operation_dependencies(&self, recipe: &Recipe) -> Result<BTreeSet<String>> {
         let mut dependencies = BTreeSet::new();
         let fingerprint = self.source.identity.fingerprint();
         for node in &recipe.operations {
             if let Some(mask) = &node.mask {
                 self.add_mask_dependencies(mask, &fingerprint, &mut dependencies)
                     .map_err(|error| error.node(&node.id))?;
+            }
+            if let Some(id) = quanta_core::retouch_sample_revision(node) {
+                let dependency = self
+                    .revision(id)
+                    .map_err(|error| error.field("params.sample_revision").node(&node.id))?;
+                if dependency.recipe.source != recipe.source {
+                    return Err(Error::new(
+                        "source_mismatch",
+                        "The sampling revision belongs to a different source",
+                    )
+                    .field("params.sample_revision")
+                    .node(&node.id)
+                    .detail("revision", id));
+                }
+                dependency.recipe.require_renderer().map_err(|error| {
+                    error
+                        .field("params.sample_revision")
+                        .node(&node.id)
+                        .detail("revision", id)
+                })?;
+                dependencies.insert(dependency.recipe_digest.clone());
             }
         }
         Ok(dependencies)
@@ -109,7 +131,7 @@ impl Manifest {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct InferenceRecord {
     pub request_digest: String,
     pub mask_ids: Vec<String>,
@@ -213,7 +235,7 @@ impl Store {
     }
 
     /// Runs a transaction under the document's cross-process writer lock.
-    /// Returning an error leaves the previous manifest visible.
+    /// An error from the callback leaves the previous manifest visible.
     pub fn transact<T>(&self, update: impl FnOnce(&mut Manifest) -> Result<T>) -> Result<T> {
         let _lock = self.lock()?;
         let before = self.read()?;
@@ -238,7 +260,7 @@ impl Store {
         self.transact(|manifest| {
             let base = manifest.revision(base)?;
             let mut recipe = base.recipe.patch(edits)?;
-            let prior_mask_dependencies = manifest.mask_dependencies(&base.recipe)?;
+            let prior_mask_dependencies = manifest.operation_dependencies(&base.recipe)?;
             recipe.dependencies = recipe
                 .dependencies
                 .difference(&prior_mask_dependencies)
@@ -246,7 +268,7 @@ impl Store {
                 .collect();
             recipe
                 .dependencies
-                .extend(manifest.mask_dependencies(&recipe)?);
+                .extend(manifest.operation_dependencies(&recipe)?);
             validate(&recipe)?;
             let revision = Revision::new(Some(base.id.clone()), recipe);
             manifest
@@ -279,20 +301,40 @@ impl Store {
         base: &str,
         validate: impl FnOnce(&Recipe) -> Result<()>,
     ) -> Result<Revision> {
+        self.with_migration(base, |_, candidate| validate(&candidate.recipe))
+            .map(|(revision, ())| revision)
+    }
+
+    /// Prepares and checks a migration against one locked document snapshot. The
+    /// callback sees the candidate in the proposed manifest, before publication.
+    pub fn with_migration<T>(
+        &self,
+        base: &str,
+        inspect: impl FnOnce(&Manifest, &Revision) -> Result<T>,
+    ) -> Result<(Revision, T)> {
         self.transact(|manifest| {
             let base = manifest.revision(base)?;
             let mut recipe = base.recipe.clone();
             recipe.renderer_version = RENDERER_VERSION.into();
             recipe.normalize()?;
-            recipe
-                .dependencies
-                .extend(manifest.mask_dependencies(&recipe)?);
-            validate(&recipe)?;
+            let masks = manifest.operation_dependencies(&recipe)?;
+            for mask in manifest
+                .masks
+                .values()
+                .filter(|mask| masks.contains(&mask.id))
+            {
+                if let MaskKind::Raster { digest, .. } = &mask.kind {
+                    self.read_blob(digest)
+                        .map_err(|error| error.detail("mask", mask.id.as_str()))?;
+                }
+            }
+            recipe.dependencies.extend(masks);
             let revision = Revision::new(Some(base.id.clone()), recipe);
             manifest
                 .revisions
                 .insert(revision.id.clone(), revision.clone());
-            Ok(revision)
+            let report = inspect(manifest, &revision)?;
+            Ok((revision, report))
         })
     }
 

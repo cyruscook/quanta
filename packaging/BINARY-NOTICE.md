@@ -4,6 +4,8 @@ The archive contains the Quanta command-line program, its stdio MCP server, the 
 
 Both executables incorporate rawler 0.8.0 under the GNU Lesser General Public License version 2.1. Its source and copyright information and a copy of that license are in `vendor/rawler-0.8.0/` inside the source archive. Recipients may modify Quanta for their own use and reverse engineer it for debugging modifications to the LGPL library. Third-party works retain their own licenses. The optional SAM runtime and weights are obtained separately.
 
+The Canon EF-S calibration is adapted from Lensfun data under CC BY-SA 3.0. The calibration source, attribution, original coefficients and change record are included under `crates/quanta-core/calibrations/` in the source archive. The license is also included in the binary archive.
+
 ## Rebuild with a modified decoder
 
 Extract the included source archive. In its root, copy `vendor/rawler-0.8.0/` to `third_party/rawler/`. Modify the copy. Append this override to the workspace Cargo.toml.

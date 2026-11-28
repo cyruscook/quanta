@@ -29,6 +29,7 @@ git archive "$commit" | tar -x -C "$stage/$source_name"
   cargo build --workspace --frozen
   cargo build --release --frozen -p quanta-cli -p quanta-mcp
   install -m755 "$CARGO_TARGET_DIR"/release/{quanta,quanta-mcp} "$stage/$linux_name/"
+  cp -r packaging/licenses "$stage/$linux_name/"
   cp packaging/BINARY-NOTICE.md "$stage/$linux_name/"
   cp vendor/rawler-0.8.0/LICENSE "$stage/$linux_name/RAWLER-LGPL-2.1.txt"
   cargo metadata --frozen --format-version 1 | python3 -c '

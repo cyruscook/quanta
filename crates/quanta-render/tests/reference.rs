@@ -513,3 +513,254 @@ fn luminance_range_replays_its_named_developed_stage_and_combines_numerically() 
         ]
     );
 }
+
+#[test]
+fn working_adjustments_have_neutral_defaults_and_preserve_curve_headroom() {
+    let values = [-0.25, 0.125, 0.5, 0.75, 1.25];
+    let image = raster(
+        5,
+        1,
+        1,
+        values.map(|value| [value, value, value, 1.0]).to_vec(),
+    );
+    let base = baseline(&image);
+    let masks = BTreeMap::new();
+    let rasters = BTreeMap::new();
+    let recipes = BTreeMap::new();
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &rasters,
+        recipes: &recipes,
+    };
+    let kinds = [
+        "exposure",
+        "black_white_points",
+        "tone_curve",
+        "contrast",
+        "saturation",
+        "hue",
+        "denoise",
+    ];
+    let defaults = kinds.map(|kind| insert(kind, kind, json!({}), None));
+    let identity = base.patch(&defaults).unwrap();
+    let baseline = render(&image, &base, "base", &working(), resources).unwrap();
+    let neutral = render(&image, &identity, "neutral", &working(), resources).unwrap();
+    assert_eq!(neutral.pixels, baseline.pixels);
+
+    let curve = base
+        .patch(&[insert(
+            "curve",
+            "tone_curve",
+            json!({
+                "points": [[0, 0.125], [0.5, 0.25], [1, 0.75]]
+            }),
+            None,
+        )])
+        .unwrap();
+    let curved = render(&image, &curve, "curved", &working(), resources).unwrap();
+    assert_eq!(
+        curved
+            .pixels
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect::<Vec<_>>(),
+        [-0.125, 0.15625, 0.25, 0.5, 1.0]
+    );
+    assert!(curved.pixels.iter().all(|pixel| pixel[3] == 1.0));
+
+    let error = base
+        .patch(&[
+            insert("good", "contrast", json!({"factor": 2}), None),
+            insert(
+                "bad",
+                "tone_curve",
+                json!({"points": [[0, 0], [0.5, 0.25], [0.5, 0.5], [1, 1]]}),
+                None,
+            ),
+        ])
+        .unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("params.points"));
+    assert_eq!(error.node_id.as_deref(), Some("bad"));
+    assert!(base.operations.is_empty());
+}
+
+#[test]
+fn box_denoise_excludes_transparency_and_truncates_at_source_edges() {
+    let image = raster(
+        4,
+        1,
+        1,
+        vec![
+            [0.25, 0.25, 0.25, 1.0],
+            [2.0, 2.0, 2.0, 0.0],
+            [0.75, 0.75, 0.75, 0.5],
+            [0.25, 0.25, 0.25, 1.0],
+        ],
+    );
+    let recipe = baseline(&image)
+        .patch(&[insert(
+            "denoise",
+            "denoise",
+            json!({"amount": 1, "radius": 2}),
+            None,
+        )])
+        .unwrap();
+    let masks = BTreeMap::new();
+    let rasters = BTreeMap::new();
+    let recipes = BTreeMap::new();
+    let pixels = render(
+        &image,
+        &recipe,
+        "denoised",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            rasters: &rasters,
+            recipes: &recipes,
+        },
+    )
+    .unwrap()
+    .pixels;
+    assert_eq!(pixels[0], [5.0 / 12.0, 5.0 / 12.0, 5.0 / 12.0, 1.0]);
+    assert_eq!(pixels[1], [2.0, 2.0, 2.0, 0.0]);
+    assert_eq!(pixels[2], [0.35, 0.35, 0.35, 0.5]);
+    assert_eq!(pixels[3], [5.0 / 12.0, 5.0 / 12.0, 5.0 / 12.0, 1.0]);
+}
+
+#[test]
+fn raw_highlight_reconstruction_uses_unclipped_channels_and_preserves_full_clipping() {
+    let mut image = raster(3, 1, 1, vec![]);
+    image.info.interpretation.domain = InputDomain::Raw;
+    image.pixels = DecodedPixels::Raw(RawPlane {
+        samples: vec![100, 50, 75, 80, 50, 75, 100, 100, 100],
+        width: 3,
+        height: 1,
+        active_area: [0, 0, 3, 1],
+        layout: RawLayout::LinearRgb,
+        black_levels: [0.0; 3],
+        white_levels: [100.0; 3],
+        bayer_black_levels: None,
+        bayer_white_levels: None,
+        as_shot_wb: [1.0, 2.0, 1.0],
+        camera_to_xyz: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    });
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let base = baseline(&image);
+    let recipe = base
+        .patch(&[insert(
+            "recover",
+            "highlight_reconstruction",
+            json!({}),
+            None,
+        )])
+        .unwrap();
+    let before = render(&image, &base, "base", &working(), resources).unwrap();
+    let recovered = render(&image, &recipe, "recovered", &working(), resources).unwrap();
+    let expected_red = 3.240_454_2 * 0.875 - 1.537_138_5 - 0.498_531_4 * 0.75;
+    assert!((recovered.pixels[0][0] - expected_red).abs() < 0.000_001);
+    assert_ne!(recovered.pixels[0], before.pixels[0]);
+    assert_eq!(recovered.pixels[1..], before.pixels[1..]);
+}
+
+#[test]
+fn heal_transfers_detail_while_clone_transfers_the_sampled_value() {
+    let image = raster(
+        7,
+        1,
+        1,
+        [0.25, 0.625, 0.25, 0.0, 0.125, 0.125, 0.125]
+            .map(|value| [value, value, value, 1.0])
+            .to_vec(),
+    );
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let params = json!({
+        "frame": "source", "source": [1.5, 0.5], "target": [5.5, 0.5],
+        "radius": 0.5, "sample_revision": "upstream"
+    });
+    let cloned = base
+        .patch(&[insert("repair", "clone", params.clone(), None)])
+        .unwrap();
+    let healed = base
+        .patch(&[insert("repair", "heal", params, None)])
+        .unwrap();
+    let cloned = render(&image, &cloned, "cloned", &working(), resources).unwrap();
+    let healed = render(&image, &healed, "healed", &working(), resources).unwrap();
+    assert_eq!(cloned.pixels[5], [0.625, 0.625, 0.625, 1.0]);
+    assert_eq!(healed.pixels[5], [0.375, 0.375, 0.375, 1.0]);
+    assert_eq!(cloned.pixels[4], healed.pixels[4]);
+}
+
+#[test]
+fn color_adjustments_match_reference_patches_and_the_view_clips() {
+    let image = raster(1, 1, 1, vec![[0.25, 0.5, 0.75, 0.5]]);
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    for (kind, parameters, expected) in [
+        (
+            "black_white_points",
+            json!({"black": 0.25, "white": 0.75}),
+            [0.0, 0.5, 1.0],
+        ),
+        ("contrast", json!({"factor": 2}), [0.0, 0.5, 1.0]),
+        ("saturation", json!({"factor": 0}), [0.4649; 3]),
+        ("hue", json!({"degrees": 180}), [0.6798, 0.4298, 0.1798]),
+        (
+            "monochrome",
+            json!({"red": 1, "green": 0, "blue": 0}),
+            [0.25; 3],
+        ),
+    ] {
+        let recipe = base.patch(&[insert(kind, kind, parameters, None)]).unwrap();
+        let pixel = render(&image, &recipe, kind, &working(), resources)
+            .unwrap()
+            .pixels[0];
+        for (channel, expected) in pixel[..3].iter().zip(expected) {
+            assert!((channel - expected).abs() < 1e-6, "{kind}: {pixel:?}");
+        }
+        assert_eq!(pixel[3], 0.5);
+    }
+
+    let exposed = base
+        .patch(&[insert("lift", "exposure", json!({"ev": 1}), None)])
+        .unwrap();
+    let working_pixel = render(&image, &exposed, "bright", &working(), resources)
+        .unwrap()
+        .pixels[0];
+    let output = render(
+        &image,
+        &exposed,
+        "bright",
+        &RenderSpec {
+            profile: OutputProfile::LinearSrgb,
+            ..RenderSpec::default()
+        },
+        resources,
+    )
+    .unwrap();
+    assert_eq!(working_pixel, [0.5, 1.0, 1.5, 0.5]);
+    assert_eq!(output.pixels[0], [0.5, 1.0, 1.0, 0.5]);
+    let error = base
+        .patch(&[insert(
+            "recover",
+            "highlight_reconstruction",
+            json!({}),
+            None,
+        )])
+        .unwrap_err();
+    assert_eq!(error.code, "unsupported_operation");
+    assert_eq!(error.field.as_deref(), Some("type"));
+    assert_eq!(error.node_id.as_deref(), Some("recover"));
+}

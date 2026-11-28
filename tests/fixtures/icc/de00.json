@@ -1,0 +1,40 @@
+{
+  "file": "linear-rgb.png",
+  "source_sha256": "c3d6eb7718ae57c3b13dda630e02e5f64b397e5e10543701f077a23fd25a2812",
+  "source_profile_sha256": "0c87ea4f897dccea58abad727c1b976ec33518f3b65b02a75fd0e6a7f279febc",
+  "oracle": "Pillow 13.0.0 wheel, Little CMS 2.19, relative colorimetric double RGB to double ICC Lab D50, no transform optimization",
+  "comparison": "CIEDE2000 with kL=kC=kH=1, independent sRGB to Lab D50 from Quanta's normalized RGB samples",
+  "max_delta_e00": 0.1,
+  "expected_lab": [
+    [
+      0.0,
+      7.569789886474609e-06,
+      7.569789886474609e-06
+    ],
+    [
+      31.94045126438141,
+      0.00020515918731689453,
+      0.0003267526626586914
+    ],
+    [
+      73.6318826675415,
+      -10.214741110801697,
+      -24.296945065259933
+    ],
+    [
+      52.19140648841858,
+      33.631820499897,
+      40.55325549840927
+    ],
+    [
+      54.29003834724426,
+      80.81080329418182,
+      69.89556980133057
+    ],
+    [
+      100.0,
+      0.0004939436912536621,
+      0.0007979273796081543
+    ]
+  ]
+}

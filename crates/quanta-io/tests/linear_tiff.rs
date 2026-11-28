@@ -28,8 +28,12 @@ fn both_tiff_byte_orders_give_identical_unoriented_linear_samples() {
             "unsupported_plane"
         );
         assert_eq!(
-            decode(&bytes, None, Some("srgb-v1")).unwrap_err().code,
-            "unsupported_interpretation"
+            decode(&bytes, None, Some("srgb-v1"))
+                .unwrap()
+                .info
+                .interpretation
+                .domain,
+            InputDomain::DisplayReferred
         );
 
         let decoded = decode(&bytes, Some(0), Some(LINEAR)).unwrap();
@@ -108,7 +112,8 @@ fn tiff_rejects_multi_plane_and_untested_layouts() {
         .unwrap();
     image.write_data(&[1, 2, 3]).unwrap();
     let error = decode(profiled.get_ref(), None, Some(LINEAR)).unwrap_err();
-    assert_eq!(error.field.as_deref(), Some("interpretation"));
+    assert_eq!(error.code, "invalid_profile");
+    assert_eq!(error.field.as_deref(), Some("interpretation.profile"));
 }
 
 #[test]

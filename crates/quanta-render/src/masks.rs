@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quanta_core::{Error, Frame, Mask, MaskKind, QResult, Recipe};
 
-use crate::geometry::{Affine, contains, point_to_source};
+use quanta_core::Affine;
+
+use crate::geometry::{Mapping, contains, point_to_source};
 use crate::hash_value;
 
 #[derive(Clone, Copy)]
@@ -24,18 +26,12 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             ))
         }
     };
-    let valid_points = |points: &[[f64; 2]]| {
-        if points
-            .iter()
-            .all(|&point| contains(frame.width, frame.height, point))
-        {
-            Ok(())
-        } else {
-            Err(invalid(
-                "points",
-                "A mask point lies outside the observed frame",
-            ))
+    Mapping::frame(frame)?;
+    let valid_points = |points: &[[f64; 2]]| -> QResult<()> {
+        for &point in points {
+            point_to_source(frame, point).map_err(|error| error.field("points"))?;
         }
+        Ok(())
     };
     match &kind {
         MaskKind::Rectangle {
@@ -52,7 +48,12 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             height,
             feather,
         } => {
-            point_to_source(frame, [*x, *y])?;
+            if !contains(frame.width, frame.height, [*x, *y]) {
+                return Err(invalid(
+                    "position",
+                    "Mask top-left lies outside the observation frame",
+                ));
+            }
             if !(width.is_finite() && *width > 0.0 && x + width <= f64::from(frame.width)) {
                 return Err(invalid(
                     "width",
@@ -78,10 +79,8 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             valid_feather(*feather)?;
         }
         MaskKind::Gradient { start, end } => {
-            point_to_source(frame, *start)
-                .map_err(|_| invalid("start", "Gradient start lies outside the observed frame"))?;
-            point_to_source(frame, *end)
-                .map_err(|_| invalid("end", "Gradient end lies outside the observed frame"))?;
+            point_to_source(frame, *start).map_err(|error| error.field("start"))?;
+            point_to_source(frame, *end).map_err(|error| error.field("end"))?;
             if start == end {
                 return Err(invalid("end", "Gradient endpoints must differ"));
             }
@@ -162,18 +161,22 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             }
         }
     }
-    Affine(frame.source_to_frame).inverse()?;
-    let id = hash_value(&(
-        &frame.id,
-        &frame.source_fingerprint,
-        frame.source_to_frame,
-        &kind,
-    ))?;
+    let id = if let Some(geometry) = &frame.geometry {
+        hash_value(&(&frame.id, &frame.source_fingerprint, geometry, &kind))?
+    } else {
+        hash_value(&(
+            &frame.id,
+            &frame.source_fingerprint,
+            frame.source_to_frame,
+            &kind,
+        ))?
+    };
     Ok(Mask {
         id,
         source_fingerprint: frame.source_fingerprint.clone(),
         frame: frame.id.clone(),
         source_to_frame: frame.source_to_frame,
+        geometry: frame.geometry.clone(),
         kind,
     })
 }
@@ -196,9 +199,7 @@ pub(crate) fn load_mask<'a>(
         .field("mask")
         .detail("mask", id));
     }
-    Affine(mask.source_to_frame)
-        .inverse()
-        .map_err(|error| error.detail("mask", id))?;
+    Mapping::mask(mask)?;
     Ok(mask)
 }
 
@@ -287,7 +288,23 @@ impl MaskEvaluator<'_> {
     /// Dependencies and frame compatibility are checked before pixels are evaluated.
     pub fn coverage(&self, id: &str, source: [f64; 2]) -> f32 {
         let mask = &self.resources.masks[id];
-        let p = Affine(mask.source_to_frame).point(source);
+        let p = if matches!(
+            mask.kind,
+            MaskKind::Combine { .. } | MaskKind::LuminanceRange { .. }
+        ) {
+            // These definitions refer directly to source-stage coverage.
+            source
+        } else if let Some(affine) = mask.source_to_frame {
+            Affine(affine).point(source)
+        } else if let Some(p) = mask
+            .geometry
+            .as_ref()
+            .and_then(|map| map.from_source(source))
+        {
+            p
+        } else {
+            return 0.0;
+        };
         let coverage = match &mask.kind {
             MaskKind::Rectangle {
                 x,

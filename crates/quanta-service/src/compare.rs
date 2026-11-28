@@ -6,7 +6,7 @@ use quanta_store::Store;
 
 use crate::{
     AlignedPreviews, CompareMode, CompareRequest, CompareResult, RenderContext, Service, artifacts,
-    persist_frame,
+    legacy, persist_frame,
 };
 
 impl Service {
@@ -25,15 +25,27 @@ impl Service {
             .as_deref()
             .map(|id| manifest.frame(id))
             .transpose()?;
-        let context = RenderContext::load(
-            &store,
-            &manifest,
-            &[&request.revision, &request.other_revision],
-            &request.settings,
-            None,
-        )?;
-        let left = context.render(&manifest, &request.revision, &request.settings)?;
-        let right = context.render(&manifest, &request.other_revision, &request.settings)?;
+        let revisions = [&request.revision, &request.other_revision];
+        let (left, right) = if manifest.revision(revisions[0])?.recipe.renderer_available()
+            && manifest.revision(revisions[1])?.recipe.renderer_available()
+        {
+            let context = RenderContext::load(
+                &store,
+                &manifest,
+                &[revisions[0], revisions[1]],
+                &request.settings,
+                None,
+            )?;
+            (
+                context.render(&manifest, revisions[0], &request.settings)?,
+                context.render(&manifest, revisions[1], &request.settings)?,
+            )
+        } else {
+            (
+                legacy::render_revision(&store, &manifest, revisions[0], &request.settings, None)?,
+                legacy::render_revision(&store, &manifest, revisions[1], &request.settings, None)?,
+            )
+        };
         let comparison = quanta_render::compare(&left, &right, frame, request.difference_scale)?;
         let document = store.root().to_path_buf();
         let (preview, aligned_previews) = match request.mode {

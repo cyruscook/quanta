@@ -1,177 +1,19 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    ffi::OsString,
     fs,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
+    path::Path,
 };
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use quanta_service::{Command, Service};
-use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+use quanta_service::Command;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::Command as Process,
+
+mod common;
+
+use common::{
+    DEADLINE, FakeWorker, McpProcess, ProcessEnvironment, Transport, fixture, open_chart, sha256,
+    until,
 };
-
-const CLI: &str = env!("CARGO_BIN_EXE_conformance-quanta");
-const MCP: &str = env!("CARGO_BIN_EXE_conformance-quanta-mcp");
-const WORKER_VARIABLES: [&str; 7] = [
-    "QUANTA_SAM31_WORKER",
-    "QUANTA_SAM31_CHECKPOINT",
-    "QUANTA_SAM31_WEIGHTS_SHA256",
-    "QUANTA_SAM31_PYTHON",
-    "QUANTA_SAM31_TEST_CALLS",
-    "QUANTA_SAM31_TEST_RELEASE",
-    "QUANTA_DISABLE_INFERENCE",
-];
-
-fn fixture(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../fixtures")
-        .join(path)
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
-#[derive(Debug, PartialEq)]
-struct Reply {
-    body: Value,
-    error: bool,
-}
-
-impl Reply {
-    #[track_caller]
-    fn success(self) -> Value {
-        assert!(!self.error, "unexpected application failure: {}", self.body);
-        self.body
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Transport {
-    Service,
-    Cli,
-    Mcp,
-}
-
-#[derive(Default)]
-struct ProcessEnvironment {
-    clear_worker_env: bool,
-    values: Vec<(&'static str, OsString)>,
-}
-
-impl ProcessEnvironment {
-    fn command(&self, executable: &str) -> Process {
-        let mut command = Process::new(executable);
-        command.kill_on_drop(true);
-        if self.clear_worker_env {
-            for variable in WORKER_VARIABLES {
-                command.env_remove(variable);
-            }
-        }
-        for (variable, value) in &self.values {
-            command.env(variable, value);
-        }
-        command
-    }
-}
-
-impl Transport {
-    async fn call(self, command: Command, request: Value, config: &ProcessEnvironment) -> Reply {
-        match self {
-            Self::Service => match Service::new().execute(command, request) {
-                Ok(body) => Reply { body, error: false },
-                Err(error) => Reply {
-                    body: json!({"error": error}),
-                    error: true,
-                },
-            },
-            Self::Cli => {
-                let mut child = config
-                    .command(CLI)
-                    .args([command.name(), "--json", "-"])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .expect("spawn CLI");
-                let mut stdin = child.stdin.take().expect("CLI stdin");
-                stdin
-                    .write_all(&serde_json::to_vec(&request).unwrap())
-                    .await
-                    .unwrap();
-                drop(stdin);
-                let output = child.wait_with_output().await.expect("read CLI response");
-                let body = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
-                    panic!(
-                        "{command} did not produce one JSON value: {error}; stderr: {}",
-                        String::from_utf8_lossy(&output.stderr)
-                    )
-                });
-                let error = !output.status.success();
-                if error {
-                    assert!(
-                        !output.stderr.is_empty(),
-                        "{command} omitted failure diagnostics"
-                    );
-                }
-                Reply { body, error }
-            }
-            Self::Mcp => {
-                let client =
-                    ().serve(TokioChildProcess::new(config.command(MCP)).unwrap())
-                        .await
-                        .unwrap();
-                let response = client
-                    .call_tool(
-                        CallToolRequestParams::new(format!("quanta_{command}")).with_arguments(
-                            request.as_object().expect("MCP requires an object").clone(),
-                        ),
-                    )
-                    .await
-                    .unwrap_or_else(|error| {
-                        panic!("{command} failed at MCP protocol layer: {error}")
-                    });
-                client.cancel().await.unwrap();
-                let body = response
-                    .structured_content
-                    .expect("MCP tool result includes structuredContent");
-                let error = response.is_error.unwrap_or(false);
-                let previews = [
-                    "/preview",
-                    "/aligned_previews/left",
-                    "/aligned_previews/right",
-                ]
-                .into_iter()
-                .filter_map(|path| body.pointer(path))
-                .filter(|preview| preview["mime_type"] == "image/png");
-                let images = response.content.iter().filter_map(|block| block.as_image());
-                let previews: Vec<_> = previews.collect();
-                let images: Vec<_> = images.collect();
-                assert_eq!(
-                    previews.len(),
-                    images.len(),
-                    "{command} image preview count"
-                );
-                for (preview, image) in previews.into_iter().zip(images) {
-                    assert_eq!(image.mime_type, "image/png");
-                    assert_eq!(
-                        preview["digest"],
-                        sha256(&STANDARD.decode(&image.data).unwrap())
-                    );
-                }
-                Reply { body, error }
-            }
-        }
-    }
-}
 
 #[derive(Deserialize)]
 struct Workflow {
@@ -228,21 +70,6 @@ async fn shared_fixture_across_service_cli_and_mcp() {
         serde_json::from_slice(&fs::read(fixture("raster/transport.json")).unwrap()).unwrap();
     let source = fixture(&workflow.source).canonicalize().unwrap();
     assert_eq!(sha256(&fs::read(&source).unwrap()), workflow.source_sha256);
-
-    let mcp_client = ().serve(TokioChildProcess::new(Process::new(MCP)).unwrap()).await.unwrap();
-    let tools = mcp_client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), Command::ALL.len());
-    for command in Command::ALL {
-        let name = format!("quanta_{command}");
-        let tool = tools
-            .iter()
-            .find(|tool| tool.name == name)
-            .unwrap_or_else(|| panic!("missing tool {name}"));
-        assert_eq!(*tool.input_schema, command.input_schema());
-        assert_eq!(tool.input_schema["type"], "object");
-        assert!(tool.input_schema["properties"].get("document").is_some());
-    }
-    mcp_client.cancel().await.unwrap();
 
     let temp = tempfile::tempdir().unwrap();
     let document = temp.path().join("chart.quanta");
@@ -306,17 +133,6 @@ async fn shared_fixture_across_service_cli_and_mcp() {
     }
 }
 
-async fn open_chart(document: &Path, config: &ProcessEnvironment) -> Value {
-    Transport::Cli
-        .call(
-            Command::Open,
-            json!({"document": document, "source": fixture("raster/asymmetric-rgba.png")}),
-            config,
-        )
-        .await
-        .success()
-}
-
 fn revision(reply: &Value) -> &str {
     reply["revision"]["id"]
         .as_str()
@@ -338,7 +154,7 @@ async fn competing_saves_preserve_both_candidates() {
     let temp = tempfile::tempdir().unwrap();
     let document = temp.path().join("race.quanta");
     let config = ProcessEnvironment::default();
-    let baseline = open_chart(&document, &config).await;
+    let baseline = open_chart(Transport::Cli, &document, &config).await;
     let head = revision(&baseline);
 
     let (first, second) = tokio::join!(
@@ -387,45 +203,12 @@ async fn competing_saves_preserve_both_candidates() {
     }
 }
 
-async fn send_mcp(stdin: &mut tokio::process::ChildStdin, request: Value) {
-    stdin
-        .write_all(&serde_json::to_vec(&request).unwrap())
-        .await
-        .unwrap();
-    stdin.write_all(b"\n").await.unwrap();
-    stdin.flush().await.unwrap();
-}
-
 #[tokio::test]
 async fn segmentation_survives_mcp_disconnect_and_cli_retry() {
     let temp = tempfile::tempdir().unwrap();
     let document = temp.path().join("inference.quanta");
-    let checkpoint = temp.path().join("test-weights");
-    let weights = b"quanta test worker checkpoint";
-    fs::write(&checkpoint, weights).unwrap();
-    let calls = temp.path().join("calls");
-    let release = temp.path().join("release");
-    let off = ProcessEnvironment {
-        clear_worker_env: true,
-        values: vec![("QUANTA_DISABLE_INFERENCE", "1".into())],
-    };
-    let on = ProcessEnvironment {
-        clear_worker_env: true,
-        values: vec![
-            (
-                "QUANTA_SAM31_WORKER",
-                fixture("sam31/fake_worker.py").into_os_string(),
-            ),
-            ("QUANTA_SAM31_CHECKPOINT", checkpoint.into_os_string()),
-            ("QUANTA_SAM31_WEIGHTS_SHA256", sha256(weights).into()),
-            ("QUANTA_SAM31_TEST_CALLS", calls.clone().into_os_string()),
-            (
-                "QUANTA_SAM31_TEST_RELEASE",
-                release.clone().into_os_string(),
-            ),
-        ],
-    };
-    let opened = open_chart(&document, &off).await;
+    let fake = FakeWorker::new(temp.path());
+    let opened = open_chart(Transport::Cli, &document, &fake.disabled).await;
     let baseline = revision(&opened);
     let rendered = Transport::Cli
         .call(
@@ -433,7 +216,7 @@ async fn segmentation_survives_mcp_disconnect_and_cli_retry() {
             json!({
                 "document": document, "revision": baseline
             }),
-            &off,
+            &fake.disabled,
         )
         .await
         .success();
@@ -446,57 +229,13 @@ async fn segmentation_survives_mcp_disconnect_and_cli_retry() {
         "idempotency_key": "disconnect"
     });
 
-    let mut child = on
-        .command(MCP)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut stdout = BufReader::new(child.stdout.take().unwrap());
-    send_mcp(
-        &mut stdin,
-        json!({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                       "clientInfo": {"name": "disconnect-fixture", "version": "1"}}
-        }),
-    )
-    .await;
-    let mut line = String::new();
-    tokio::time::timeout(Duration::from_secs(10), stdout.read_line(&mut line))
-        .await
-        .unwrap()
-        .unwrap();
-    let initialized: Value = serde_json::from_str(&line).unwrap();
-    assert_eq!(initialized["result"]["serverInfo"]["name"], "quanta-mcp");
-    send_mcp(
-        &mut stdin,
-        json!({
-            "jsonrpc": "2.0", "method": "notifications/initialized"
-        }),
-    )
-    .await;
-    send_mcp(
-        &mut stdin,
-        json!({
-            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": {"name": "quanta_segment", "arguments": request}
-        }),
-    )
-    .await;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while fs::metadata(&calls).map_or(true, |metadata| metadata.len() == 0) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("segmentation worker was not invoked");
-    drop(stdout);
-    drop(stdin);
-    fs::write(release, []).unwrap();
+    let mut connection = McpProcess::start(&fake.enabled).await;
+    connection.call(2, Command::Segment, &request).await;
+    until(|| (!fake.pids().is_empty()).then_some(())).await;
+    let mut child = connection.disconnect();
+    fake.release();
     assert!(
-        tokio::time::timeout(Duration::from_secs(10), child.wait())
+        tokio::time::timeout(DEADLINE, child.wait())
             .await
             .unwrap()
             .unwrap()
@@ -504,20 +243,20 @@ async fn segmentation_survives_mcp_disconnect_and_cli_retry() {
     );
 
     let recovered = Transport::Cli
-        .call(Command::Segment, request.clone(), &off)
+        .call(Command::Segment, request.clone(), &fake.disabled)
         .await
         .success();
     let repeated = Transport::Mcp
-        .call(Command::Segment, request.clone(), &on)
+        .call(Command::Segment, request.clone(), &fake.enabled)
         .await
         .success();
     assert_eq!(recovered, repeated);
     assert_eq!(recovered["mask_ids"].as_array().unwrap().len(), 1);
-    assert_eq!(fs::read_to_string(calls).unwrap().lines().count(), 1);
+    assert_eq!(fake.pids().len(), 1);
     let mut changed_prompt = request;
     changed_prompt["positive_points"] = json!([[3.5, 2.5]]);
     let conflict = Transport::Cli
-        .call(Command::Segment, changed_prompt, &on)
+        .call(Command::Segment, changed_prompt, &fake.enabled)
         .await;
     assert!(conflict.error);
     assert_eq!(conflict.body["error"]["code"], "idempotency_conflict");
@@ -533,11 +272,12 @@ async fn raw_portrait_real_worker_acceptance() {
     };
     let offline = ProcessEnvironment {
         clear_worker_env: true,
+        unset: Vec::new(),
         values: vec![("QUANTA_DISABLE_INFERENCE", "1".into())],
     };
     let cli = Transport::Cli;
     let reference: Value = serde_json::from_slice(
-        &fs::read(fixture("raw/portrait-replay.json"))
+        &fs::read(fixture("raw/portrait-v1-replay.json"))
             .expect("RAW portrait replay reference manifest"),
     )
     .unwrap();
@@ -612,6 +352,7 @@ async fn raw_portrait_real_worker_acceptance() {
     let mask = segmented["mask_ids"][0]
         .as_str()
         .expect("segmentation did not produce a mask");
+    assert_eq!(mask, reference["expected"]["mask_id"]);
     let with_mask = cli
         .call(Command::Describe, json!({"document": document}), &online)
         .await

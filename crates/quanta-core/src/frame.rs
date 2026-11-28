@@ -1,6 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::GeometryMap;
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Rect {
@@ -37,7 +39,10 @@ pub struct Frame {
     pub full_height: u32,
     /// Maps continuous source coordinates (before orientation) to this frame.
     /// For [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.
-    pub source_to_frame: [f64; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_to_frame: Option<[f64; 6]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<GeometryMap>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
@@ -46,7 +51,10 @@ pub struct Mask {
     pub source_fingerprint: String,
     pub frame: String,
     /// Evaluates the stored shape in its original observation frame.
-    pub source_to_frame: [f64; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_to_frame: Option<[f64; 6]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<GeometryMap>,
     pub kind: MaskKind,
 }
 

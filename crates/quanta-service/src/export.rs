@@ -1,19 +1,24 @@
 use std::path::{Path, PathBuf};
 
-use quanta_core::{Error, Result};
+use quanta_core::{Error, Result, Transfer};
 use quanta_render::OutputProfile;
 use quanta_store::Store;
 
-use crate::{ExportRequest, ExportResult, RenderContext, Service, is_managed_path};
+use crate::{ExportRequest, ExportResult, Service, is_managed_path, legacy};
 
 impl Service {
     pub fn export(&self, request: ExportRequest) -> Result<ExportResult> {
-        if request.settings.profile != OutputProfile::Srgb {
-            return Err(
-                Error::new("unsupported_profile", "Export currently supports sRGB")
-                    .field("profile"),
-            );
-        }
+        let transfer = match request.settings.profile {
+            OutputProfile::Srgb => Transfer::Srgb,
+            OutputProfile::LinearSrgb => Transfer::Linear,
+            OutputProfile::Working => {
+                return Err(
+                    Error::new("unsupported_profile", "Export requires an output profile")
+                        .field("profile"),
+                );
+            }
+        };
+        quanta_io::validate_encoding(&request.encoding, transfer)?;
         if let Some(field) = visual_field(&request) {
             return Err(Error::new(
                 "invalid_request",
@@ -28,22 +33,22 @@ impl Service {
 
         // Hold the same lock as relink so export's source protection uses the current locator.
         store.transact(|manifest| {
-            let context = RenderContext::load(
+            let rendered = legacy::render_revision(
                 &store,
                 manifest,
-                &[&request.revision],
+                &request.revision,
                 &request.settings,
                 None,
             )?;
-            let rendered = context.render(manifest, &request.revision, &request.settings)?;
             protect_store(&document, &destination)?;
-            let output = quanta_io::export(
+            let output = quanta_io::export_with_transfer(
                 &manifest.source.locator,
                 &destination,
                 rendered.frame.width,
                 rendered.frame.height,
                 &rendered.pixels,
                 &request.encoding,
+                transfer,
             )?;
             Ok(ExportResult {
                 document,

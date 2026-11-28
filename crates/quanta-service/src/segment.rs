@@ -147,10 +147,10 @@ impl Service {
                         "worker": inference.preprocessing,
                     },
                     "seed": request.seed,
-                    "mapping": {
-                        "source_to_frame": frame.source_to_frame,
-                        "raster_width": frame.width,
-                        "raster_height": frame.height,
+                    "mapping": if let Some(map) = &frame.geometry {
+                        json!({"geometry": map, "raster_width": frame.width, "raster_height": frame.height})
+                    } else {
+                        json!({"source_to_frame": frame.source_to_frame, "raster_width": frame.width, "raster_height": frame.height})
                     },
                 }),
             };

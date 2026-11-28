@@ -2,13 +2,20 @@
 
 mod error;
 mod frame;
+mod geometry;
 mod operation;
+mod operations_geometry;
 mod recipe;
 
 pub use error::{Error, QResult, Result};
 pub use frame::{Frame, Mask, MaskKind, MaskOperation, Rect};
+pub use geometry::{Affine, CanvasGeometry, GeometryMap, GeometryStep, GeometryTransform};
 pub use operation::{
     OperationSchema, ParameterSchema, ParameterType, Stage, available_operations, operation_schema,
+    retouch_sample_revision,
+};
+pub use operations_geometry::{
+    LensCalibration, available_lens_calibrations, lens_calibration, lens_calibration_for,
 };
 pub use recipe::{
     Alpha, Baseline, Edit, InputDomain, Interpretation, Node, Parameters, RENDERER_VERSION, Recipe,

@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Record a historical Quanta document using the published 0.0.1 executable."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+FIXTURES = REPOSITORY / "tests" / "fixtures"
+PORTRAIT = FIXTURES / "raw" / "portrait.dng"
+RELEASE_URL = "https://github.com/cyruscook/quanta/releases/tag/v0.0.1"
+RELEASE_COMMIT = "6171256bdbc321dca3716b939781d6a4d4fee059"
+ARCHIVE_HASH = "8bdc7e44fd898445f73f8905278193de96657561700b7ac5acd7d022e1666e8f"
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def record(binary, output):
+    assert subprocess.check_output([binary, "--version"], text=True).strip() == "quanta 0.0.1"
+    portrait = json.loads((FIXTURES / "raw" / "portrait-replay.json").read_text())
+    label = json.loads((FIXTURES / "raw" / "portrait-face-reference.json").read_text())
+    assert sha256(PORTRAIT) == portrait["source_sha256"]
+    env = {key: value for key, value in os.environ.items() if not key.startswith("QUANTA_")}
+
+    with tempfile.TemporaryDirectory(prefix="quanta-historical-0.0.1-") as work:
+        work = Path(work)
+        source = work / "original-portrait.dng"
+        moved_source = work / "relocated-portrait.dng"
+        shutil.copyfile(PORTRAIT, source)
+        document = work / "portrait.quanta"
+        steps = []
+
+        def call(id, command, request, expect_error=None, disable_inference=False):
+            # Store a replayable request separately. The old manifest is archived byte-for-byte.
+            steps.append({
+                "id": id,
+                "command": command,
+                "request": dict(request),
+                "expected_error": expect_error,
+                "disable_inference": disable_inference,
+            })
+            translated = {
+                key: str(source) if value == "$source" else value
+                for key, value in request.items()
+            }
+            run = subprocess.run(
+                [binary, command, "--json", "-"],
+                input=json.dumps({"document": str(document), **translated}),
+                capture_output=True,
+                env={**env, **({"QUANTA_DISABLE_INFERENCE": "1"} if disable_inference else {})},
+                text=True,
+                check=False,
+            )
+            data = json.loads(run.stdout)
+            if expect_error is None:
+                assert run.returncode == 0, data
+            else:
+                assert run.returncode != 0 and data["error"]["code"] == expect_error, data
+            return data
+
+        opened = call("open", "open", {"source": "$source"})
+        initial = opened["head"]
+        baseline = call("preview", "render", {"revision": initial})
+        segment = call("segment", "segment", {
+            "revision": initial,
+            "frame": baseline["frame"]["id"],
+            "idempotency_key": "face-1",
+            **label["normalized_request"],
+        })
+        mask = segment["mask_ids"][0]
+        intermediate = call("local", "apply", {"base_revision": initial, "edits": [{
+            "action": "insert",
+            "node": {"id": "face_light", "type": "exposure", "version": 1,
+                     "params": {"ev": 0.35}, "mask": mask},
+        }]})["revision"]
+        saved = call("refine", "apply", {"base_revision": intermediate["id"], "edits": [{
+            "action": "set", "node_id": "face_light", "params": {"ev": 0.25},
+        }]})["revision"]
+        branch = call("branch", "apply", {"base_revision": intermediate["id"], "edits": [{
+            "action": "insert",
+            "node": {"id": "portrait-mirror", "type": "flip", "version": 1,
+                     "params": {"axis": "horizontal"}},
+        }]})["revision"]
+        call("save", "save", {"revision": saved["id"], "expected_head": initial})
+        full = call("replay", "render", {"revision": saved["id"], "quality": "exact"},
+                    disable_inference=True)
+        full_hash = sha256(Path(full["pixels"]["path"]))
+        assert full["pixel_digest"] == full_hash == portrait["expected"]["pixel_digest"]
+        exact = call("region", "render", {
+            "revision": saved["id"], "quality": "exact", "region": portrait["exact_region"],
+        }, disable_inference=True)
+        branch_render = call("branch_render", "render", {"revision": branch["id"]},
+                             disable_inference=True)
+        source.rename(moved_source)
+        call("moved_open", "open", {}, expect_error="source_unavailable")
+
+        # Preserve the bytes committed by the released writer, with its now stale locator.
+        target = output / "portrait.quanta"
+        target.mkdir(parents=True)
+        shutil.copyfile(document / "manifest.json", target / "manifest.json")
+        shutil.copytree(document / "blobs", target / "blobs")
+        mask_digest = segment["metadata"]["raster_digest"]
+        assert sha256(target / "blobs" / mask_digest) == portrait["expected"]["mask_digest"]
+        assert saved["id"] == portrait["expected"]["head"]
+        assert saved["recipe_digest"] == portrait["expected"]["recipe_digest"]
+        corpus = {
+            "schema_version": 1,
+            "release_url": RELEASE_URL,
+            "release_commit": RELEASE_COMMIT,
+            "release_asset": "quanta-0.0.1-source.tar.gz",
+            "release_asset_sha256": ARCHIVE_HASH,
+            "recording_executable_sha256": sha256(binary),
+            "build": {
+                "command": "cargo build --frozen --release -p quanta-cli",
+                "rust": "1.91.1",
+                "target": platform.machine() + "-unknown-linux-gnu",
+            },
+            "manifest_version": 1,
+            "renderer_version": "0.0.1",
+            "document": "portrait.quanta",
+            "document_sha256": sha256(target / "manifest.json"),
+            "source": portrait["source"],
+            "source_sha256": portrait["source_sha256"],
+            "source_url": portrait["source_url"],
+            "source_revision": portrait["source_revision"],
+            "license": portrait["license"],
+            "credit": portrait["credit"],
+            "original_locator": str(source),
+            "stage": portrait["stage"],
+            "frame": portrait["frame"],
+            "exact_region": portrait["exact_region"],
+            "comparison": "SHA-256 of exact packed row-major little-endian RGBA f32 pixels",
+            "expected": {
+                "initial": initial,
+                "intermediate": intermediate["id"],
+                "head": saved["id"],
+                "branch": branch["id"],
+                "recipe_digest": saved["recipe_digest"],
+                "mask_id": mask,
+                "mask_digest": mask_digest,
+                "pixel_digest": full_hash,
+                "region_pixel_digest": exact["pixel_digest"],
+                "branch_pixel_digest": branch_render["pixel_digest"],
+                "moved_source_error": "source_unavailable",
+                "missing_renderer_error": "renderer_unavailable",
+            },
+            "steps": steps,
+        }
+        (output / "cases.json").write_text(json.dumps(corpus, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("Usage: record-historical-fixture QUANTA_0_0_1_BIN NEW_OUTPUT_DIRECTORY")
+    record(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]))
