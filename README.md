@@ -37,18 +37,33 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
-## Renderer and formats
+## Install Quanta 1.0
 
-The reference target is Linux x86-64 with Rust's baseline x86-64 CPU features and the checked-in dependency lock. Build with the standard target flags. The reference renderer uses scalar floating-point arithmetic and hashes packed row-major RGBA, with four little-endian IEEE 754 binary32 samples per pixel. A render receipt identifies the version, frame, settings, pixel format and digest. Exact regions crop the full output grid after sharpening. The source bytes must match the digest recorded at open.
+Download the Linux x86-64 archive and its SHA-256 sidecar from the release page. Verify the archive before extracting it. The archive contains the CLI, the stdio MCP server, and the corresponding vendored sources. The source archive also supports an offline build with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v1.0.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
-The operation registry includes exposure, RAW white balance, crop, quarter-turn rotation, flip and sharpening. Masks can be constructed in a rendered frame and reused in a revision of the same source. Exports support JPEG and PNG. RAW support is specific to the camera and recording mode reported by the codec registry. The small fixtures include a synthetic portrait DNG and a separate linear DNG. The release corpus also exercises a full-size, 14-bit Bayer Canon EOS 7D CR2. Single-plane, uncompressed, untagged RGB16 TIFF strips can be opened with `interpretation: "scene-linear-srgb-v1"`.
+Run `quanta --schemas` to discover the versioned command contracts. Run `describe` on an open document to see operation versions, supported parameters, renderer availability, model IDs and codec capabilities. [Schema catalog](schemas/README.md)
 
-## Release checks
+## Editing and delivery
 
-The small conformance suite runs on ordinary CPUs. The built-in `cpu-point-v1` segmentation model fits foreground and background color distributions from the image and prompts, then uses a graph cut to select connected foreground. It runs on the CPU with no downloads. Positive and negative points name coordinates in a rendered frame. Inspect the mask using the `coverage` or `overlay` option of `render`. The separate SAM 3.1 adapter requires a user-provided CUDA environment and checkpoint. [Model setup](crates/quanta-ml/README.md)
+Quanta verifies the source fingerprint, decodes photographic plane zero and develops RAW samples into working RGB. Recipes support white balance, highlight reconstruction, exposure, black and white points, tone curves, contrast, saturation, hue, monochrome, denoise, sharpening, clone and heal. Geometry includes cropping, flips, rotation, perspective and calibrated lens corrections. Inspection, measurements and materialized masks name the revision and frame they belong to. A render receipt identifies the renderer, frame, settings and pixel digest over packed row-major little-endian RGBA float32.
 
-The CPU release check measures overlap against a labeled reference. A separate test worker exercises interrupted transport delivery and retry. The full release suite also verifies the large Canon RAW corpus. The RAW portrait test saves a masked edit, clears caches, reopens the document with inference disabled and checks exact pixels across the mask boundary.
+| Source or delivery | Qualified scope |
+| --- | --- |
+| JPEG and PNG input | JPEG8 and still PNG up to 16 bits. Embedded RGB and grayscale ICC profiles are interpreted. |
+| TIFF input | One stripped chunky RGB or straight-alpha RGBA plane, 8 or 16 bits, uncompressed or Deflate. Untagged files require an explicit interpretation. Scene-linear sRGB requires 16 bits. |
+| RAW input | Canon EOS 7D full-resolution 14-bit Bayer CR2, Raspberry Pi HQ IMX477 12-bit mosaiced DNG, Canon EOS 5D Mark III Adobe-converted 16-bit uncompressed linear DNG and the two Quanta reference DNG modes. |
+| Delivery | JPEG8 sRGB with white composite and 4:4:4 sampling, PNG8/16 sRGB, TIFF8/16 sRGB and TIFF16 scene-linear sRGB. PNG and TIFF can preserve straight alpha. Select metadata and compression in the export request. |
+| Processor | Reference qualification uses Linux x86-64 CPU builds. Decoding accepts up to 64 million pixels. |
+| Segmentation | Built-in point-guided CPU inference materializes masks for offline replay. SAM 3.1 is an optional separately installed CUDA integration. |
 
-Run `scripts/check-release` on the reference target for the optimized build and full acceptance suite. Set `QUANTA_RAW_CACHE` to reuse the checksum-verified camera downloads.
+The bundled lens calibration covers the Canon EF-S 17–55 mm at 17 mm, f/2.8 and 10 m on the recorded 1.622 crop-factor geometry. Its profile ID is `canon-efs-17-55-17-f28-10m-v1`.
 
-The source distribution includes a verified offline Cargo build and third-party sources. [Distribution details](packaging/DISTRIBUTION.md)
+Source eligibility depends on the recording mode and layout as well as the camera name. The camera manifest records file digests, licenses, the reference decoder and the expected unsupported cases. [Camera corpus](tests/fixtures/raw/manifest.json) · [Model setup and validation](crates/quanta-ml/README.md)
+
+## Reopen, migrate and recover
+
+Keep source bytes and the document's permanent assets together in backups. Reopen a historical revision with the matching renderer installed. Explicit migration creates a candidate and reports pixel changes for review before saving. [Compatibility and historical renderer installation](docs/compatibility.md) · [Backup and recovery](docs/RECOVERY.md)
+
+## Qualify a release
+
+Install the checksum-verified historical renderer and set `QUANTA_RENDERER_0_0_1` to its absolute path. Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The suite exercises both transports, historical replay, the large camera corpus, mask quality, encoded exports, parser limits and resource budgets. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables and rebuilds from their corresponding sources. [Qualification budgets](packaging/qualification/budgets.json)

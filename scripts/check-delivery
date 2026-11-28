@@ -13,6 +13,7 @@ from PIL import Image, ImageCms, JpegImagePlugin, features
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary",type=Path)
+    parser.add_argument("--raw-cache",type=Path)
     args=parser.parse_args()
     exe=args.binary.resolve()
     assert Image.__version__=="13.0.0"
@@ -43,6 +44,9 @@ def main():
                     data=out.read_bytes()
                     assert hashlib.sha256(data).hexdigest()==receipt["digest"]
                     with Image.open(out) as delivered:
+                        # Pillow consumes TIFF orientation when it loads and orients the image.
+                        if fmt=="tiff":
+                            assert delivered.tag_v2[274]==1
                         delivered.load()
                         assert delivered.size==original.size and delivered.format==fmt.upper()
                         assert delivered.getexif().get(274,1)==1 and 36867 not in delivered.getexif()
@@ -54,7 +58,6 @@ def main():
                             tags=delivered.tag_v2
                             assert tags[258]==(depth,)*4 and tags[338]==(2,)
                             assert tags[259] in ((8,32946) if depth==16 else (1,))
-                            assert tags[274]==1
                         else:
                             assert delivered.mode=="RGB" and delivered.bits==8
                             assert JpegImagePlugin.get_sampling(delivered)==0
@@ -73,6 +76,22 @@ def main():
         with Image.open(path) as image:
             assert image.size==(48,32) and image.getexif().get(274,1)==1
             assert max(abs(a-b) for a,b in zip(image.getpixel((8,8)),(150,32,32)))<=4
+        if args.raw_cache:
+            for name in ("raspberry-pi-hq-pydng", "canon-5d3-adobe-linear"):
+                doc=work/name
+                source=(args.raw_cache/(name+".dng")).resolve()
+                base=call(doc,"open",source=str(source))["head"]
+                node={"id":"lift","type":"exposure","version":1,"params":{"ev":0.25}}
+                changed=call(doc,"apply",base_revision=base,edits=[{"action":"insert","node":node}])["revision"]["id"]
+                call(doc,"save",expected_head=base,revision=changed)
+                assert call(doc,"open")["head"]==changed
+                output=work/(name+".tif")
+                export=call(doc,"export",revision=changed,destination=str(output),format="tiff",
+                            long_edge=256,bit_depth=16,compression="deflate")
+                assert hashlib.sha256(output.read_bytes()).hexdigest()==export["digest"]
+                with Image.open(output) as image:
+                    assert max(image.size)==256 and image.tag_v2[258]==(16,)*4
+                    assert max(high-low for low,high in image.getextrema()[:3])>20
     print(json.dumps({"reader":"Pillow","version":Image.__version__,"libtiff":features.version_codec("libtiff"),
                       "jpeg":features.version_codec("jpg"),"lcms":ImageCms.core.littlecms_version,
                       "passed":True}))

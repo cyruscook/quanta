@@ -14,7 +14,7 @@ A portable backup consists of the original source bytes, the complete document d
 | --- | --- |
 | `head_conflict` | Read the observed head. Inspect both candidates, explicitly choose a new base or head, and send the corresponding request. |
 | `source_digest_mismatch` | Locate the matching original and relink it. Check the digest before development. |
-| Missing historical renderer | Consult the required renderer version in `describe`. Install it for exact historical rendering, or explicitly review the migration candidate if the reported comparison is unavailable. |
+| Missing historical renderer | Consult the required renderer version in `describe`. Install it to render the historical revision and compute the before-and-after migration report. |
 | `frame_mismatch` | Render the intended revision and obtain a fresh frame ID. Resolve the points in that frame. Regenerate or reproject affected masks explicitly where the stored mapping is incompatible. |
 | Missing/corrupt blob or manifest | Stop writes. Restore the manifest and its matching dependency blobs from the same backup. Preserve the damaged copy for diagnosis. |
 | Interrupted segmentation reply | Retry the original normalized request with the same document-scoped key. Use a fresh key for a deliberate new inference. |

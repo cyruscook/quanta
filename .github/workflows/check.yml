@@ -70,6 +70,9 @@ jobs:
           done
 
   clean-install:
+    # GitHub restricts draft release assets to collaborators with push access.
+    permissions:
+      contents: write
     needs: release-assets
     runs-on: ubuntu-24.04
     timeout-minutes: 55
