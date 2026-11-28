@@ -672,7 +672,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Viewport-aware map for warped canvases. Exactly one mapping representation is present."
               },
               "height": {
                 "format": "uint32",
@@ -692,7 +693,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Maps continuous source coordinates (before orientation) to this frame.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
+                "description": "Orthogonal pipeline mapping in continuous source coordinates, before orientation.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -1597,7 +1598,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Explicit mapping to the original warped observation frame."
               },
               "id": {
                 "type": "string"
@@ -1609,7 +1611,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Evaluates the stored shape in its original observation frame.",
+                "description": "Affine mapping to the original observation frame, where feather is evaluated.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -2543,7 +2545,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Viewport-aware map for warped canvases. Exactly one mapping representation is present."
               },
               "height": {
                 "format": "uint32",
@@ -2563,7 +2566,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Maps continuous source coordinates (before orientation) to this frame.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
+                "description": "Orthogonal pipeline mapping in continuous source coordinates, before orientation.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -3494,7 +3497,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Explicit mapping to the original warped observation frame."
               },
               "id": {
                 "type": "string"
@@ -3506,7 +3510,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Evaluates the stored shape in its original observation frame.",
+                "description": "Affine mapping to the original observation frame, where feather is evaluated.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -4159,7 +4163,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Viewport-aware map for warped canvases. Exactly one mapping representation is present."
               },
               "height": {
                 "format": "uint32",
@@ -4179,7 +4184,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Maps continuous source coordinates (before orientation) to this frame.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
+                "description": "Orthogonal pipeline mapping in continuous source coordinates, before orientation.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -4813,7 +4818,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Viewport-aware map for warped canvases. Exactly one mapping representation is present."
               },
               "height": {
                 "format": "uint32",
@@ -4833,7 +4839,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Maps continuous source coordinates (before orientation) to this frame.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
+                "description": "Orthogonal pipeline mapping in continuous source coordinates, before orientation.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -5851,7 +5857,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Explicit mapping to the original warped observation frame."
               },
               "id": {
                 "type": "string"
@@ -5863,7 +5870,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Evaluates the stored shape in its original observation frame.",
+                "description": "Affine mapping to the original observation frame, where feather is evaluated.",
                 "items": {
                   "format": "double",
                   "type": "number"
@@ -6709,7 +6716,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "Viewport-aware map for warped canvases. Exactly one mapping representation is present."
               },
               "height": {
                 "format": "uint32",
@@ -6729,7 +6737,7 @@
                 "type": "string"
               },
               "source_to_frame": {
-                "description": "Maps continuous source coordinates (before orientation) to this frame.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
+                "description": "Orthogonal pipeline mapping in continuous source coordinates, before orientation.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
                 "items": {
                   "format": "double",
                   "type": "number"
