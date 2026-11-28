@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use quanta_core::{Error, Frame, Mask, OperationSchema, Revision, Source};
+use quanta_core::{Error, Frame, Mask, OperationSchema, ResolvedPlan, Revision, Source};
 use quanta_io::ExportReceipt;
 use quanta_ml::Model;
 use quanta_render::{Comparison, Measurement, RenderSettings};
@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::CompareMode;
+use crate::{CompareMode, PhotographicIntent};
 
 #[derive(Debug, JsonSchema, Serialize)]
 pub struct ErrorEnvelope {
@@ -28,6 +28,9 @@ pub struct DescribeResult {
     pub inferences: BTreeMap<String, InferenceRecord>,
     pub renderer_version: String,
     pub renderer_available: bool,
+    /// Full-resolution plan for revisions supported by a built-in renderer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved_plan: Option<ResolvedPlan>,
     pub operations: Vec<OperationSchema>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation: Option<OperationSchema>,
@@ -36,6 +39,42 @@ pub struct DescribeResult {
     pub model_discovery_error: Option<quanta_core::Error>,
     pub codec_support: Value,
     pub lens_calibrations: Vec<quanta_core::LensCalibration>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct DiscoverResult {
+    pub renderer_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    pub recipes: Vec<IntentRecipe>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct IntentRecipe {
+    pub intent: PhotographicIntent,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub operation: OperationSchema,
+    /// Mask geometry used by the recipe, when it creates a mask.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_type: Option<&'static str>,
+    /// Bindings supplied by the caller before running the steps.
+    pub inputs: BTreeMap<&'static str, &'static str>,
+    pub steps: Vec<IntentStep>,
+    /// Optional steps that halve the adjustment while keeping the same selection.
+    pub half_strength: Vec<IntentStep>,
+    /// Use after selecting a candidate. Supply that ID as `selected_revision`.
+    pub save: IntentStep,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct IntentStep {
+    pub command: &'static str,
+    /// Pass as the command body after substituting entire strings starting with `$`.
+    pub arguments: Value,
+    /// Bind variable names to JSON Pointers in the result body.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub captures: BTreeMap<&'static str, &'static str>,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]

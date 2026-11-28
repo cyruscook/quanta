@@ -133,6 +133,251 @@ async fn shared_fixture_across_service_cli_and_mcp() {
     }
 }
 
+#[tokio::test]
+async fn discovered_highlight_recipe_replays_and_revises_across_transports() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("gray-ramp.quanta");
+    let source = temp.path().join("gray-ramp.png");
+    image::RgbImage::from_raw(3, 1, vec![96, 96, 96, 195, 195, 195, 220, 220, 220])
+        .unwrap()
+        .save(&source)
+        .unwrap();
+    let config = ProcessEnvironment::default();
+    let request = json!({"intent": "warm_highlights"});
+    let discovered = Transport::Cli
+        .call(Command::Discover, request.clone(), &config)
+        .await
+        .success();
+    assert_eq!(
+        Transport::Mcp
+            .call(Command::Discover, request, &config)
+            .await
+            .success(),
+        discovered
+    );
+    let recipe = &discovered["recipes"][0];
+    assert_eq!(recipe["operation"]["type"], "rgb_matrix");
+    assert_eq!(recipe["mask_type"], "luminance_range");
+
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({"document": document, "source": source}),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let scoped = Transport::Mcp
+        .call(
+            Command::Discover,
+            json!({"document": document, "revision": base, "intent": "warm_highlights"}),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(&scoped["revision"], base);
+    assert_eq!(scoped["recipes"], discovered["recipes"]);
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+        ("expected_head".into(), base.clone()),
+    ]);
+    for step in recipe["steps"].as_array().unwrap() {
+        run_discovered_step(Transport::Cli, step, &mut bindings, &config).await;
+    }
+    for step in recipe["half_strength"].as_array().unwrap() {
+        run_discovered_step(Transport::Mcp, step, &mut bindings, &config).await;
+    }
+    let described = Transport::Mcp
+        .call(Command::Describe, json!({
+            "document": document, "revision": bindings["half_revision"], "operation": "rgb_matrix",
+        }), &config)
+        .await
+        .success();
+    assert_eq!(&described["head"], base);
+    assert_eq!(described["revision"]["parent"], bindings["warm_revision"]);
+    let mask = &bindings["mask"];
+    let id = mask.as_str().unwrap();
+    assert_eq!(&described["masks"][id]["kind"]["upstream_revision"], base);
+    assert_eq!(
+        &described["revision"]["recipe"]["operations"][0]["mask"],
+        mask
+    );
+    let plan = &described["resolved_plan"];
+    let matrix = plan["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["node"]["id"] == "highlight_warmth")
+        .expect("resolved matrix step");
+    assert_eq!(
+        matrix["node"]["params"]["matrix"],
+        json!([[1.03, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.97]])
+    );
+    assert_eq!(&matrix["node"]["mask"], mask);
+    assert_eq!(matrix["input"]["transfer"], "linear");
+    assert_eq!(matrix["input"]["intent"], "display");
+    assert!(plan["dependencies"].as_array().unwrap().contains(mask));
+    assert!(matrix["dependencies"].as_array().unwrap().contains(base));
+
+    let mut strips = Vec::new();
+    for revision in [base, &bindings["warm_revision"], &bindings["half_revision"]] {
+        let rendered = Transport::Cli
+            .call(
+                Command::Render,
+                json!({
+                    "document": document, "revision": revision, "profile": "working"
+                }),
+                &config,
+            )
+            .await
+            .success();
+        let bytes = fs::read(rendered["pixels"]["path"].as_str().unwrap()).unwrap();
+        assert_eq!(bytes.len(), 3 * 4 * 4);
+        let samples = bytes
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect::<Vec<_>>();
+        strips.push(samples);
+    }
+    let [initial, warm, half] = strips.as_slice() else {
+        unreachable!("three revisions rendered");
+    };
+    assert_eq!(initial[..4], warm[..4]);
+    assert_eq!(initial[..4], half[..4]);
+    let feathered_gain = warm[4] / initial[4] - 1.0;
+    assert!(feathered_gain > 0.0 && feathered_gain < 0.06);
+    assert!((warm[8] / initial[8] - 1.06).abs() < 1e-6);
+    assert!((warm[10] / initial[10] - 0.94).abs() < 1e-6);
+    for pixel in 1..3 {
+        for channel in 0..4 {
+            let at = pixel * 4 + channel;
+            assert!((half[at] - (initial[at] + warm[at]) * 0.5).abs() < 1e-6);
+        }
+    }
+
+    bindings.insert(
+        "selected_revision".into(),
+        bindings["half_revision"].clone(),
+    );
+    run_discovered_step(Transport::Mcp, &recipe["save"], &mut bindings, &config).await;
+    let reopened = Transport::Cli
+        .call(Command::Open, json!({"document": document}), &config)
+        .await
+        .success();
+    assert_eq!(reopened["head"], bindings["half_revision"]);
+}
+
+#[tokio::test]
+async fn discovered_foliage_recipe_revises_strength_on_the_same_hue_range() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("swatches.quanta");
+    let source = temp.path().join("swatches.png");
+    image::RgbImage::from_raw(3, 1, vec![70, 145, 50, 25, 150, 185, 140, 140, 140])
+        .unwrap()
+        .save(&source)
+        .unwrap();
+    let config = ProcessEnvironment::default();
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({"document": document, "source": source}),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let available = Transport::Cli
+        .call(Command::Discover, json!({"document": document}), &config)
+        .await
+        .success();
+    let recipes = available["recipes"].as_array().unwrap();
+    assert!(
+        recipes
+            .iter()
+            .any(|recipe| recipe["intent"] == "warm_highlights")
+    );
+    let discovered = Transport::Mcp
+        .call(
+            Command::Discover,
+            json!({"intent": "quiet_greens"}),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(discovered["recipes"].as_array().unwrap().len(), 1);
+    let recipe = &discovered["recipes"][0];
+    assert!(recipes.contains(recipe));
+    assert_eq!(recipe["operation"]["type"], "hue_grade");
+    assert!(recipe.get("mask_type").is_none());
+
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+        ("expected_head".into(), base.clone()),
+    ]);
+    for step in recipe["steps"].as_array().unwrap() {
+        run_discovered_step(Transport::Cli, step, &mut bindings, &config).await;
+    }
+    for step in recipe["half_strength"].as_array().unwrap() {
+        run_discovered_step(Transport::Mcp, step, &mut bindings, &config).await;
+    }
+    let described = Transport::Mcp
+        .call(Command::Describe, json!({
+            "document": document, "revision": bindings["half_revision"], "operation": "hue_grade"
+        }), &config)
+        .await
+        .success();
+    assert_eq!(&described["head"], base);
+    let original = &described["revisions"][bindings["quiet_revision"].as_str().unwrap()]["recipe"]
+        ["operations"][0];
+    let revised = &described["revision"]["recipe"]["operations"][0];
+    assert_eq!(original["params"]["chroma_factor"], 0.8);
+    let mut expected = original.clone();
+    expected["params"]["chroma_factor"] = json!(0.9);
+    assert_eq!(revised, &expected);
+
+    bindings.insert(
+        "selected_revision".into(),
+        bindings["half_revision"].clone(),
+    );
+    run_discovered_step(Transport::Mcp, &recipe["save"], &mut bindings, &config).await;
+    let reopened = Transport::Cli
+        .call(Command::Open, json!({"document": document}), &config)
+        .await
+        .success();
+    assert_eq!(reopened["head"], bindings["half_revision"]);
+}
+
+async fn run_discovered_step(
+    transport: Transport,
+    step: &Value,
+    bindings: &mut HashMap<String, Value>,
+    config: &ProcessEnvironment,
+) {
+    let command = step["command"].as_str().unwrap().parse().unwrap();
+    let result = transport
+        .call(command, resolve(&step["arguments"], bindings), config)
+        .await
+        .success();
+    if let Some(captures) = step["captures"].as_object() {
+        for (name, pointer) in captures {
+            let value = result.pointer(pointer.as_str().unwrap()).unwrap();
+            assert!(bindings.insert(name.clone(), value.clone()).is_none());
+        }
+    }
+    if command == Command::Compare {
+        assert!(result["aligned_previews"].is_object());
+        assert!(
+            result["comparison"]["channels"][0]["mean_absolute_difference"]
+                .as_f64()
+                .unwrap()
+                > 0.0
+        );
+    }
+}
+
 fn revision(reply: &Value) -> &str {
     reply["revision"]["id"]
         .as_str()
@@ -277,7 +522,7 @@ async fn raw_portrait_real_worker_acceptance() {
     };
     let cli = Transport::Cli;
     let reference: Value = serde_json::from_slice(
-        &fs::read(fixture("raw/portrait-v1-replay.json"))
+        &fs::read(fixture("raw/portrait-v2-replay.json"))
             .expect("RAW portrait replay reference manifest"),
     )
     .unwrap();

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "source_archive": {
+    "name": "quanta_agentic_drive_bench.zip",
+    "sha256": "ee04e896420072b32b5e6a993fff390c382876024b6970f14a8e018d1c6cc4ee"
+  },
+  "cases": [
+    {
+      "id": "photo-01",
+      "source": "cases/photo-01/photo-01-source.jpg",
+      "brief": "cases/photo-01/brief.md",
+      "follow_up": "cases/photo-01/follow-up.md",
+      "reference": "cases/photo-01/photo-01-out.jpg",
+      "reconstruction_notes": "cases/photo-01/photo-01-edits.md",
+      "sha256": {
+        "photo-01-source.jpg": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+        "photo-01-out.jpg": "aeceb18d6577409e448ee1686f0a5deb2a21b963c78f9e6e1fb9631fca117943",
+        "photo-01-edits.md": "adfb7bfa6c8d99e1591d2c4edf8685daa4d6b9177caa3a81f7c586e97c83aec7"
+      }
+    },
+    {
+      "id": "photo-02",
+      "source": "cases/photo-02/photo-02-source.jpg",
+      "brief": "cases/photo-02/brief.md",
+      "follow_up": "cases/photo-02/follow-up.md",
+      "reference": "cases/photo-02/photo-02-out.jpg",
+      "reconstruction_notes": "cases/photo-02/photo-02-edits.md",
+      "sha256": {
+        "photo-02-source.jpg": "19867cf7a92ba66998430e822ca8dc4affb782f5b792cd821431176407a228f2",
+        "photo-02-out.jpg": "3ca61b71412c3955eb345091e8acfe292d0e889ca8bfc7bf11b93f666a2a6bbb",
+        "photo-02-edits.md": "94268f6ac943edbad8c17b43ccceda4459c0dd5971e102518d1c4f6a5a415593"
+      }
+    },
+    {
+      "id": "photo-03",
+      "source": "cases/photo-03/photo-03-source.jpg",
+      "brief": "cases/photo-03/brief.md",
+      "follow_up": "cases/photo-03/follow-up.md",
+      "reference": "cases/photo-03/photo-03-out.jpg",
+      "reconstruction_notes": "cases/photo-03/photo-03-edits.md",
+      "sha256": {
+        "photo-03-source.jpg": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+        "photo-03-out.jpg": "7e2f02f283dcb517a1e106ba529f9aac2c22c01dca494d64d5bfbc04bb531775",
+        "photo-03-edits.md": "23205fa649aaab1af1246320bd9e611f0a1c803ad2a9ea8eb8ca7917a2407dbb"
+      }
+    },
+    {
+      "id": "photo-04",
+      "source": "cases/photo-04/photo-04-source.jpg",
+      "brief": "cases/photo-04/brief.md",
+      "follow_up": "cases/photo-04/follow-up.md",
+      "reference": "cases/photo-04/photo-04-out.jpg",
+      "reconstruction_notes": "cases/photo-04/photo-04-edits.md",
+      "sha256": {
+        "photo-04-source.jpg": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+        "photo-04-out.jpg": "528a881d51d9ff69665aead9e331d4fbc1ebe77a3563d8960a5ef6c97ab1d31d",
+        "photo-04-edits.md": "45ca5852c74b10eda4545cf68a031adc91c3542e163ef0fe3c07050ec0bffbd2"
+      }
+    },
+    {
+      "id": "photo-05",
+      "source": "cases/photo-05/photo-05-source.jpg",
+      "brief": "cases/photo-05/brief.md",
+      "follow_up": "cases/photo-05/follow-up.md",
+      "reference": "cases/photo-05/photo-05-out.jpg",
+      "reconstruction_notes": "cases/photo-05/photo-05-edits.md",
+      "sha256": {
+        "photo-05-source.jpg": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+        "photo-05-out.jpg": "208308b14219fb8e8666a1d26024058113cd4db4f65fa0e3edd2843c3588af68",
+        "photo-05-edits.md": "705a398f46759f02f00bec62a93a2bb912efe4242645eb66c49a3bad061ed6bc"
+      }
+    }
+  ]
+}

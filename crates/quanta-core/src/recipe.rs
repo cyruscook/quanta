@@ -7,10 +7,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Error, Result, Stage, digest_json, operation, operation_schema};
+use crate::{Error, Result, Stage, ViewTransform, digest_json, operation, operation_schema};
 
 // Packaging-only releases preserve the renderer identity used by saved recipes.
-pub const RENDERER_VERSION: &str = "1.0.0";
+pub const LEGACY_RENDERER_VERSION: &str = "1.0.0";
+pub const RENDERER_VERSION: &str = "2.0.0";
 pub type Parameters = BTreeMap<String, Value>;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -21,7 +22,9 @@ pub enum InputDomain {
     Raw,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Transfer {
     Srgb,
@@ -80,15 +83,43 @@ pub struct Baseline {
 
 impl Baseline {
     pub fn for_domain(domain: InputDomain) -> Self {
-        Self {
-            working_space: if domain == InputDomain::DisplayReferred {
-                "srgb-display".into()
-            } else {
-                "linear-srgb".into()
-            },
-            view: "srgb".into(),
-        }
+        Self::for_renderer(domain, RENDERER_VERSION).expect("active renderer has a baseline")
     }
+
+    pub fn for_renderer(domain: InputDomain, renderer_version: &str) -> Result<Self> {
+        if !renderer_available(renderer_version) {
+            return Err(unavailable_renderer(renderer_version));
+        }
+        let legacy = renderer_version == LEGACY_RENDERER_VERSION;
+        let working_space = match (domain, legacy) {
+            (InputDomain::DisplayReferred, true) => "srgb-display",
+            (InputDomain::DisplayReferred, false) => "linear-srgb-display",
+            _ => "linear-srgb",
+        };
+        let view = if domain == InputDomain::Raw && !legacy {
+            ViewTransform::RawSdrV1.as_str()
+        } else {
+            "srgb"
+        };
+        Ok(Self {
+            working_space: working_space.into(),
+            view: view.into(),
+        })
+    }
+}
+
+pub(crate) fn renderer_available(renderer_version: &str) -> bool {
+    matches!(renderer_version, RENDERER_VERSION | LEGACY_RENDERER_VERSION)
+}
+
+pub(crate) fn unavailable_renderer(renderer_version: &str) -> Error {
+    Error::new(
+        "renderer_unavailable",
+        format!("Renderer {renderer_version} is required"),
+    )
+    .field("renderer_version")
+    .detail("required_renderer_version", renderer_version)
+    .detail("available_renderer_version", RENDERER_VERSION)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -164,24 +195,26 @@ impl Recipe {
     }
 
     pub fn renderer_available(&self) -> bool {
-        self.renderer_version == RENDERER_VERSION
+        renderer_available(&self.renderer_version)
     }
 
     pub fn require_renderer(&self) -> Result<()> {
         if self.renderer_available() {
             return Ok(());
         }
-        Err(Error::new(
-            "renderer_unavailable",
-            format!("Renderer {} is required", self.renderer_version),
-        )
-        .field("renderer_version")
-        .detail("required_renderer_version", self.renderer_version.as_str())
-        .detail("available_renderer_version", RENDERER_VERSION))
+        Err(unavailable_renderer(&self.renderer_version))
     }
 
     pub fn patch(&self, edits: &[Edit]) -> Result<Self> {
         self.require_renderer()?;
+        if self.renderer_version == LEGACY_RENDERER_VERSION {
+            return Err(Error::new(
+                "migration_required",
+                "Create a candidate with the active renderer before editing this historical revision",
+            )
+            .field("base_revision")
+            .detail("required_renderer_version", self.renderer_version.as_str()));
+        }
         let mut candidate = self.clone();
         for (index, edit) in edits.iter().enumerate() {
             candidate
@@ -192,47 +225,9 @@ impl Recipe {
         Ok(candidate)
     }
 
-    /// Validates the resolved graph and expands defaults in place.
+    /// Validates the recipe and expands operation defaults in place.
     pub fn normalize(&mut self) -> Result<()> {
-        let interpretation = &self.source.interpretation;
-        let (width, height) = (interpretation.width, interpretation.height);
-        if width == 0 || height == 0 {
-            return Err(Error::new("invalid_source", "Invalid source dimensions")
-                .field("source.interpretation"));
-        }
-        let mut geometry =
-            crate::CanvasGeometry::oriented(width, height, interpretation.orientation)?;
-        let profile_digest = crate::operations_geometry::calibration_digest();
-        let mut uses_calibration = false;
-        let mut previous = Stage::Sensor;
-        let mut ids = BTreeSet::new();
-        for node in &mut self.operations {
-            validate_id(&node.id)?;
-            if !ids.insert(node.id.clone()) {
-                return Err(duplicate_node(&node.id));
-            }
-            let stage = operation::normalize(node, interpretation.domain)?;
-            if stage < previous {
-                return Err(
-                    Error::new("invalid_order", "Operation stage is out of order")
-                        .field("operations")
-                        .node(&node.id),
-                );
-            }
-            previous = stage;
-            if crate::operations_geometry::is_lens_operation(&node.kind) {
-                crate::lens_calibration_for(node, width, height)?;
-                uses_calibration = true;
-            }
-            operation::validate_retouch_coordinates(node, width, height)?;
-            geometry.apply(node)?;
-        }
-        if uses_calibration {
-            self.dependencies.insert(profile_digest);
-        } else {
-            self.dependencies.remove(&profile_digest);
-        }
-        Ok(())
+        crate::plan::validate(self, false).map(|_| ())
     }
 
     fn apply_edit(&mut self, edit: &Edit) -> Result<()> {
@@ -244,15 +239,15 @@ impl Recipe {
                     return Err(duplicate_node(&node.id));
                 }
                 let mut node = node.clone();
-                let stage = operation::normalize(&mut node, domain)?;
+                let (stage, _) = operation::normalize(&mut node, domain, &self.renderer_version)?;
                 let index = self.placement(&node.id, stage, after.as_deref(), true)?;
                 self.operations.insert(index, node);
             }
             Edit::Set { node_id, params } => {
                 let index = self.node_index(node_id)?;
                 let node = &mut self.operations[index];
-                node.params.extend(params.clone());
-                operation::normalize(node, domain)?;
+                operation::set_parameters(node, params);
+                operation::normalize(node, domain, &self.renderer_version)?;
             }
             Edit::Move { node_id, after } => {
                 let index = self.node_index(node_id)?;
@@ -313,7 +308,7 @@ impl Recipe {
     }
 }
 
-fn validate_id(id: &str) -> Result<()> {
+pub(crate) fn validate_id(id: &str) -> Result<()> {
     if id.trim().is_empty() {
         return Err(
             Error::new("invalid_parameter", "Operation node ID must be nonempty")
@@ -324,7 +319,7 @@ fn validate_id(id: &str) -> Result<()> {
     Ok(())
 }
 
-fn duplicate_node(id: &str) -> Error {
+pub(crate) fn duplicate_node(id: &str) -> Error {
     Error::new("duplicate_node", "Operation node ID is already used")
         .field("id")
         .node(id)

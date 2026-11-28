@@ -24,6 +24,7 @@ pub(crate) fn allocation_error() -> Error {
 pub(crate) fn build_working_pixels(
     decoded: &DecodedImage,
     recipe: &Recipe,
+    working_transfer: Transfer,
 ) -> QResult<Vec<[f32; 4]>> {
     let input = &recipe.source.interpretation;
     let count = pixel_count(input.width, input.height)?;
@@ -57,11 +58,16 @@ pub(crate) fn build_working_pixels(
                         [0.0; 3]
                     };
                 }
-                rgb = match (input.transfer, input.domain) {
-                    (Transfer::Srgb, InputDomain::SceneLinear) => rgb.map(srgb_to_linear),
-                    (Transfer::Linear, InputDomain::DisplayReferred) => rgb.map(linear_to_srgb),
+                rgb = match (input.transfer, working_transfer) {
+                    (Transfer::Srgb, Transfer::Linear) => rgb.map(srgb_to_linear),
+                    (Transfer::Linear, Transfer::Srgb) => rgb.map(linear_to_srgb),
                     _ => rgb,
                 };
+                if rgb.iter().any(|channel| !channel.is_finite()) {
+                    return Err(invalid_source(
+                        "Raster conversion produced a nonfinite working sample",
+                    ));
+                }
                 *pixel = [rgb[0], rgb[1], rgb[2], alpha];
             }
             Ok(output)
@@ -293,7 +299,7 @@ pub(crate) fn srgb_to_linear(value: f32) -> f32 {
     }
 }
 
-fn linear_to_srgb(value: f32) -> f32 {
+pub(crate) fn linear_to_srgb(value: f32) -> f32 {
     if value <= 0.0031308 {
         12.92 * value
     } else {
@@ -301,7 +307,11 @@ fn linear_to_srgb(value: f32) -> f32 {
     }
 }
 
-pub(crate) fn convert_output(pixels: &mut [[f32; 4]], domain: InputDomain, profile: OutputProfile) {
+pub(crate) fn convert_legacy_output(
+    pixels: &mut [[f32; 4]],
+    domain: InputDomain,
+    profile: OutputProfile,
+) {
     if profile == OutputProfile::Working {
         return;
     }

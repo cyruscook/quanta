@@ -2,13 +2,13 @@
 # Build release archives only from the checkout commit and its locked dependencies.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+commit=$(git rev-parse HEAD)
+version=$(git show "$commit:Cargo.toml" | sed -n 's/^version = "\([^"]*\)"$/\1/p')
 source_name="quanta-$version-source"
 out="$PWD/dist"
 mkdir -p "$out"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-commit=$(git rev-parse HEAD)
 epoch=$(git show -s --format=%ct HEAD)
 archive() {
   tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \

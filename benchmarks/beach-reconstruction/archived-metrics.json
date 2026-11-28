@@ -1,0 +1,54 @@
+{
+  "aligned_source_vs_darktable": {
+    "rgb_mae_8bit": 11.715,
+    "rgb_rmse_8bit": 14.551,
+    "p95_pixel_max_rgb_error_8bit": 36.0,
+    "signed_channel_means_8bit": [
+      -4.486,
+      -0.997,
+      3.436
+    ]
+  },
+  "quanta_vs_darktable": {
+    "rgb_mae_8bit": 3.691,
+    "rgb_rmse_8bit": 5.361,
+    "p95_pixel_max_rgb_error_8bit": 15.0,
+    "signed_channel_means_8bit": [
+      -1.702,
+      -0.814,
+      3.775
+    ]
+  },
+  "bands": {
+    "upper": {
+      "rgb_mae_8bit": 2.398,
+      "rgb_rmse_8bit": 3.276,
+      "p95_pixel_max_rgb_error_8bit": 8.0,
+      "signed_channel_means_8bit": [
+        -0.506,
+        -0.733,
+        4.198
+      ]
+    },
+    "middle": {
+      "rgb_mae_8bit": 4.127,
+      "rgb_rmse_8bit": 5.228,
+      "p95_pixel_max_rgb_error_8bit": 13.0,
+      "signed_channel_means_8bit": [
+        -3.577,
+        -2.252,
+        4.554
+      ]
+    },
+    "lower": {
+      "rgb_mae_8bit": 4.67,
+      "rgb_rmse_8bit": 7.386,
+      "p95_pixel_max_rgb_error_8bit": 23.0,
+      "signed_channel_means_8bit": [
+        -0.211,
+        1.423,
+        1.955
+      ]
+    }
+  }
+}

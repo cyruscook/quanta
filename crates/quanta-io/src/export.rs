@@ -16,7 +16,7 @@ use tiff::{
 };
 
 use crate::{
-    DecodedPixels, LINEAR_SRGB, SRGB, check_dimensions,
+    DecodedPixels, ExportColor, check_dimensions,
     color::output_icc,
     decode,
     raster::{from_srgb, to_srgb},
@@ -114,6 +114,9 @@ pub fn encoder_version(format: ExportFormat) -> &'static str {
     }
 }
 
+pub(crate) const DISPLAY_LINEAR_TIFF_ENCODER: &str =
+    "tiff-0.11.3/rgb-strip-v2/display-linear-srgb-v1";
+
 /// Encode an sRGB image with straight alpha and deterministic metadata.
 pub fn encode(
     width: u32,
@@ -129,7 +132,7 @@ pub fn encode(
         height,
         rgba,
         options,
-        Transfer::Srgb,
+        ExportColor::Srgb,
     )?;
     Ok(output)
 }
@@ -143,18 +146,18 @@ pub fn export(
     rgba: &[[f32; 4]],
     options: &ExportOptions,
 ) -> QResult<ExportReceipt> {
-    export_with_transfer(
+    export_with_color(
         source,
         destination,
         width,
         height,
         rgba,
         options,
-        Transfer::Srgb,
+        ExportColor::Srgb,
     )
 }
 
-/// Encode the rendered pixel transfer and atomically publish the validated file.
+/// Encode rendered pixels using the historical profile associated with this transfer.
 pub fn export_with_transfer(
     source: &Path,
     destination: &Path,
@@ -164,7 +167,24 @@ pub fn export_with_transfer(
     options: &ExportOptions,
     transfer: Transfer,
 ) -> QResult<ExportReceipt> {
-    validate_options(width, height, rgba, options, transfer)?;
+    let color = match transfer {
+        Transfer::Srgb => ExportColor::Srgb,
+        Transfer::Linear => ExportColor::SceneLinearSrgb,
+    };
+    export_with_color(source, destination, width, height, rgba, options, color)
+}
+
+/// Encode the rendered color intent and transfer and atomically publish the verified file.
+pub fn export_with_color(
+    source: &Path,
+    destination: &Path,
+    width: u32,
+    height: u32,
+    rgba: &[[f32; 4]],
+    options: &ExportOptions,
+    color: ExportColor,
+) -> QResult<ExportReceipt> {
+    validate_options(width, height, rgba, options, color.transfer())?;
     let source = source.canonicalize().map_err(|error| {
         Error::new("source_unavailable", error.to_string())
             .field("source")
@@ -185,12 +205,12 @@ pub fn export_with_transfer(
     let mut temporary = NamedTempFile::new_in(&parent).map_err(export_io)?;
     {
         let mut writer = io::BufWriter::new(temporary.as_file_mut());
-        encode_into(&mut writer, width, height, rgba, options, transfer)?;
+        encode_into(&mut writer, width, height, rgba, options, color)?;
         writer.flush().map_err(export_io)?;
     }
     temporary.as_file().sync_all().map_err(export_io)?;
     let bytes = fs::read(temporary.path()).map_err(export_io)?;
-    let resolved = validate_encoded(&bytes, width, height, rgba, options, transfer)?;
+    let resolved = validate_encoded(&bytes, width, height, rgba, options, color)?;
     let digest = sha256(&bytes);
 
     check_destination(&source, &publication_path, options.replace)?;
@@ -221,8 +241,13 @@ pub fn export_with_transfer(
         width: resolved.width,
         height: resolved.height,
         profile: resolved.profile,
-        profile_digest: Some(sha256(&output_icc(transfer).map_err(encode_error)?)),
-        encoder_version: encoder_version(options.format).into(),
+        profile_digest: Some(sha256(&output_icc(color).map_err(encode_error)?)),
+        encoder_version: if color == ExportColor::DisplayLinearSrgb {
+            DISPLAY_LINEAR_TIFF_ENCODER
+        } else {
+            encoder_version(options.format)
+        }
+        .into(),
         format: options.format,
         bit_depth: resolved.bit_depth,
         quality: jpeg.then_some(options.quality),
@@ -368,19 +393,19 @@ fn encode_into<W: Write + Seek>(
     height: u32,
     rgba: &[[f32; 4]],
     options: &ExportOptions,
-    transfer: Transfer,
+    color: ExportColor,
 ) -> QResult<()> {
     let straight = preserve_alpha(options);
     let color_only = options.metadata == MetadataPolicy::ColorOnly;
     let eight_bit = options.bit_depth == 8;
     let maximum = if eight_bit { 255 } else { 65535 };
-    let samples = encoded_samples(rgba, transfer, straight, maximum);
+    let samples = encoded_samples(rgba, color.transfer(), straight, maximum);
     match options.format {
         ExportFormat::Jpeg => {
             let mut encoder = JpegEncoder::new_with_quality(writer, options.quality);
             if color_only {
                 encoder
-                    .set_icc_profile(output_icc(transfer).map_err(encode_error)?)
+                    .set_icc_profile(output_icc(color).map_err(encode_error)?)
                     .map_err(encode_error)?;
             }
             let packed: Vec<u8> = samples.map(|sample| sample as u8).collect();
@@ -425,7 +450,7 @@ fn encode_into<W: Write + Seek>(
                 encoder::Compression::Uncompressed
             };
             let profile = color_only
-                .then(|| output_icc(transfer))
+                .then(|| output_icc(color))
                 .transpose()
                 .map_err(encode_error)?;
             let mut encoder = TiffEncoder::new(writer)
@@ -514,7 +539,7 @@ fn validate_encoded(
     height: u32,
     rgba: &[[f32; 4]],
     options: &ExportOptions,
-    transfer: Transfer,
+    color: ExportColor,
 ) -> QResult<quanta_core::Interpretation> {
     let failure = || {
         Error::new(
@@ -523,11 +548,8 @@ fn validate_encoded(
         )
         .field("destination")
     };
-    let profile = if transfer == Transfer::Srgb {
-        SRGB
-    } else {
-        LINEAR_SRGB
-    };
+    let profile = color.profile();
+    let transfer = color.transfer();
     let stripped = options.metadata == MetadataPolicy::Strip;
     let selector = (options.format == ExportFormat::Tiff && stripped).then_some(profile);
     let image = decode(bytes, Some(0), selector)
@@ -549,6 +571,7 @@ fn validate_encoded(
         || info.height != height
         || info.bit_depth != options.bit_depth
         || info.profile != profile
+        || info.domain != color.domain()
         || info.transfer != transfer
         || info.orientation != 1
         || info.alpha != alpha
@@ -556,16 +579,15 @@ fn validate_encoded(
         return Err(failure());
     }
     let expected_icc = if options.format != ExportFormat::Png && !stripped {
-        Some(sha256(&output_icc(transfer).map_err(encode_error)?))
+        Some(sha256(&output_icc(color).map_err(encode_error)?))
     } else {
         None
     };
-    let expected_basis = match (options.format, stripped, transfer) {
-        (ExportFormat::Tiff, true, _) => "caller-defined-v1",
-        (_, true, _) => "untagged-srgb-fallback-v1",
-        (ExportFormat::Png, false, _) => "embedded-srgb-v1",
-        (ExportFormat::Tiff, false, Transfer::Linear) => "embedded-linear-srgb-v1",
-        _ => "embedded-icc-v1",
+    let expected_basis = match (options.format, stripped) {
+        (ExportFormat::Tiff, true) => "caller-defined-v1",
+        (_, true) => "untagged-srgb-fallback-v1",
+        (ExportFormat::Png, false) => "embedded-srgb-v1",
+        _ => color.embedded_basis(),
     };
     if image.info.icc_digest != expected_icc || image.info.interpretation_basis != expected_basis {
         return Err(failure());

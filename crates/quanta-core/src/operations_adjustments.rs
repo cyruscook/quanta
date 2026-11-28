@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
@@ -10,10 +11,13 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "highlight_reconstruction",
     "black_white_points",
     "tone_curve",
+    "luminance_curve",
     "contrast",
     "saturation",
     "hue",
+    "hue_grade",
     "monochrome",
+    "rgb_matrix",
     "denoise",
     "clone",
     "heal",
@@ -46,8 +50,12 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
                 number("white", "working RGB", -16.0, 16.0, Some(json!(1))),
             ],
         ),
-        "tone_curve" => (
-            "Interpolate a piecewise-linear curve per working RGB channel. Extend the endpoints with unit slope.",
+        "tone_curve" | "luminance_curve" => (
+            if kind == "luminance_curve" {
+                "Interpolate a piecewise-linear curve on Rec.709 working luminance and scale RGB together. Use a neutral offset near zero luminance. Extend the endpoints with unit slope."
+            } else {
+                "Interpolate a piecewise-linear curve per working RGB channel. Extend the endpoints with unit slope."
+            },
             Stage::Light,
             "point",
             vec![structured(
@@ -78,6 +86,41 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
             "point",
             vec![number("degrees", "degrees", -180.0, 180.0, Some(json!(0)))],
         ),
+        "hue_grade" => (
+            "Adjust hue and chroma in a feathered OKLCh hue range while holding OKLab lightness. Protect near-neutral colors.",
+            Stage::Light,
+            "point",
+            vec![
+                number(
+                    "center_degrees",
+                    "OKLCh degrees, stored from 0 inclusive to 360 exclusive",
+                    -180.0,
+                    360.0,
+                    Some(json!(0)),
+                ),
+                number(
+                    "width_degrees",
+                    "full hue range width in degrees",
+                    1.0,
+                    360.0,
+                    Some(json!(90)),
+                ),
+                number(
+                    "shift_degrees",
+                    "OKLCh degrees at full strength",
+                    -180.0,
+                    180.0,
+                    Some(json!(0)),
+                ),
+                number(
+                    "chroma_factor",
+                    "chroma multiplier at full strength",
+                    0.0,
+                    4.0,
+                    Some(json!(1)),
+                ),
+            ],
+        ),
         "monochrome" => (
             "Mix weighted working RGB channels and copy the result to all three channels.",
             Stage::Light,
@@ -88,6 +131,28 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
                     number(name, "channel weight", -2.0, 2.0, Some(json!(weight)))
                 })
                 .collect(),
+        ),
+        "rgb_matrix" => (
+            "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",
+            Stage::Light,
+            "point",
+            vec![
+                structured(
+                    "matrix",
+                    "3 rows of 3 finite coefficients in RGB order, one row per output channel",
+                    ParameterType::RgbMatrix,
+                    Some(json!([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])),
+                ),
+                ParameterSchema {
+                    required: false,
+                    ..structured(
+                        "gains",
+                        "3 finite diagonal multipliers [red, green, blue] stored as a matrix",
+                        ParameterType::RgbGains,
+                        None,
+                    )
+                },
+            ],
         ),
         "denoise" => (
             "Blend with an alpha-weighted box average in working RGB. Exclude samples outside the source.",
@@ -176,6 +241,7 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
         supports_mask: !raw,
         neighborhood: neighborhood.into(),
         parameters,
+        signal_contracts: Vec::new(),
     })
 }
 
@@ -245,7 +311,43 @@ pub(super) fn normalize_curve(value: &Value) -> std::result::Result<Value, Strin
     Ok(Value::Array(normalized))
 }
 
-pub(super) fn validate_adjustment(node: &Node) -> Result<()> {
+pub(super) fn normalize_adjustment(node: &mut Node) -> Result<()> {
+    if node.kind == "rgb_matrix"
+        && let Some(gains) = node.params.get("gains")
+    {
+        if node.params.contains_key("matrix") {
+            return Err(parameter_error(
+                &node.id,
+                "gains",
+                "Supply either matrix or gains",
+            ));
+        }
+        let [r, g, b] = <[f64; 3]>::deserialize(gains)
+            .ok()
+            .filter(|gains| gains.iter().all(|gain| gain.is_finite()))
+            .ok_or_else(|| parameter_error(&node.id, "gains", "Expected 3 finite RGB gains"))?;
+        node.params.remove("gains");
+        node.params.insert(
+            "matrix".into(),
+            json!([[r, 0.0, 0.0], [0.0, g, 0.0], [0.0, 0.0, b]]),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn normalize_rgb_matrix(value: &Value) -> std::result::Result<Value, String> {
+    let matrix = <[[f64; 3]; 3]>::deserialize(value)
+        .ok()
+        .filter(|matrix| matrix.iter().flatten().all(|value| value.is_finite()))
+        .ok_or("Expected a 3 by 3 matrix of finite RGB coefficients")?;
+    Ok(json!(matrix.map(|row| row.map(|value| if value == 0.0 {
+        0.0
+    } else {
+        value
+    }))))
+}
+
+pub(super) fn validate_adjustment(node: &mut Node) -> Result<()> {
     let numeric = |field: &str| {
         node.params[field]
             .as_f64()
@@ -265,6 +367,11 @@ pub(super) fn validate_adjustment(node: &Node) -> Result<()> {
                 "feather",
                 "Feather must be no greater than radius",
             ));
+        }
+        "hue_grade" => {
+            let center = numeric("center_degrees").rem_euclid(360.0);
+            let center = if center == 360.0 { 0.0 } else { center };
+            node.params.insert("center_degrees".into(), json!(center));
         }
         _ => {}
     }

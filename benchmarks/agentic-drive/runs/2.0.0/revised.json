@@ -1,0 +1,47 @@
+{
+  "photo-01": {
+    "head": "7da754ccd5cff03529692762d61ea46431fec4fbaa1b716f3da3c06292c45bed",
+    "sha256": "f9a5f712d80d2b1a0fefe0ac6be9ed8eef0a3b41a2407ba118d4903dbda4dda5",
+    "size": [
+      1830,
+      2440
+    ],
+    "mae_rgb8": 3.4948
+  },
+  "photo-02": {
+    "head": "1a688f9dbdbf5957d463f54321928fa2a60fb0476edc20c2c52857a10b275af8",
+    "sha256": "4b6907b20570d6d2d1cd4da59200eefca90a124e6e4eccce03bc17852dbbb74b",
+    "size": [
+      2440,
+      1830
+    ],
+    "mae_rgb8": 2.7689
+  },
+  "photo-03": {
+    "head": "fb35bb675b217b19c4fd84c8b765c1ed7fd3fd9d9eb4c2d14b226948caf4bdcd",
+    "sha256": "32baaf1231691aa005af6ffa3a1434561f4b51a81bc93b129591482a20626911",
+    "size": [
+      2739,
+      1826
+    ],
+    "mae_rgb8": 3.7906
+  },
+  "photo-04": {
+    "head": "5bf05e8a34fb089808ebcd8d3b8c194d05eac5624ef31b145a099183bafe6dd0",
+    "sha256": "bdfc4cd9a4cad566200f14bbe855f67644b651ffb02a541f3153cf79afb03e63",
+    "size": [
+      2436,
+      1827
+    ],
+    "mae_rgb8": 4.3398
+  },
+  "photo-05": {
+    "head": "8518ad6e7a19eecdc742f569fb35eb44e5c2e728708351316d7ccbe31593f331",
+    "sha256": "d3cda5651e6473651681d3c344591cac3cca5d5a322c4aa4bf0c57e4eabdb203",
+    "size": [
+      1830,
+      1830
+    ],
+    "mae_rgb8": 7.3787
+  }
+}

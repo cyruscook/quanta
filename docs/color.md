@@ -4,17 +4,41 @@ The source fingerprint, decoded interpretation, renderer version, profile and ca
 
 ## Source interpretation
 
-Quanta works in sRGB primaries with either a scene-linear or display-referred domain. Native RAW and explicit scene-linear RGB16 TIFF use scene-linear values. JPEG and ordinary PNG use display-referred values. A PNG gamma of 1 describes its sample transfer. To identify an untagged PNG as scene-linear, pass `scene-linear-srgb-v1` to `open`. For scene-linear RAW or TIFF development, an exposure of +1 EV doubles an unclipped sample.
+Quanta works in D65 sRGB primaries after source interpretation. Renderer 2.0.0 uses linear-light samples for exposure, masked blending, filtering and geometry resampling. An exposure of +1 EV doubles the working RGB values before the output view.
+
+Native RAW and explicit scene-linear RGB16 TIFF use scene-linear values. JPEG and ordinary PNG retain display intent when their transfer is decoded to linear light. With no edits or resizing, encoding that display signal to sRGB retains its original appearance at the same sample precision. JPEG delivery remains lossy. A PNG gamma of 1 describes its sample transfer. To identify an untagged PNG as scene-linear, pass `scene-linear-srgb-v1` to `open`.
 
 Embedded RGB or grayscale ICC in JPEG or PNG takes precedence over a raster fallback. The transform uses relative colorimetric intent and floating-point samples. A supported PNG sRGB chunk supplies sRGB directly. When only gAMA is present, Quanta uses the declared transfer with sRGB primaries and reports that assumption. Untagged JPEG and PNG default to `untagged-srgb-fallback-v1`. Explicit interpretation selectors must agree with embedded transfer and profile constraints. Malformed embedded profiles return an error.
 
-Untagged TIFF requires `srgb-v1` or, for unsigned 16-bit data, `scene-linear-srgb-v1`. A verified embedded Quanta linear sRGB ICC identifies scene-linear RGB16. Other supported RGB ICC profiles enter display-referred development through a relative-colorimetric transform. The TIFF paths accept single-plane chunky RGB or unassociated RGBA in uncompressed or Deflate strips. Deflate can use the horizontal predictor. Multi-plane photographs, associated alpha and unverified layout or compression combinations return structured errors.
+Untagged TIFF requires `srgb-v1` or, for unsigned 16-bit data, the matching `scene-linear-srgb-v1` or `display-linear-srgb-v1` interpretation. Quanta's verified scene-linear and display-linear ICC profiles identify those two signals automatically. Other supported RGB ICC profiles enter display-referred development through a relative-colorimetric transform. The TIFF paths accept single-plane chunky RGB or unassociated RGBA in uncompressed or Deflate strips. Deflate can use the horizontal predictor. Multi-plane photographs, associated alpha and unverified layout or compression combinations return structured errors.
 
 RAW probing selects the supported recording mode from container and decoder metadata. The Canon 7D uses a pinned D65 matrix and the camera's embedded capture calibration. The Raspberry Pi HQ Bayer and Adobe-converted Canon 5D Mark III linear RGB DNGs use their D65 forward matrix, with Bradford adaptation from XYZ D50 to D65. Their active-area selection, sample values, black and white levels and as-shot gains are verified against the camera corpus. Bayer data uses the reference demosaic. Linear DNG carries an interleaved sensor RGB plane. A tagged reduced preview is outside the selected DNG photographic plane. [Camera corpus](../tests/fixtures/raw/manifest.json)
 
+## Luminance curve
+
+`luminance_curve` version 1 maps linear Rec.709 luminance through `points`, the same piecewise-linear control points and unit-slope endpoint extensions as `tone_curve`. It scales the three channels by the same ratio of mapped to original luminance, preserving their proportions. For nonpositive or near-zero luminance, it adds the luminance change equally to all three channels. A smoothstep transitions between those behaviors from one to two times `0.000001 * max(1, abs(R), abs(G), abs(B))`. This keeps a black lift finite for black and signed working pixels. The operation preserves alpha and composites using the attached mask in linear RGB.
+
+## Selective hue and chroma
+
+`hue_grade` version 1 works on D65 linear sRGB using OKLab. Set `center_degrees` to the OKLCh hue angle of the input color. The angle is `atan2(b, a)` in degrees, measured from the positive a axis toward positive b. For reference, linear sRGB red, green and blue primaries have angles of about 29°, 142° and 264°. Centers from −180° to 360° are accepted and stored from 0° inclusive to 360° exclusive. [OKLab reference](https://bottosson.github.io/posts/oklab/)
+
+`width_degrees` is the full angular width, from 1° to 360°. A raised cosine feathers the strength from full at the center to zero at half the width, using the shortest distance around the hue circle. Low chroma reduces the strength independently. Quanta uses `chroma / max(abs(lightness), 0.1)` and a smoothstep between 0.01 and 0.05. Ratios at or below 0.01 receive no adjustment.
+
+`shift_degrees` moves the hue by up to 180° in either direction at full strength. `chroma_factor` scales chroma from 0 to 4 at full strength. The defaults are a 0° center, a 90° width, zero shift and a chroma factor of 1, which leaves pixels unchanged. Positive shifts increase the OKLCh angle. The adjustment holds OKLab lightness and composites using the attached mask in linear RGB. It preserves alpha and retains signed and above-white working values for the output view.
+
+## Output view
+
+`describe` exposes the resolved signal and grid at each step for full-resolution sRGB delivery. In renderer 2.0.0 the view follows working-light geometry and resizing. Output sharpening and mask overlays operate on linear display samples. The `srgb` profile applies the sRGB transfer at the end. `linear_srgb` delivers the same bounded display view with linear transfer. `working` preserves working values and bypasses the display view and output sharpening.
+
+Luminance masks evaluate the named revision before its output view using that revision's pinned working signal. Retouch converts a named revision's samples to the target working transfer before mixing.
+
+RAW uses `raw-sdr-v1`. The transform computes luminance from linear sRGB with weights 0.2126, 0.7152 and 0.0722. Luminance at or below zero maps to black. The curve preserves positive luminance through 0.75. Above 0.75 it approaches 1 with a continuous shoulder given by `0.75 + 0.25 * (Y - 0.75) / (Y - 0.50)`, where `Y` is the input luminance. The view first scales RGB by the luminance ratio. If the resulting RGB falls outside the display gamut, it reduces chroma uniformly toward a neutral of the same luminance until all three channels fit. This preserves luminance and the linear RGB hue direction. Highlight detail that the working signal contains remains distinguishable above scene white.
+
+Scene-linear raster sources, including explicit scene-linear TIFF, use `scene-clip-v1`. This view bounds RGB to the display interval. Display-referred raster sources use `srgb` to bound RGB after explicit edits while preserving the input display intent. Historical recipes use their pinned renderer and view behavior.
+
 ## Export settings
 
-`profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, renderer settings, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
+`profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Linear-sRGB TIFF from renderer 2.0.0 contains bounded display output. It carries the Quanta display-linear sRGB ICC by default and reopens as display-referred RGB with linear transfer. For a stripped 2.0.0 linear TIFF, pass `display-linear-srgb-v1` to `open`. Historical linear TIFF exports retain their original `scene-linear-srgb-v1` profile and stripped-file selector. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
 
 | Format | Alpha handling | Compression |
 | --- | --- | --- |

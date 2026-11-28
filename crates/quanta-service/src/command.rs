@@ -10,6 +10,7 @@ use crate::{requests::*, results::*};
 pub enum Command {
     Open,
     Describe,
+    Discover,
     Apply,
     Migrate,
     Mask,
@@ -22,9 +23,10 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Open,
         Self::Describe,
+        Self::Discover,
         Self::Apply,
         Self::Migrate,
         Self::Mask,
@@ -40,6 +42,7 @@ impl Command {
         match self {
             Self::Open => "open",
             Self::Describe => "describe",
+            Self::Discover => "discover",
             Self::Apply => "apply",
             Self::Migrate => "migrate",
             Self::Mask => "mask",
@@ -55,7 +58,12 @@ impl Command {
     pub const fn description(self) -> &'static str {
         match self {
             Self::Open => "Open, create, or relink a single-source photograph document.",
-            Self::Describe => "Inspect a document, recipe, dependencies, and supported operations.",
+            Self::Describe => {
+                "Inspect a document, its resolved execution plan, and supported operations."
+            }
+            Self::Discover => {
+                "Find photographic workflows such as warming highlights or quieting green foliage."
+            }
             Self::Apply => "Apply ordered edits atomically to a retained base revision.",
             Self::Migrate => "Create a candidate pinned to the current renderer release.",
             Self::Mask => "Create or combine masks in a previously rendered frame.",
@@ -109,6 +117,7 @@ impl Command {
             "commands": commands,
             "error_schema": serialized_schema::<ErrorEnvelope>(),
             "operations": operations.into_values().collect::<Vec<_>>(),
+            "intent_recipes": crate::discover::intent_recipes(),
         })
     }
 
@@ -139,6 +148,7 @@ impl Command {
     fn build_output_schema(self) -> Map<String, Value> {
         match self {
             Self::Open | Self::Describe => serialized_schema::<DescribeResult>(),
+            Self::Discover => serialized_schema::<DiscoverResult>(),
             Self::Apply | Self::Save => serialized_schema::<RevisionResult>(),
             Self::Migrate => serialized_schema::<MigrateResult>(),
             Self::Mask => serialized_schema::<MaskResult>(),
@@ -154,6 +164,7 @@ impl Command {
         let schema = match self {
             Self::Open => schemars::schema_for!(OpenRequest),
             Self::Describe => schemars::schema_for!(DescribeRequest),
+            Self::Discover => schemars::schema_for!(DiscoverRequest),
             Self::Apply => schemars::schema_for!(ApplyRequest),
             Self::Migrate => schemars::schema_for!(MigrateRequest),
             Self::Mask => schemars::schema_for!(MaskRequest),

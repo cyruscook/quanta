@@ -194,6 +194,14 @@ fn tiff_deflate_rgba16_preserves_linear_quantization_and_profile() {
     let decoded = decode(&bytes, None, None).unwrap();
     assert_eq!(receipt.profile_digest, decoded.info.icc_digest);
     assert_eq!(decoded.info.interpretation.domain, InputDomain::SceneLinear);
+    assert_eq!(receipt.profile, "scene-linear-srgb-v1");
+    assert_eq!(receipt.encoder_version, "tiff-0.11.3/rgb-strip-v1");
+    assert_eq!(
+        decode(&bytes, None, Some("display-linear-srgb-v1"))
+            .unwrap_err()
+            .code,
+        "unsupported_interpretation"
+    );
     assert_eq!(decoded.info.interpretation.alpha, Alpha::Straight);
     let DecodedPixels::Raster(samples) = decoded.pixels else {
         panic!("Expected TIFF pixels")
@@ -201,6 +209,47 @@ fn tiff_deflate_rgba16_preserves_linear_quantization_and_profile() {
     assert_eq!((samples[0][1] * 65535.).round(), 8090.);
     assert_eq!((samples[0][3] * 65535.).round(), 32768.);
     assert_eq!(samples[1][3], 0.);
+}
+
+#[test]
+fn tiff_display_linear_icc_binds_the_display_intent_and_linear_transfer() {
+    use quanta_core::{InputDomain, Transfer};
+    use quanta_io::{ExportColor, export_with_color};
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source");
+    fs::write(&source, b"original").unwrap();
+    let destination = directory.path().join("output.tiff");
+    let options = ExportOptions {
+        format: ExportFormat::Tiff,
+        bit_depth: 16,
+        ..Default::default()
+    };
+    let receipt = export_with_color(
+        &source,
+        &destination,
+        2,
+        1,
+        &PIXELS,
+        &options,
+        ExportColor::DisplayLinearSrgb,
+    )
+    .unwrap();
+    let bytes = fs::read(destination).unwrap();
+    for selector in [None, Some("display-linear-srgb-v1")] {
+        let decoded = decode(&bytes, None, selector).unwrap();
+        assert_eq!(decoded.info.icc_digest, receipt.profile_digest);
+        let info = decoded.info.interpretation;
+        assert_eq!(info.domain, InputDomain::DisplayReferred);
+        assert_eq!(info.transfer, Transfer::Linear);
+        assert_eq!(info.profile, receipt.profile);
+    }
+    for selector in ["srgb-v1", "scene-linear-srgb-v1"] {
+        assert_eq!(
+            decode(&bytes, None, Some(selector)).unwrap_err().code,
+            "unsupported_interpretation"
+        );
+    }
 }
 
 #[test]

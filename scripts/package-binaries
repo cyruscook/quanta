@@ -23,6 +23,7 @@ cp -R "$stage/$source/skills/quanta" "$stage/$package/skills/"
   export CARGO_TARGET_DIR="$stage/build"
   export CARGO_NET_OFFLINE=true
   cargo build --release --frozen -p quanta-cli -p quanta-mcp
+  test "$("$CARGO_TARGET_DIR/release/quanta" --version)" = "quanta $version"
   install -m755 "$CARGO_TARGET_DIR"/release/{quanta,quanta-mcp} "$stage/$package/"
   cp -r packaging/licenses "$stage/$package/"
   cp packaging/BINARY-NOTICE.md "$stage/$package/"

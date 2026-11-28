@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use quanta_core::{Alpha, Error, InputDomain, Interpretation, QResult, Transfer, sha256};
+use quanta_core::{Alpha, Error, Interpretation, QResult, Transfer, sha256};
 use tiff::{
     ColorType,
     decoder::{ChunkType, Decoder, DecodingResult, Limits},
@@ -10,8 +10,8 @@ use tiff::{
 };
 
 use crate::{
-    DecodedImage, DecodedPixels, ImageInfo, LINEAR_SRGB, SRGB, check_dimensions, color::output_icc,
-    decode_error, raster::apply_icc, unsupported,
+    DISPLAY_LINEAR_SRGB, DecodedImage, DecodedPixels, ExportColor, ImageInfo, LINEAR_SRGB, SRGB,
+    check_dimensions, color::output_icc, decode_error, raster::apply_icc, unsupported,
 };
 
 const LEGACY_DECODER: &str = "tiff-0.11.3-rgb16-v1";
@@ -115,7 +115,7 @@ pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedIm
                 .field("interpretation.profile"),
         );
     }
-    let (transfer, interpretation_basis, transform_icc) =
+    let (color, interpretation_basis, transform_icc) =
         resolve_color(icc.as_deref(), requested, bit_depth)?;
     let orientation = unsigned_tag(&mut decoder, Tag::Orientation)?.unwrap_or(1);
     if !(1..=8).contains(&orientation) {
@@ -144,8 +144,11 @@ pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedIm
     if let Some(profile) = icc.as_ref().filter(|_| transform_icc) {
         apply_icc(&mut pixels, false, profile)?;
     }
-    let linear = transfer == Transfer::Linear;
-    let decoder = if linear && !deflate && alpha == Alpha::None && icc.is_none() {
+    let decoder = if color == ExportColor::SceneLinearSrgb
+        && !deflate
+        && alpha == Alpha::None
+        && icc.is_none()
+    {
         LEGACY_DECODER
     } else {
         DECODER
@@ -160,21 +163,13 @@ pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedIm
             plane: 0,
             format: "tiff".into(),
             interpretation: Interpretation {
-                domain: if linear {
-                    InputDomain::SceneLinear
-                } else {
-                    InputDomain::DisplayReferred
-                },
+                domain: color.domain(),
                 width,
                 height,
                 orientation: orientation as u8,
                 bit_depth,
-                profile: if linear {
-                    LINEAR_SRGB.into()
-                } else {
-                    SRGB.into()
-                },
-                transfer,
+                profile: color.profile().into(),
+                transfer: color.transfer(),
                 alpha,
                 decoder,
             },
@@ -190,34 +185,45 @@ fn resolve_color(
     icc: Option<&[u8]>,
     requested: Option<&str>,
     bit_depth: u8,
-) -> QResult<(Transfer, &'static str, bool)> {
+) -> QResult<(ExportColor, &'static str, bool)> {
     let error = |message| Error::new("unsupported_interpretation", message).field("interpretation");
-    if !matches!(requested, None | Some(SRGB | LINEAR_SRGB)) {
-        return Err(error("Choose srgb-v1 or scene-linear-srgb-v1"));
-    }
-    if let Some(profile) = icc {
-        let linear = profile == output_icc(Transfer::Linear).map_err(decode_error)?;
-        if linear {
-            if bit_depth != 16 || requested == Some(SRGB) {
-                return Err(error(
-                    "The embedded linear sRGB TIFF profile requires 16-bit samples and a matching interpretation",
-                ));
-            }
-            return Ok((Transfer::Linear, "embedded-linear-srgb-v1", false));
-        }
-        if requested == Some(LINEAR_SRGB) {
+    let requested = match requested {
+        None => None,
+        Some(SRGB) => Some(ExportColor::Srgb),
+        Some(LINEAR_SRGB) => Some(ExportColor::SceneLinearSrgb),
+        Some(DISPLAY_LINEAR_SRGB) => Some(ExportColor::DisplayLinearSrgb),
+        _ => {
             return Err(error(
-                "A scene-linear TIFF requires the verified embedded linear ICC profile or explicit untagged samples",
+                "Choose srgb-v1, scene-linear-srgb-v1, or display-linear-srgb-v1",
             ));
         }
-        let exact_srgb = profile == output_icc(Transfer::Srgb).map_err(decode_error)?;
-        return Ok((Transfer::Srgb, "embedded-icc-v1", !exact_srgb));
+    };
+    if let Some(profile) = icc {
+        for color in [ExportColor::SceneLinearSrgb, ExportColor::DisplayLinearSrgb] {
+            if profile == output_icc(color).map_err(decode_error)? {
+                if bit_depth != 16 || requested.is_some_and(|requested| requested != color) {
+                    return Err(error(
+                        "The embedded linear sRGB TIFF profile requires 16-bit samples and a matching interpretation",
+                    ));
+                }
+                return Ok((color, color.embedded_basis(), false));
+            }
+        }
+        if requested.is_some_and(|color| color.transfer() == Transfer::Linear) {
+            return Err(error(
+                "Linear sRGB TIFF requires the matching verified embedded ICC profile or explicit untagged 16-bit samples",
+            ));
+        }
+        let color = ExportColor::Srgb;
+        let exact_srgb = profile == output_icc(color).map_err(decode_error)?;
+        return Ok((color, color.embedded_basis(), !exact_srgb));
     }
     match requested {
-        Some(LINEAR_SRGB) if bit_depth == 16 => Ok((Transfer::Linear, "caller-defined-v1", false)),
-        Some(SRGB) => Ok((Transfer::Srgb, "caller-defined-v1", false)),
+        Some(color) if bit_depth == 16 || color == ExportColor::Srgb => {
+            Ok((color, "caller-defined-v1", false))
+        }
         _ => Err(error(
-            "Untagged TIFF requires explicit srgb-v1 or 16-bit scene-linear-srgb-v1 interpretation",
+            "Untagged TIFF requires srgb-v1, or scene-linear-srgb-v1 or display-linear-srgb-v1 for 16-bit samples",
         )),
     }
 }

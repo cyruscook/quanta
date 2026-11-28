@@ -1,6 +1,7 @@
 mod artifacts;
 mod command;
 mod compare;
+mod discover;
 mod export;
 mod legacy;
 mod migration;
@@ -21,8 +22,8 @@ use std::{
 };
 
 use quanta_core::{
-    Frame, MaskKind, Recipe, Revision, Source, SourceIdentity, available_operations,
-    operation_schema, sha256,
+    Frame, LEGACY_RENDERER_VERSION, MaskKind, RENDERER_VERSION, Recipe, Revision, Source,
+    SourceIdentity, available_operations_for_renderer, operation_schema_for_renderer, sha256,
 };
 use quanta_io::DecodedImage;
 use quanta_render::{
@@ -45,6 +46,7 @@ impl Service {
         match command {
             Command::Open => to_json(self.open(parse(body)?)?),
             Command::Describe => to_json(self.describe(parse(body)?)?),
+            Command::Discover => to_json(self.discover(parse(body)?)?),
             Command::Apply => to_json(self.apply(parse(body)?)?),
             Command::Migrate => to_json(self.migrate(parse(body)?)?),
             Command::Mask => to_json(self.mask(parse(body)?)?),
@@ -132,8 +134,8 @@ impl Service {
 
     pub fn describe(&self, request: DescribeRequest) -> Result<DescribeResult> {
         let store = Store::open(&request.document)?;
-        let operation = match request.operation {
-            Some(kind) => Some(operation_schema(&kind, request.version.unwrap_or(1))?),
+        let operation = match request.operation.as_deref() {
+            Some(kind) => Some((kind, request.version.unwrap_or(1))),
             None if request.version.is_some() => {
                 return Err(Error::new(
                     "invalid_request",
@@ -151,7 +153,7 @@ impl Service {
         store.verify_source()?;
         let manifest = store.read()?;
         let recipe = &manifest.revision(&request.base_revision)?.recipe;
-        if !recipe.renderer_available() && legacy::available(recipe) {
+        if recipe.renderer_version != RENDERER_VERSION && legacy::available(recipe) {
             return Err(Error::new(
                 "migration_required",
                 "Create a candidate with the active renderer before editing this historical revision",
@@ -375,37 +377,61 @@ fn source_profile_digests(info: &quanta_io::ImageInfo) -> impl Iterator<Item = &
 fn describe_store(
     store: &Store,
     revision: Option<&str>,
-    operation: Option<quanta_core::OperationSchema>,
+    operation: Option<(&str, u32)>,
 ) -> Result<DescribeResult> {
     let manifest = store.read()?;
     let revision = manifest
         .revision(revision.unwrap_or(&manifest.head))?
         .clone();
-    let operations = available_operations(manifest.source.identity.interpretation.domain)
-        .into_iter()
-        .filter(|schema| legacy::supports_operation(&revision.recipe, schema))
-        .collect();
-    if let Some(schema) = &operation
-        && !legacy::supports_operation(&revision.recipe, schema)
-    {
-        return Err(Error::new(
-            "unsupported_operation",
-            "Operation is unavailable in the recorded renderer",
-        )
-        .field("operation")
-        .detail("type", schema.kind.as_str())
-        .detail(
-            "required_renderer_version",
-            revision.recipe.renderer_version.as_str(),
-        ));
-    }
+    let renderer = revision.recipe.renderer_version.as_str();
+    let builtin = revision.recipe.renderer_available();
+    let catalog_renderer = if builtin {
+        renderer
+    } else {
+        LEGACY_RENDERER_VERSION
+    };
+    let qualify = |mut schema: quanta_core::OperationSchema| {
+        if !builtin {
+            schema.signal_contracts.clear();
+        }
+        schema
+    };
+    let operations = available_operations_for_renderer(
+        manifest.source.identity.interpretation.domain,
+        catalog_renderer,
+    )?
+    .into_iter()
+    .filter(|schema| legacy::supports_operation(&revision.recipe, schema))
+    .map(qualify)
+    .collect();
+    let operation = operation
+        .map(|(kind, version)| {
+            let schema = operation_schema_for_renderer(kind, version, catalog_renderer)?;
+            if !legacy::supports_operation(&revision.recipe, &schema) {
+                return Err(Error::new(
+                    "unsupported_operation",
+                    "Operation is unavailable in the recorded renderer",
+                )
+                .field("operation")
+                .detail("type", kind)
+                .detail("required_renderer_version", renderer));
+            }
+            Ok(qualify(schema))
+        })
+        .transpose()?;
     let (models, model_discovery_error) = segment::discover_models();
+    let resolved_plan = revision
+        .recipe
+        .renderer_available()
+        .then(|| manifest.resolve_plan(&revision.recipe))
+        .transpose()?;
     Ok(DescribeResult {
         document: store.root().to_path_buf(),
         manifest_version: manifest.version,
         operations,
         renderer_version: revision.recipe.renderer_version.clone(),
         renderer_available: legacy::available(&revision.recipe),
+        resolved_plan,
         revision,
         source: manifest.source,
         head: manifest.head,

@@ -1,0 +1,869 @@
+{
+  "version": 1,
+  "source": {
+    "identity": {
+      "digest": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+      "plane": 0,
+      "interpretation": {
+        "domain": "display_referred",
+        "width": 2740,
+        "height": 1830,
+        "orientation": 1,
+        "bit_depth": 8,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "alpha": "none",
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+      }
+    },
+    "locator": "photo-03-source.jpg",
+    "metadata": {
+      "format": "jpeg",
+      "interpretation": {
+        "alpha": "none",
+        "bit_depth": 8,
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15",
+        "domain": "display_referred",
+        "height": 1830,
+        "orientation": 1,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "width": 2740
+      },
+      "interpretation_basis": "untagged-srgb-fallback-v1",
+      "plane": 0
+    }
+  },
+  "head": "fb35bb675b217b19c4fd84c8b765c1ed7fd3fd9d9eb4c2d14b226948caf4bdcd",
+  "revisions": {
+    "618948a7cff70732dd598d548be2033146d06269aaa606287351ab1b8790c861": {
+      "id": "618948a7cff70732dd598d548be2033146d06269aaa606287351ab1b8790c861",
+      "parent": "b060e1c2ab9f9530975af636305dbdc0a4b5faf654cebde431802d9bfe31f294",
+      "recipe": {
+        "source": {
+          "digest": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.017641954488384078,
+                  0.0
+                ],
+                [
+                  0.02315336617811041,
+                  0.00121410793419535
+                ],
+                [
+                  0.03560131487502034,
+                  0.005605391624202723
+                ],
+                [
+                  0.04970656598412723,
+                  0.009134058702220787
+                ],
+                [
+                  0.0595112381629812,
+                  0.014443843596092545
+                ],
+                [
+                  0.0822827071298148,
+                  0.03560131487502034
+                ],
+                [
+                  0.11443537382697373,
+                  0.09305896284668745
+                ],
+                [
+                  0.14995978981060856,
+                  0.1301364766903643
+                ],
+                [
+                  0.20507873639031693,
+                  0.17788841598362912
+                ],
+                [
+                  0.35153259950043936,
+                  0.33245153634617935
+                ],
+                [
+                  0.5775804404296506,
+                  0.5711248294648731
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.10967655,
+                  -0.01071141,
+                  -0.10197014
+                ],
+                [
+                  -0.07363479,
+                  1.011589,
+                  0.06671751
+                ],
+                [
+                  -0.08749579,
+                  -0.16213782,
+                  1.19338712
+                ]
+              ]
+            }
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1826,
+              "width": 2739,
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "dependencies": []
+      },
+      "recipe_digest": "e84aa4ed2b7b8e51ca68173ad02ff07fda563e9dc5a1a1daf9a011387112f408"
+    },
+    "b060e1c2ab9f9530975af636305dbdc0a4b5faf654cebde431802d9bfe31f294": {
+      "id": "b060e1c2ab9f9530975af636305dbdc0a4b5faf654cebde431802d9bfe31f294",
+      "parent": null,
+      "recipe": {
+        "source": {
+          "digest": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [],
+        "dependencies": []
+      },
+      "recipe_digest": "fe9986773dbec171e3450c41bf414874f27af1ab49ad48ff62442c7fd1e0fa22"
+    },
+    "cf24c192dd114e01747696b989d8dd5459a37a0d585ea0bc7670d3506a1d7499": {
+      "id": "cf24c192dd114e01747696b989d8dd5459a37a0d585ea0bc7670d3506a1d7499",
+      "parent": "618948a7cff70732dd598d548be2033146d06269aaa606287351ab1b8790c861",
+      "recipe": {
+        "source": {
+          "digest": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.017641954488384078,
+                  0.0
+                ],
+                [
+                  0.02315336617811041,
+                  0.00121410793419535
+                ],
+                [
+                  0.03560131487502034,
+                  0.005605391624202723
+                ],
+                [
+                  0.04970656598412723,
+                  0.009134058702220787
+                ],
+                [
+                  0.0595112381629812,
+                  0.014443843596092545
+                ],
+                [
+                  0.0822827071298148,
+                  0.03560131487502034
+                ],
+                [
+                  0.11443537382697373,
+                  0.09305896284668745
+                ],
+                [
+                  0.14995978981060856,
+                  0.1301364766903643
+                ],
+                [
+                  0.20507873639031693,
+                  0.17788841598362912
+                ],
+                [
+                  0.35153259950043936,
+                  0.33245153634617935
+                ],
+                [
+                  0.5775804404296506,
+                  0.5711248294648731
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.10967655,
+                  -0.01071141,
+                  -0.10197014
+                ],
+                [
+                  -0.07363479,
+                  1.011589,
+                  0.06671751
+                ],
+                [
+                  -0.08749579,
+                  -0.16213782,
+                  1.19338712
+                ]
+              ]
+            }
+          },
+          {
+            "id": "foreground-silhouette",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              ]
+            },
+            "mask": "2ce342075436779803193063b526c8cc8d19ff2ad75acffc6f4dcad9f58c1936"
+          },
+          {
+            "id": "right-peak-black",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.07,
+                  0.0
+                ],
+                [
+                  0.16,
+                  0.015
+                ],
+                [
+                  0.35,
+                  0.28
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            },
+            "mask": "ac9de396f0732dc162187c9209b03690b7a141927c9b89f3498c843dfb27759c"
+          },
+          {
+            "id": "sun-glow-peach",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.075,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.995,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.12
+                ]
+              ]
+            },
+            "mask": "42346b8fa7fd2d73107a78ae092fe77114a20dd1ab635ff6b8875ba7ab78e78c"
+          },
+          {
+            "id": "cool-ridges",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.04,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.99,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.88
+                ]
+              ]
+            },
+            "mask": "68e97332c604e15b4402b912d00e327a4a0e0a7e75f25fa801de86a7ce7fc148"
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1826,
+              "width": 2739,
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "dependencies": [
+          "2ce342075436779803193063b526c8cc8d19ff2ad75acffc6f4dcad9f58c1936",
+          "42346b8fa7fd2d73107a78ae092fe77114a20dd1ab635ff6b8875ba7ab78e78c",
+          "68e97332c604e15b4402b912d00e327a4a0e0a7e75f25fa801de86a7ce7fc148",
+          "ac9de396f0732dc162187c9209b03690b7a141927c9b89f3498c843dfb27759c"
+        ]
+      },
+      "recipe_digest": "d2b08b3c1811c8705bba31efbd4923cbb0bf1a4a9c6ceea6599b72a3cdc87c76"
+    },
+    "fb35bb675b217b19c4fd84c8b765c1ed7fd3fd9d9eb4c2d14b226948caf4bdcd": {
+      "id": "fb35bb675b217b19c4fd84c8b765c1ed7fd3fd9d9eb4c2d14b226948caf4bdcd",
+      "parent": "618948a7cff70732dd598d548be2033146d06269aaa606287351ab1b8790c861",
+      "recipe": {
+        "source": {
+          "digest": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.017641954488384078,
+                  0.0
+                ],
+                [
+                  0.02315336617811041,
+                  0.00121410793419535
+                ],
+                [
+                  0.03560131487502034,
+                  0.005605391624202723
+                ],
+                [
+                  0.04970656598412723,
+                  0.009134058702220787
+                ],
+                [
+                  0.0595112381629812,
+                  0.014443843596092545
+                ],
+                [
+                  0.0822827071298148,
+                  0.03560131487502034
+                ],
+                [
+                  0.11443537382697373,
+                  0.09305896284668745
+                ],
+                [
+                  0.14995978981060856,
+                  0.1301364766903643
+                ],
+                [
+                  0.20507873639031693,
+                  0.17788841598362912
+                ],
+                [
+                  0.35153259950043936,
+                  0.33245153634617935
+                ],
+                [
+                  0.5775804404296506,
+                  0.5711248294648731
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.10967655,
+                  -0.01071141,
+                  -0.10197014
+                ],
+                [
+                  -0.07363479,
+                  1.011589,
+                  0.06671751
+                ],
+                [
+                  -0.08749579,
+                  -0.16213782,
+                  1.19338712
+                ]
+              ]
+            }
+          },
+          {
+            "id": "foreground-silhouette",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              ]
+            },
+            "mask": "2ce342075436779803193063b526c8cc8d19ff2ad75acffc6f4dcad9f58c1936"
+          },
+          {
+            "id": "right-peak-black",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.07,
+                  0.0
+                ],
+                [
+                  0.16,
+                  0.015
+                ],
+                [
+                  0.35,
+                  0.28
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            },
+            "mask": "ac9de396f0732dc162187c9209b03690b7a141927c9b89f3498c843dfb27759c"
+          },
+          {
+            "id": "sun-glow-peach",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.075,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.995,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.12
+                ]
+              ]
+            },
+            "mask": "42346b8fa7fd2d73107a78ae092fe77114a20dd1ab635ff6b8875ba7ab78e78c"
+          },
+          {
+            "id": "cool-ridges",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.04,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.99,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.88
+                ]
+              ]
+            },
+            "mask": "68e97332c604e15b4402b912d00e327a4a0e0a7e75f25fa801de86a7ce7fc148"
+          },
+          {
+            "id": "restrain-cyan-grain",
+            "type": "hue_grade",
+            "version": 1,
+            "params": {
+              "center_degrees": 218.0,
+              "chroma_factor": 0.94,
+              "shift_degrees": -3.0,
+              "width_degrees": 85.0
+            },
+            "mask": "3a35be339c2864a4ce633af765ef05ac56526407591c26dde19d6ba8b10ceefd"
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1826,
+              "width": 2739,
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "dependencies": [
+          "2ce342075436779803193063b526c8cc8d19ff2ad75acffc6f4dcad9f58c1936",
+          "3a35be339c2864a4ce633af765ef05ac56526407591c26dde19d6ba8b10ceefd",
+          "42346b8fa7fd2d73107a78ae092fe77114a20dd1ab635ff6b8875ba7ab78e78c",
+          "68e97332c604e15b4402b912d00e327a4a0e0a7e75f25fa801de86a7ce7fc148",
+          "ac9de396f0732dc162187c9209b03690b7a141927c9b89f3498c843dfb27759c"
+        ]
+      },
+      "recipe_digest": "55b6ee10ff370d34075cd2474d072985da65bb6f8c38e406815401a2743b5424"
+    }
+  },
+  "masks": {
+    "2ce342075436779803193063b526c8cc8d19ff2ad75acffc6f4dcad9f58c1936": {
+      "id": "2ce342075436779803193063b526c8cc8d19ff2ad75acffc6f4dcad9f58c1936",
+      "source_fingerprint": "89c7608e5fbe9c371fae2db847c4ca2f8bae48bd778bbe5d1df97864940f2d1c",
+      "frame": "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce",
+      "source_to_frame": [
+        0.23366192040890837,
+        0.0,
+        0.0,
+        0.0,
+        0.23384446878422782,
+        0.0
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          371.2,
+          277.55
+        ],
+        "end": [
+          371.2,
+          362.95
+        ]
+      }
+    },
+    "3a35be339c2864a4ce633af765ef05ac56526407591c26dde19d6ba8b10ceefd": {
+      "id": "3a35be339c2864a4ce633af765ef05ac56526407591c26dde19d6ba8b10ceefd",
+      "source_fingerprint": "89c7608e5fbe9c371fae2db847c4ca2f8bae48bd778bbe5d1df97864940f2d1c",
+      "frame": "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce",
+      "source_to_frame": [
+        0.23366192040890837,
+        0.0,
+        0.0,
+        0.0,
+        0.23384446878422782,
+        0.0
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          256.0,
+          311.71
+        ],
+        "end": [
+          256.0,
+          213.5
+        ]
+      }
+    },
+    "42346b8fa7fd2d73107a78ae092fe77114a20dd1ab635ff6b8875ba7ab78e78c": {
+      "id": "42346b8fa7fd2d73107a78ae092fe77114a20dd1ab635ff6b8875ba7ab78e78c",
+      "source_fingerprint": "89c7608e5fbe9c371fae2db847c4ca2f8bae48bd778bbe5d1df97864940f2d1c",
+      "frame": "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce",
+      "source_to_frame": [
+        0.23366192040890837,
+        0.0,
+        0.0,
+        0.0,
+        0.23384446878422782,
+        0.0
+      ],
+      "kind": {
+        "type": "ellipse",
+        "x": 16.64,
+        "y": 0.0,
+        "width": 341.76,
+        "height": 178.486,
+        "feather": 57.599999999999994
+      }
+    },
+    "68e97332c604e15b4402b912d00e327a4a0e0a7e75f25fa801de86a7ce7fc148": {
+      "id": "68e97332c604e15b4402b912d00e327a4a0e0a7e75f25fa801de86a7ce7fc148",
+      "source_fingerprint": "89c7608e5fbe9c371fae2db847c4ca2f8bae48bd778bbe5d1df97864940f2d1c",
+      "frame": "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce",
+      "source_to_frame": [
+        0.23366192040890837,
+        0.0,
+        0.0,
+        0.0,
+        0.23384446878422782,
+        0.0
+      ],
+      "kind": {
+        "type": "ellipse",
+        "x": 0.64,
+        "y": 204.95999999999998,
+        "width": 466.56,
+        "height": 140.91000000000003,
+        "feather": 41.6
+      }
+    },
+    "ac9de396f0732dc162187c9209b03690b7a141927c9b89f3498c843dfb27759c": {
+      "id": "ac9de396f0732dc162187c9209b03690b7a141927c9b89f3498c843dfb27759c",
+      "source_fingerprint": "89c7608e5fbe9c371fae2db847c4ca2f8bae48bd778bbe5d1df97864940f2d1c",
+      "frame": "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce",
+      "source_to_frame": [
+        0.23366192040890837,
+        0.0,
+        0.0,
+        0.0,
+        0.23384446878422782,
+        0.0
+      ],
+      "kind": {
+        "type": "polygon",
+        "points": [
+          [
+            275.2,
+            345.87
+          ],
+          [
+            390.4,
+            324.52
+          ],
+          [
+            480.0,
+            290.36
+          ],
+          [
+            537.6,
+            243.39
+          ],
+          [
+            568.32,
+            215.635
+          ],
+          [
+            590.72,
+            195.993
+          ],
+          [
+            606.72,
+            187.453
+          ],
+          [
+            639.36,
+            184.891
+          ],
+          [
+            639.36,
+            426.573
+          ],
+          [
+            275.2,
+            426.573
+          ]
+        ],
+        "feather": 1.92
+      }
+    }
+  },
+  "frames": {
+    "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce": {
+      "id": "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce",
+      "source_fingerprint": "89c7608e5fbe9c371fae2db847c4ca2f8bae48bd778bbe5d1df97864940f2d1c",
+      "revision": "618948a7cff70732dd598d548be2033146d06269aaa606287351ab1b8790c861",
+      "width": 640,
+      "height": 427,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 640,
+        "height": 427
+      },
+      "full_width": 640,
+      "full_height": 427,
+      "source_to_frame": [
+        0.23366192040890837,
+        0.0,
+        0.0,
+        0.0,
+        0.23384446878422782,
+        0.0
+      ]
+    }
+  },
+  "frame_settings": {
+    "9f3517af59bd6325d9d18f032bfc51d01abc8e986897dcc86fb06b6917717fce": {
+      "coverage": null,
+      "height": null,
+      "long_edge": 640,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    }
+  },
+  "inferences": {}
+}

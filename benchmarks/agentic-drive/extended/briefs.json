@@ -1,0 +1,89 @@
+[
+  {
+    "id": "lunar-astronaut",
+    "brief": "Lift the shaded parts of the suit until its folds read against the ground. Keep the black sky and the gold reflection in the visor.",
+    "follow_up": "Restore the original darkness of the visor while keeping your change to the suit."
+  },
+  {
+    "id": "espresso-saucer",
+    "brief": "Make the espresso and wood feel warmer without yellowing the porcelain. Preserve the highlights along the saucer rim.",
+    "follow_up": "Reduce the warmth of the table by half. Keep the drink as you edited it."
+  },
+  {
+    "id": "camera-hair",
+    "brief": "Lift detail in the photographer’s hair and dark coat. Keep the pale sky smooth and the camera silhouette distinct.",
+    "follow_up": "Make the coat darker again, retaining your change to the hair."
+  },
+  {
+    "id": "earthrise",
+    "brief": "Give the illuminated Earth a little more blue and keep cloud detail. Preserve the Moon’s gray horizon and the black sky.",
+    "follow_up": "Back off the blue on Earth while keeping the clouds and lunar horizon as they are."
+  },
+  {
+    "id": "greek-coin",
+    "brief": "Give the top-right coin more relief while leaving the surrounding coins and their shared background alone.",
+    "follow_up": "Keep the contrast in the engraving and reduce sharpening around the coin’s rim."
+  },
+  {
+    "id": "apollo11-earthrise-confirmation",
+    "brief": "Make the Earth stand out gently above the lunar horizon. Preserve the black of space and hold detail in Earth’s bright clouds.",
+    "follow_up": "Keep the Earth as edited and give only the lunar terrain slightly more contrast."
+  },
+  {
+    "id": "lunar-bootprint",
+    "brief": "Bring out the ribs inside the footprint while keeping a natural texture in the surrounding dust.",
+    "follow_up": "Ease back the contrast inside the deepest grooves, keeping the footprint edge distinct."
+  },
+  {
+    "id": "saturn-vortex",
+    "brief": "Make the central vortex easier to see without turning the outer bands into hard rings. Keep the monochrome character.",
+    "follow_up": "Make the transition into the central dark core more gradual while preserving the outer bands."
+  },
+  {
+    "id": "mars-parachute",
+    "brief": "Keep the hazy distant ridgeline pale and bring out the shapes in the darker foreground rocks.",
+    "follow_up": "Back off the foreground contrast while leaving the distant haze as edited."
+  },
+  {
+    "id": "rocket",
+    "brief": "Keep the dark launch sky blue and lift the rocket and tower just enough to read. Preserve the bright exhaust color.",
+    "follow_up": "Bring the sky nearer its original brightness without changing the rocket or exhaust.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/rocket.jpg",
+      "sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+      "credit": "SpaceX",
+      "license": "Public domain"
+    }
+  },
+  {
+    "id": "chelsea",
+    "brief": "Give the cat’s fur a warmer, softer appearance, preserving the fine whiskers and the green of the eyes.",
+    "follow_up": "Return the muzzle to a more neutral color without cooling the rest of the coat.",
+    "source": {
+      "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/chelsea.png",
+      "sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+      "credit": "Stefan van der Walt",
+      "license": "CC0-1.0"
+    }
+  },
+  {
+    "id": "portrait.dng",
+    "brief": "Keep the face natural and open the shadow under the chin. Hold the bright parts of the orange suit and preserve the dark helmet.",
+    "follow_up": "Keep the face as edited and reduce the orange intensity of the suit."
+  },
+  {
+    "id": "canon-7d.CR2",
+    "brief": "Tame the yellow indoor cast on the tabletop while keeping the amber drink warm and detail visible in the glass.",
+    "follow_up": "Put a little warmth back into the tabletop without making the glass more saturated."
+  },
+  {
+    "id": "canon-5d3-adobe-linear.dng",
+    "brief": "Develop the dim bathroom so the dryer, coiled cord and their reflection read clearly. Retain the warm room light and the brushed metal detail.",
+    "follow_up": "Keep the metal as edited and lift just the dark detail in the coiled cord."
+  },
+  {
+    "id": "raspberry-pi-hq-pydng.dng",
+    "brief": "Develop the color chart so the neutral strip is neutral, patch boundaries remain clear, and the bright cyan, pink and yellow patches retain their distinct colors.",
+    "follow_up": "Ease back the most vivid patches without changing the white and gray strip."
+  }
+]

@@ -1,0 +1,876 @@
+{
+  "version": 1,
+  "source": {
+    "identity": {
+      "digest": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+      "plane": 0,
+      "interpretation": {
+        "domain": "display_referred",
+        "width": 2740,
+        "height": 1830,
+        "orientation": 1,
+        "bit_depth": 8,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "alpha": "none",
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+      }
+    },
+    "locator": "photo-04-source.jpg",
+    "metadata": {
+      "format": "jpeg",
+      "interpretation": {
+        "alpha": "none",
+        "bit_depth": 8,
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15",
+        "domain": "display_referred",
+        "height": 1830,
+        "orientation": 1,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "width": 2740
+      },
+      "interpretation_basis": "untagged-srgb-fallback-v1",
+      "plane": 0
+    }
+  },
+  "head": "5bf05e8a34fb089808ebcd8d3b8c194d05eac5624ef31b145a099183bafe6dd0",
+  "revisions": {
+    "265ce4f85fd39ac850347b953dde7745f1adb8981580751eeeeaba0318f2bb2c": {
+      "id": "265ce4f85fd39ac850347b953dde7745f1adb8981580751eeeeaba0318f2bb2c",
+      "parent": "87a46aeeb12608d0221ef4dc511bac0e27571a5f73e30d8ffc77d599cf4bc059",
+      "recipe": {
+        "source": {
+          "digest": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.006048833022857054,
+                  0.0
+                ],
+                [
+                  0.009721217320237847,
+                  0.000607053967097675
+                ],
+                [
+                  0.016807375752887384,
+                  0.001821161901293025
+                ],
+                [
+                  0.026241221894849898,
+                  0.004391442037410293
+                ],
+                [
+                  0.0382043715953465,
+                  0.010960094006488246
+                ],
+                [
+                  0.052860647023180246,
+                  0.02217388479338738
+                ],
+                [
+                  0.07036009569659588,
+                  0.03688945040110004
+                ],
+                [
+                  0.1022417330881013,
+                  0.07421356838014963
+                ],
+                [
+                  0.14126329114027164,
+                  0.12213877222960187
+                ],
+                [
+                  0.18782077230067787,
+                  0.18782077230067787
+                ],
+                [
+                  0.24228112246555486,
+                  0.26635560480286247
+                ],
+                [
+                  0.3049873140698863,
+                  0.35153259950043936
+                ],
+                [
+                  0.37626212299090644,
+                  0.44520119451622786
+                ],
+                [
+                  0.45641102318040466,
+                  0.5647115057049292
+                ],
+                [
+                  0.5457244613701866,
+                  0.6724431569576875
+                ],
+                [
+                  0.6444796819705821,
+                  0.7529422167760779
+                ],
+                [
+                  0.7529422167760779,
+                  0.8549926081242337
+                ],
+                [
+                  0.8713671191987972,
+                  0.9734452903984125
+                ],
+                [
+                  0.9559733532492861,
+                  1.0
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.17571182,
+                  -0.09015744,
+                  -0.17677007
+                ],
+                [
+                  -0.08506718,
+                  1.024599,
+                  0.06994737
+                ],
+                [
+                  -0.06279604,
+                  0.37035975,
+                  0.68472107
+                ]
+              ]
+            }
+          },
+          {
+            "id": "neutral-wall",
+            "type": "saturation",
+            "version": 1,
+            "params": {
+              "factor": 0.51
+            },
+            "mask": "fa0171f971cfa27051ac3f9fa670a320d236240cbf2dd379773db1bc5fed4062"
+          },
+          {
+            "id": "peach-on-tiles",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.12,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.027,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.91
+                ]
+              ]
+            },
+            "mask": "ff2bde31c57384f3ed7fa308b939f00bd14f01dd358c38500ed59f11ec6adf51"
+          },
+          {
+            "id": "cool-sky",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.96,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.012,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ]
+            },
+            "mask": "3abb337c734a80a22db92dc16366e55828693d1ccd583286286a88292ec7543b"
+          },
+          {
+            "id": "underpass-shadow",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.2,
+                  0.0
+                ],
+                [
+                  0.67,
+                  0.04
+                ],
+                [
+                  1.0,
+                  0.19
+                ]
+              ]
+            },
+            "mask": "3e1f271a0411929d6f624b33c484bb4b0396638a53208b78bfcaf82427f8907b"
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1827,
+              "width": 2436,
+              "x": 1,
+              "y": 1
+            }
+          }
+        ],
+        "dependencies": [
+          "3abb337c734a80a22db92dc16366e55828693d1ccd583286286a88292ec7543b",
+          "3e1f271a0411929d6f624b33c484bb4b0396638a53208b78bfcaf82427f8907b",
+          "fa0171f971cfa27051ac3f9fa670a320d236240cbf2dd379773db1bc5fed4062",
+          "ff2bde31c57384f3ed7fa308b939f00bd14f01dd358c38500ed59f11ec6adf51"
+        ]
+      },
+      "recipe_digest": "db8131540af6ac851bb74ca0f577033a22303909950c6e13e11bc31fb659d60c"
+    },
+    "5bf05e8a34fb089808ebcd8d3b8c194d05eac5624ef31b145a099183bafe6dd0": {
+      "id": "5bf05e8a34fb089808ebcd8d3b8c194d05eac5624ef31b145a099183bafe6dd0",
+      "parent": "87a46aeeb12608d0221ef4dc511bac0e27571a5f73e30d8ffc77d599cf4bc059",
+      "recipe": {
+        "source": {
+          "digest": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.006048833022857054,
+                  0.0
+                ],
+                [
+                  0.009721217320237847,
+                  0.000607053967097675
+                ],
+                [
+                  0.016807375752887384,
+                  0.001821161901293025
+                ],
+                [
+                  0.026241221894849898,
+                  0.004391442037410293
+                ],
+                [
+                  0.0382043715953465,
+                  0.010960094006488246
+                ],
+                [
+                  0.052860647023180246,
+                  0.02217388479338738
+                ],
+                [
+                  0.07036009569659588,
+                  0.03688945040110004
+                ],
+                [
+                  0.1022417330881013,
+                  0.07421356838014963
+                ],
+                [
+                  0.14126329114027164,
+                  0.12213877222960187
+                ],
+                [
+                  0.18782077230067787,
+                  0.18782077230067787
+                ],
+                [
+                  0.24228112246555486,
+                  0.26635560480286247
+                ],
+                [
+                  0.3049873140698863,
+                  0.35153259950043936
+                ],
+                [
+                  0.37626212299090644,
+                  0.44520119451622786
+                ],
+                [
+                  0.45641102318040466,
+                  0.5647115057049292
+                ],
+                [
+                  0.5457244613701866,
+                  0.6724431569576875
+                ],
+                [
+                  0.6444796819705821,
+                  0.7529422167760779
+                ],
+                [
+                  0.7529422167760779,
+                  0.8549926081242337
+                ],
+                [
+                  0.8713671191987972,
+                  0.9734452903984125
+                ],
+                [
+                  0.9559733532492861,
+                  1.0
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.17571182,
+                  -0.09015744,
+                  -0.17677007
+                ],
+                [
+                  -0.08506718,
+                  1.024599,
+                  0.06994737
+                ],
+                [
+                  -0.06279604,
+                  0.37035975,
+                  0.68472107
+                ]
+              ]
+            }
+          },
+          {
+            "id": "neutral-wall",
+            "type": "saturation",
+            "version": 1,
+            "params": {
+              "factor": 0.51
+            },
+            "mask": "fa0171f971cfa27051ac3f9fa670a320d236240cbf2dd379773db1bc5fed4062"
+          },
+          {
+            "id": "peach-on-tiles",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.12,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.027,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.91
+                ]
+              ]
+            },
+            "mask": "ff2bde31c57384f3ed7fa308b939f00bd14f01dd358c38500ed59f11ec6adf51"
+          },
+          {
+            "id": "turquoise-sky",
+            "type": "hue_grade",
+            "version": 1,
+            "params": {
+              "center_degrees": 219.0,
+              "chroma_factor": 1.29,
+              "shift_degrees": -9.0,
+              "width_degrees": 110.0
+            },
+            "mask": "3abb337c734a80a22db92dc16366e55828693d1ccd583286286a88292ec7543b"
+          },
+          {
+            "id": "underpass-shadow",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.2,
+                  0.0
+                ],
+                [
+                  0.67,
+                  0.04
+                ],
+                [
+                  1.0,
+                  0.19
+                ]
+              ]
+            },
+            "mask": "3e1f271a0411929d6f624b33c484bb4b0396638a53208b78bfcaf82427f8907b"
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1827,
+              "width": 2436,
+              "x": 1,
+              "y": 1
+            }
+          }
+        ],
+        "dependencies": [
+          "3abb337c734a80a22db92dc16366e55828693d1ccd583286286a88292ec7543b",
+          "3e1f271a0411929d6f624b33c484bb4b0396638a53208b78bfcaf82427f8907b",
+          "fa0171f971cfa27051ac3f9fa670a320d236240cbf2dd379773db1bc5fed4062",
+          "ff2bde31c57384f3ed7fa308b939f00bd14f01dd358c38500ed59f11ec6adf51"
+        ]
+      },
+      "recipe_digest": "1042cc05019046fdf4b87cfbe559051550cc7e19ea08e3268b876f5dac24bbf5"
+    },
+    "87a46aeeb12608d0221ef4dc511bac0e27571a5f73e30d8ffc77d599cf4bc059": {
+      "id": "87a46aeeb12608d0221ef4dc511bac0e27571a5f73e30d8ffc77d599cf4bc059",
+      "parent": "c022c20df5219ba9a90ff0d8474754e77562edd577b17fb2d8ccaf4a3ece88d4",
+      "recipe": {
+        "source": {
+          "digest": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.006048833022857054,
+                  0.0
+                ],
+                [
+                  0.009721217320237847,
+                  0.000607053967097675
+                ],
+                [
+                  0.016807375752887384,
+                  0.001821161901293025
+                ],
+                [
+                  0.026241221894849898,
+                  0.004391442037410293
+                ],
+                [
+                  0.0382043715953465,
+                  0.010960094006488246
+                ],
+                [
+                  0.052860647023180246,
+                  0.02217388479338738
+                ],
+                [
+                  0.07036009569659588,
+                  0.03688945040110004
+                ],
+                [
+                  0.1022417330881013,
+                  0.07421356838014963
+                ],
+                [
+                  0.14126329114027164,
+                  0.12213877222960187
+                ],
+                [
+                  0.18782077230067787,
+                  0.18782077230067787
+                ],
+                [
+                  0.24228112246555486,
+                  0.26635560480286247
+                ],
+                [
+                  0.3049873140698863,
+                  0.35153259950043936
+                ],
+                [
+                  0.37626212299090644,
+                  0.44520119451622786
+                ],
+                [
+                  0.45641102318040466,
+                  0.5647115057049292
+                ],
+                [
+                  0.5457244613701866,
+                  0.6724431569576875
+                ],
+                [
+                  0.6444796819705821,
+                  0.7529422167760779
+                ],
+                [
+                  0.7529422167760779,
+                  0.8549926081242337
+                ],
+                [
+                  0.8713671191987972,
+                  0.9734452903984125
+                ],
+                [
+                  0.9559733532492861,
+                  1.0
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.17571182,
+                  -0.09015744,
+                  -0.17677007
+                ],
+                [
+                  -0.08506718,
+                  1.024599,
+                  0.06994737
+                ],
+                [
+                  -0.06279604,
+                  0.37035975,
+                  0.68472107
+                ]
+              ]
+            }
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1827,
+              "width": 2436,
+              "x": 1,
+              "y": 1
+            }
+          }
+        ],
+        "dependencies": []
+      },
+      "recipe_digest": "5e8cce694647ff715493cb92254c75cf356e82b39eca2cff2205a42df9db3945"
+    },
+    "c022c20df5219ba9a90ff0d8474754e77562edd577b17fb2d8ccaf4a3ece88d4": {
+      "id": "c022c20df5219ba9a90ff0d8474754e77562edd577b17fb2d8ccaf4a3ece88d4",
+      "parent": null,
+      "recipe": {
+        "source": {
+          "digest": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [],
+        "dependencies": []
+      },
+      "recipe_digest": "58491cb5ebd24029c7b80b5459b672c3609007e2f586fed59a49d1f2adc22710"
+    }
+  },
+  "masks": {
+    "3abb337c734a80a22db92dc16366e55828693d1ccd583286286a88292ec7543b": {
+      "id": "3abb337c734a80a22db92dc16366e55828693d1ccd583286286a88292ec7543b",
+      "source_fingerprint": "0a5d5fd7f02740cc5e5b2616b962c6b953b94fb821651077855771a68b4484e9",
+      "frame": "ae92948ed2a4da168d8088b29c301f316c311981171f0252f288e325c31c383f",
+      "source_to_frame": [
+        0.2627257799671593,
+        0.0,
+        -0.2627257799671593,
+        0.0,
+        0.2627257799671593,
+        -0.2627257799671593
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          320.0,
+          220.8
+        ],
+        "end": [
+          320.0,
+          48.0
+        ]
+      }
+    },
+    "3e1f271a0411929d6f624b33c484bb4b0396638a53208b78bfcaf82427f8907b": {
+      "id": "3e1f271a0411929d6f624b33c484bb4b0396638a53208b78bfcaf82427f8907b",
+      "source_fingerprint": "0a5d5fd7f02740cc5e5b2616b962c6b953b94fb821651077855771a68b4484e9",
+      "frame": "ae92948ed2a4da168d8088b29c301f316c311981171f0252f288e325c31c383f",
+      "source_to_frame": [
+        0.2627257799671593,
+        0.0,
+        -0.2627257799671593,
+        0.0,
+        0.2627257799671593,
+        -0.2627257799671593
+      ],
+      "kind": {
+        "type": "polygon",
+        "points": [
+          [
+            0.64,
+            390.23999999999995
+          ],
+          [
+            307.2,
+            391.2
+          ],
+          [
+            319.36,
+            406.56
+          ],
+          [
+            560.64,
+            379.20000000000005
+          ],
+          [
+            585.6,
+            477.6
+          ],
+          [
+            0.64,
+            477.6
+          ]
+        ],
+        "feather": 4.48
+      }
+    },
+    "fa0171f971cfa27051ac3f9fa670a320d236240cbf2dd379773db1bc5fed4062": {
+      "id": "fa0171f971cfa27051ac3f9fa670a320d236240cbf2dd379773db1bc5fed4062",
+      "source_fingerprint": "0a5d5fd7f02740cc5e5b2616b962c6b953b94fb821651077855771a68b4484e9",
+      "frame": "ae92948ed2a4da168d8088b29c301f316c311981171f0252f288e325c31c383f",
+      "source_to_frame": [
+        0.2627257799671593,
+        0.0,
+        -0.2627257799671593,
+        0.0,
+        0.2627257799671593,
+        -0.2627257799671593
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          526.0799999999999,
+          192.0
+        ],
+        "end": [
+          564.48,
+          192.0
+        ]
+      }
+    },
+    "ff2bde31c57384f3ed7fa308b939f00bd14f01dd358c38500ed59f11ec6adf51": {
+      "id": "ff2bde31c57384f3ed7fa308b939f00bd14f01dd358c38500ed59f11ec6adf51",
+      "source_fingerprint": "0a5d5fd7f02740cc5e5b2616b962c6b953b94fb821651077855771a68b4484e9",
+      "frame": "ae92948ed2a4da168d8088b29c301f316c311981171f0252f288e325c31c383f",
+      "source_to_frame": [
+        0.2627257799671593,
+        0.0,
+        -0.2627257799671593,
+        0.0,
+        0.2627257799671593,
+        -0.2627257799671593
+      ],
+      "kind": {
+        "type": "polygon",
+        "points": [
+          [
+            375.67999999999995,
+            107.04
+          ],
+          [
+            521.5999999999999,
+            83.52
+          ],
+          [
+            563.84,
+            378.24
+          ],
+          [
+            390.4,
+            390.23999999999995
+          ]
+        ],
+        "feather": 10.88
+      }
+    }
+  },
+  "frames": {
+    "ae92948ed2a4da168d8088b29c301f316c311981171f0252f288e325c31c383f": {
+      "id": "ae92948ed2a4da168d8088b29c301f316c311981171f0252f288e325c31c383f",
+      "source_fingerprint": "0a5d5fd7f02740cc5e5b2616b962c6b953b94fb821651077855771a68b4484e9",
+      "revision": "87a46aeeb12608d0221ef4dc511bac0e27571a5f73e30d8ffc77d599cf4bc059",
+      "width": 640,
+      "height": 480,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 640,
+        "height": 480
+      },
+      "full_width": 640,
+      "full_height": 480,
+      "source_to_frame": [
+        0.2627257799671593,
+        0.0,
+        -0.2627257799671593,
+        0.0,
+        0.2627257799671593,
+        -0.2627257799671593
+      ]
+    }
+  },
+  "frame_settings": {
+    "ae92948ed2a4da168d8088b29c301f316c311981171f0252f288e325c31c383f": {
+      "coverage": null,
+      "height": null,
+      "long_edge": 640,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    }
+  },
+  "inferences": {}
+}

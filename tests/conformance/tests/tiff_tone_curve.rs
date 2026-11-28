@@ -110,7 +110,11 @@ async fn tone_curve_and_linear_tiff_delivery_match_across_transports() {
         assert_eq!(&icc[36..40], b"acsp");
         assert_eq!(&icc[16..20], b"RGB ");
         assert_eq!(exported["profile_digest"], sha256(icc));
-        assert_eq!(exported["profile"], "scene-linear-srgb-v1");
+        assert_eq!(exported["profile"], "display-linear-srgb-v1");
+        assert_eq!(
+            exported["encoder_version"],
+            "tiff-0.11.3/rgb-strip-v2/display-linear-srgb-v1"
+        );
         for tag in [306, 700, 33723, 34665, 34853] {
             assert!(
                 !image.entries.contains_key(&tag),
@@ -136,6 +140,77 @@ async fn tone_curve_and_linear_tiff_delivery_match_across_transports() {
             }
             assert_eq!(samples[3], u16::MAX);
         }
+
+        let stripped_path = temp.path().join("stripped.tiff");
+        let stripped = transport
+            .call(
+                Command::Export,
+                json!({
+                    "document": document, "revision": revision, "destination": stripped_path,
+                    "format": "tiff", "bit_depth": 16, "profile": "linear_srgb",
+                    "metadata": "strip",
+                }),
+                &config,
+            )
+            .await
+            .success();
+        assert_eq!(stripped["profile"], exported["profile"]);
+        assert_eq!(stripped["encoder_version"], exported["encoder_version"]);
+        let stripped_bytes = fs::read(&stripped_path).unwrap();
+        let stripped_tiff = Tiff::read(&stripped_bytes);
+        assert!(!stripped_tiff.entries.contains_key(&34675));
+        assert_eq!(stripped_tiff.samples(), decoded);
+
+        let reopened_document = temp.path().join("reopened.quanta");
+        for (source, selector, basis) in [
+            (&destination, Value::Null, "embedded-display-linear-srgb-v1"),
+            (
+                &stripped_path,
+                json!("display-linear-srgb-v1"),
+                "caller-defined-v1",
+            ),
+        ] {
+            let opened = transport
+                .call(
+                    Command::Open,
+                    json!({
+                        "document": reopened_document, "source": source,
+                        "interpretation": selector,
+                    }),
+                    &config,
+                )
+                .await
+                .success();
+            let interpretation = &opened["source"]["identity"]["interpretation"];
+            assert_eq!(interpretation["domain"], "display_referred");
+            assert_eq!(interpretation["transfer"], "linear");
+            assert_eq!(interpretation["profile"], exported["profile"]);
+            assert_eq!(opened["source"]["metadata"]["interpretation_basis"], basis);
+            let measured = transport
+                .call(
+                    Command::Measure,
+                    json!({
+                        "document": reopened_document, "revision": opened["head"],
+                        "measurement": {"stage": "working", "point": [0.5, 0.5]},
+                    }),
+                    &config,
+                )
+                .await
+                .success();
+            assert_eq!(
+                measured["settings"]["working_domain"],
+                "linear-srgb-display"
+            );
+            for (sample, channel) in decoded[..3]
+                .iter()
+                .zip(measured["measurement"]["channels"].as_array().unwrap())
+            {
+                let expected = f64::from(*sample) / f64::from(u16::MAX);
+                assert!((channel["mean"].as_f64().unwrap() - expected).abs() < 1e-7);
+            }
+            fs::remove_dir_all(&reopened_document).unwrap();
+        }
+        fs::remove_file(&stripped_path).unwrap();
 
         let observation = (candidate, exported, bytes);
         if let Some(expected) = &reference {

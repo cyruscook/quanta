@@ -1,0 +1,498 @@
+{
+  "version": 1,
+  "source": {
+    "identity": {
+      "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+      "plane": 0,
+      "interpretation": {
+        "domain": "display_referred",
+        "width": 2740,
+        "height": 1830,
+        "orientation": 1,
+        "bit_depth": 8,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "alpha": "none",
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+      }
+    },
+    "locator": "R1-01094-003A.JPG",
+    "metadata": {
+      "format": "jpeg",
+      "interpretation": {
+        "alpha": "none",
+        "bit_depth": 8,
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15",
+        "domain": "display_referred",
+        "height": 1830,
+        "orientation": 1,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "width": 2740
+      },
+      "interpretation_basis": "untagged-srgb-fallback-v1",
+      "plane": 0
+    }
+  },
+  "head": "bb3581185812b072d645661fa1f8787414afe0fe1324fcbbe74285295d3d0df5",
+  "revisions": {
+    "20199fa25f580caf790b55f257599c4f74ab11c642cdd12955ffc93325c754a9": {
+      "id": "20199fa25f580caf790b55f257599c4f74ab11c642cdd12955ffc93325c754a9",
+      "parent": null,
+      "recipe": {
+        "source": {
+          "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "1.0.0",
+        "operations": [],
+        "dependencies": []
+      },
+      "recipe_digest": "69d0ab7fc033d6882f9521dddba5e70727faee7696a2a614c89f5ea86b4f4fec"
+    },
+    "bb3581185812b072d645661fa1f8787414afe0fe1324fcbbe74285295d3d0df5": {
+      "id": "bb3581185812b072d645661fa1f8787414afe0fe1324fcbbe74285295d3d0df5",
+      "parent": "20199fa25f580caf790b55f257599c4f74ab11c642cdd12955ffc93325c754a9",
+      "recipe": {
+        "source": {
+          "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "1.0.0",
+        "operations": [
+          {
+            "id": "input_saturation",
+            "type": "saturation",
+            "version": 1,
+            "params": {
+              "factor": 2.999999985857166
+            }
+          },
+          {
+            "id": "input_hue",
+            "type": "hue",
+            "version": 1,
+            "params": {
+              "degrees": -34.3774444566689
+            }
+          },
+          {
+            "id": "gradient_0_exposure",
+            "type": "exposure",
+            "version": 1,
+            "params": {
+              "ev": -0.02118999634825778
+            },
+            "mask": "6a25d159a1577ec9d336f1361b383bf7e5d1af9e26ad53f2e240cf258c317748"
+          },
+          {
+            "id": "gradient_0_saturation",
+            "type": "saturation",
+            "version": 1,
+            "params": {
+              "factor": 1.6185104652160713
+            },
+            "mask": "6a25d159a1577ec9d336f1361b383bf7e5d1af9e26ad53f2e240cf258c317748"
+          },
+          {
+            "id": "gradient_0_hue",
+            "type": "hue",
+            "version": 1,
+            "params": {
+              "degrees": 25.779835646978718
+            },
+            "mask": "6a25d159a1577ec9d336f1361b383bf7e5d1af9e26ad53f2e240cf258c317748"
+          },
+          {
+            "id": "gradient_1_exposure",
+            "type": "exposure",
+            "version": 1,
+            "params": {
+              "ev": -0.16099234404093085
+            },
+            "mask": "7aa05c2f1c3ade56ac7e102187d0fe9a8a98f47c660265bb2e35239a92473362"
+          },
+          {
+            "id": "gradient_1_saturation",
+            "type": "saturation",
+            "version": 1,
+            "params": {
+              "factor": 0.44739686977710397
+            },
+            "mask": "7aa05c2f1c3ade56ac7e102187d0fe9a8a98f47c660265bb2e35239a92473362"
+          },
+          {
+            "id": "gradient_1_hue",
+            "type": "hue",
+            "version": 1,
+            "params": {
+              "degrees": 21.08421835304646
+            },
+            "mask": "7aa05c2f1c3ade56ac7e102187d0fe9a8a98f47c660265bb2e35239a92473362"
+          },
+          {
+            "id": "fitted_tone",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  2.644871849834093e-29
+                ],
+                [
+                  0.043478260869565216,
+                  2.857450561695238e-34
+                ],
+                [
+                  0.08695652173913043,
+                  0.002142121391126076
+                ],
+                [
+                  0.13043478260869565,
+                  0.01577900716055805
+                ],
+                [
+                  0.17391304347826086,
+                  0.05391656035409991
+                ],
+                [
+                  0.21739130434782608,
+                  0.09849115288709831
+                ],
+                [
+                  0.2608695652173913,
+                  0.16011233860669247
+                ],
+                [
+                  0.30434782608695654,
+                  0.21995621467887372
+                ],
+                [
+                  0.34782608695652173,
+                  0.2889607901965857
+                ],
+                [
+                  0.3913043478260869,
+                  0.3431197371972542
+                ],
+                [
+                  0.43478260869565216,
+                  0.4047854770737704
+                ],
+                [
+                  0.4782608695652174,
+                  0.45914625597027214
+                ],
+                [
+                  0.5217391304347826,
+                  0.5182661062626492
+                ],
+                [
+                  0.5652173913043478,
+                  0.5789577804647673
+                ],
+                [
+                  0.6086956521739131,
+                  0.6387246062488068
+                ],
+                [
+                  0.6521739130434783,
+                  0.6999455059995319
+                ],
+                [
+                  0.6956521739130435,
+                  0.7559812909568384
+                ],
+                [
+                  0.7391304347826086,
+                  0.8132831607542745
+                ],
+                [
+                  0.7826086956521738,
+                  0.8757668436922135
+                ],
+                [
+                  0.8260869565217391,
+                  0.9069297080649783
+                ],
+                [
+                  0.86,
+                  0.9432523496212654
+                ],
+                [
+                  0.8695652173913043,
+                  0.9514746378328156
+                ],
+                [
+                  0.9130434782608695,
+                  0.9748358714864832
+                ],
+                [
+                  0.93,
+                  0.9831241672679425
+                ],
+                [
+                  0.9565217391304348,
+                  0.9846531826368885
+                ],
+                [
+                  0.97,
+                  0.9660553120643713
+                ],
+                [
+                  0.99,
+                  0.9701299757778269
+                ],
+                [
+                  1.0,
+                  0.9630962179115162
+                ]
+              ]
+            }
+          },
+          {
+            "id": "output_saturation",
+            "type": "saturation",
+            "version": 1,
+            "params": {
+              "factor": 0.5580335764028757
+            }
+          },
+          {
+            "id": "output_hue",
+            "type": "hue",
+            "version": 1,
+            "params": {
+              "degrees": 22.190944352298928
+            }
+          },
+          {
+            "id": "orient",
+            "type": "rotate",
+            "version": 1,
+            "params": {
+              "degrees": -90
+            }
+          },
+          {
+            "id": "frame",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 2440,
+              "width": 1830,
+              "x": 0,
+              "y": 79
+            }
+          }
+        ],
+        "dependencies": [
+          "6a25d159a1577ec9d336f1361b383bf7e5d1af9e26ad53f2e240cf258c317748",
+          "7aa05c2f1c3ade56ac7e102187d0fe9a8a98f47c660265bb2e35239a92473362"
+        ]
+      },
+      "recipe_digest": "b7142282e30924b317ad35ece37f4b6d1deb86b20a7500bdee868829efdddfda"
+    },
+    "efc35aab1c9aa6d6bb23789952c959fd22fcf81fd35811f8d135c092a4e5f399": {
+      "id": "efc35aab1c9aa6d6bb23789952c959fd22fcf81fd35811f8d135c092a4e5f399",
+      "parent": "20199fa25f580caf790b55f257599c4f74ab11c642cdd12955ffc93325c754a9",
+      "recipe": {
+        "source": {
+          "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "1.0.0",
+        "operations": [
+          {
+            "id": "orient",
+            "type": "rotate",
+            "version": 1,
+            "params": {
+              "degrees": -90
+            }
+          },
+          {
+            "id": "frame",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 2440,
+              "width": 1830,
+              "x": 0,
+              "y": 79
+            }
+          }
+        ],
+        "dependencies": []
+      },
+      "recipe_digest": "3465736737941885ad297c173de4a40e714878faa5578a36adb3acb8a584f369"
+    }
+  },
+  "masks": {
+    "6a25d159a1577ec9d336f1361b383bf7e5d1af9e26ad53f2e240cf258c317748": {
+      "id": "6a25d159a1577ec9d336f1361b383bf7e5d1af9e26ad53f2e240cf258c317748",
+      "source_fingerprint": "ff972096d0d0eb3e1cf4f380e353078745b6bc29a3afb96efef479e754c805bd",
+      "frame": "b066ba23cc87edbdc54ee86473d809ebcf510569b53f1de78eaa85e15f95e6c7",
+      "source_to_frame": [
+        0.0,
+        0.32786885245901637,
+        0.0,
+        -0.32786885245901637,
+        0.0,
+        872.4590163934425
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          300.0,
+          799.5
+        ],
+        "end": [
+          300.0,
+          0.5
+        ]
+      }
+    },
+    "7aa05c2f1c3ade56ac7e102187d0fe9a8a98f47c660265bb2e35239a92473362": {
+      "id": "7aa05c2f1c3ade56ac7e102187d0fe9a8a98f47c660265bb2e35239a92473362",
+      "source_fingerprint": "ff972096d0d0eb3e1cf4f380e353078745b6bc29a3afb96efef479e754c805bd",
+      "frame": "b066ba23cc87edbdc54ee86473d809ebcf510569b53f1de78eaa85e15f95e6c7",
+      "source_to_frame": [
+        0.0,
+        0.32786885245901637,
+        0.0,
+        -0.32786885245901637,
+        0.0,
+        872.4590163934425
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          300.0,
+          200.0
+        ],
+        "end": [
+          300.0,
+          799.5
+        ]
+      }
+    }
+  },
+  "frames": {
+    "a20dd3f2ef5100fb1804857023e15f88701e019f2d252793526bbd6db02072ad": {
+      "id": "a20dd3f2ef5100fb1804857023e15f88701e019f2d252793526bbd6db02072ad",
+      "source_fingerprint": "ff972096d0d0eb3e1cf4f380e353078745b6bc29a3afb96efef479e754c805bd",
+      "revision": "bb3581185812b072d645661fa1f8787414afe0fe1324fcbbe74285295d3d0df5",
+      "width": 600,
+      "height": 800,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 600,
+        "height": 800
+      },
+      "full_width": 600,
+      "full_height": 800,
+      "source_to_frame": [
+        0.0,
+        0.32786885245901637,
+        0.0,
+        -0.32786885245901637,
+        0.0,
+        872.4590163934425
+      ]
+    },
+    "b066ba23cc87edbdc54ee86473d809ebcf510569b53f1de78eaa85e15f95e6c7": {
+      "id": "b066ba23cc87edbdc54ee86473d809ebcf510569b53f1de78eaa85e15f95e6c7",
+      "source_fingerprint": "ff972096d0d0eb3e1cf4f380e353078745b6bc29a3afb96efef479e754c805bd",
+      "revision": "efc35aab1c9aa6d6bb23789952c959fd22fcf81fd35811f8d135c092a4e5f399",
+      "width": 600,
+      "height": 800,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 600,
+        "height": 800
+      },
+      "full_width": 600,
+      "full_height": 800,
+      "source_to_frame": [
+        0.0,
+        0.32786885245901637,
+        0.0,
+        -0.32786885245901637,
+        0.0,
+        872.4590163934425
+      ]
+    }
+  },
+  "frame_settings": {
+    "a20dd3f2ef5100fb1804857023e15f88701e019f2d252793526bbd6db02072ad": {
+      "coverage": null,
+      "height": null,
+      "long_edge": 800,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    },
+    "b066ba23cc87edbdc54ee86473d809ebcf510569b53f1de78eaa85e15f95e6c7": {
+      "coverage": null,
+      "height": null,
+      "long_edge": 800,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    }
+  },
+  "inferences": {}
+}

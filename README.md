@@ -37,31 +37,39 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
-## Install Quanta 1.0.1
+## Install Quanta 2.0.0
 
 Download the archive and its SHA-256 sidecar for your platform.
 
 | Platform | Archive |
 | --- | --- |
-| macOS on Apple Silicon | `quanta-1.0.1-macos-arm64.tar.gz` |
-| Linux x86-64 | `quanta-1.0.1-linux-x86_64.tar.gz` |
+| macOS on Apple Silicon | `quanta-2.0.0-macos-arm64.tar.gz` |
+| Linux x86-64 | `quanta-2.0.0-linux-x86_64.tar.gz` |
 
-Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v1.0.1) · [Distribution and relinking](packaging/DISTRIBUTION.md)
+Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v2.0.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
 For releases that include the [Quanta Agent Skill](skills/quanta/SKILL.md), copy the extracted `skills/quanta` directory into your agent client's skills directory.
 
 Run `quanta --schemas` to discover the versioned command contracts. Run `describe` on an open document to see operation versions, supported parameters, renderer availability, model IDs and codec capabilities. [Schema catalog](schemas/README.md)
 
+## Editing from a brief
+
+Run `echo '{}' | quanta discover --json -` for photographic workflows. The `warm_highlights` recipe uses a named RGB matrix and a feathered luminance mask. The `quiet_greens` recipe reduces foliage chroma across a feathered hue range. Both include steps for comparing and saving a candidate, and for reducing the effect while keeping the selection. The CLI and MCP expose the same requests. [Agent skill](skills/quanta/SKILL.md)
+
+New documents use renderer 2.0.0. The resolved plan in `describe` shows the signal, conversions, operation order, mask dependencies and pixel grid at native resolution for sRGB delivery. Exposure and channel mixing work in linear light. RAW uses a versioned highlight shoulder and gamut mapping. Existing 1.x documents retain renderer 1.0.0 until you migrate a revision. [Color and delivery](docs/color.md) · [Compatibility](docs/compatibility.md)
+
+The manual product benchmark includes the five supplied photographs, original editing briefs and reference JPEGs. Fifteen additional photographic briefs exercise selective editing and follow-up requests on different sources, including RAW captures. [Manual benchmark](benchmarks/agentic-drive/README.md) · [2.0 editing results](benchmarks/agentic-drive/runs/2.0.0/README.md) · [RAW view comparisons](benchmarks/raw-view/README.md)
+
 ## Editing and delivery
 
-Quanta verifies the source fingerprint, decodes photographic plane zero and develops RAW samples into working RGB. Recipes support white balance, highlight reconstruction, exposure, black and white points, tone curves, contrast, saturation, hue, monochrome, denoise, sharpening, clone and heal. Geometry includes cropping, flips, rotation, perspective and calibrated lens corrections. Inspection, measurements and materialized masks name the revision and frame they belong to. A render receipt identifies the renderer, frame, settings and pixel digest over packed row-major little-endian RGBA float32.
+Quanta verifies the source fingerprint, decodes photographic plane zero and develops RAW samples into working RGB. Recipes support white balance, highlight reconstruction, exposure, black and white points, channel and luminance curves, contrast, saturation, hue rotation, hue-selective grading, RGB matrices, monochrome, denoise, sharpening, clone and heal. Geometry includes cropping, flips, rotation, perspective and calibrated lens corrections. Inspection, measurements and materialized masks name the revision and frame they belong to. A render receipt identifies the renderer, frame, settings and pixel digest over packed row-major little-endian RGBA float32.
 
 | Source or delivery | Qualified scope |
 | --- | --- |
 | JPEG and PNG input | JPEG8 and still PNG up to 16 bits. Embedded RGB and grayscale ICC profiles are interpreted. |
 | TIFF input | One stripped chunky RGB or straight-alpha RGBA plane, 8 or 16 bits, uncompressed or Deflate. Untagged files require an explicit interpretation. Scene-linear sRGB requires 16 bits. |
 | RAW input | Canon EOS 7D full-resolution 14-bit Bayer CR2, Raspberry Pi HQ IMX477 12-bit mosaiced DNG, Canon EOS 5D Mark III Adobe-converted 16-bit uncompressed linear DNG and the two Quanta reference DNG modes. |
-| Delivery | JPEG8 sRGB with white composite and 4:4:4 sampling, PNG8/16 sRGB, TIFF8/16 sRGB and TIFF16 scene-linear sRGB. PNG and TIFF can preserve straight alpha. Select metadata and compression in the export request. |
+| Delivery | JPEG8 sRGB with white composite and 4:4:4 sampling, PNG8/16 sRGB, TIFF8/16 sRGB and TIFF16 display-linear sRGB. PNG and TIFF can preserve straight alpha. Select metadata and compression in the export request. |
 | Processor | Reference qualification uses Linux x86-64 CPU builds. Decoding accepts up to 64 million pixels. |
 | Segmentation | `cpu-point-v2` is qualified for point-guided binary masks on Linux x86-64. `cpu-point-v1` remains available. Saved masks replay offline. SAM 3.1 is an optional CUDA integration. [Model results](crates/quanta-ml/README.md) |
 

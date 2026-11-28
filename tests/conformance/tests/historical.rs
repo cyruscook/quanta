@@ -33,8 +33,8 @@ struct Historical {
 }
 
 impl Historical {
-    fn new() -> Self {
-        let fixtures = fixture("historical/v0.0.1");
+    fn new(recording: &str) -> Self {
+        let fixtures = fixture(&format!("historical/{recording}"));
         let reference: Value =
             serde_json::from_slice(&fs::read(fixtures.join("cases.json")).unwrap()).unwrap();
         let archive = fixtures.join(reference["document"].as_str().unwrap());
@@ -148,7 +148,7 @@ impl Historical {
 
 #[tokio::test]
 async fn archived_document_exposes_dependencies_when_renderer_is_missing() {
-    let archived = Historical::new();
+    let archived = Historical::new("v0.0.1");
     let config = ProcessEnvironment {
         clear_worker_env: true,
         unset: vec![INSTALL],
@@ -162,6 +162,17 @@ async fn archived_document_exposes_dependencies_when_renderer_is_missing() {
     archived.relink(&config).await;
     let described = archived.describe(&config).await;
     assert_eq!(described["renderer_available"], false);
+    assert!(described.get("resolved_plan").is_none());
+    let discovered = Transport::Cli
+        .call(
+            Command::Discover,
+            json!({"document": archived.document}),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(discovered["renderer_version"], "0.0.1");
+    assert_eq!(discovered["recipes"], json!([]));
 
     let expected = &archived.reference["expected"];
     let request = json!({"document": archived.document, "revision": expected["head"]});
@@ -215,7 +226,6 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
         );
         return;
     };
-    let archived = Historical::new();
     let config = ProcessEnvironment {
         clear_worker_env: true,
         unset: Vec::new(),
@@ -224,10 +234,66 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
             ("QUANTA_DISABLE_INFERENCE", "1".into()),
         ],
     };
-    archived.relink(&config).await;
-    assert_eq!(archived.describe(&config).await["renderer_available"], true);
+    replay_and_migrate(Historical::new("v0.0.1"), &config).await;
+}
+
+#[tokio::test]
+async fn embedded_historical_renderer_replays_release_and_prior_main_across_transports() {
+    let config = ProcessEnvironment {
+        clear_worker_env: true,
+        unset: vec![INSTALL],
+        values: vec![("QUANTA_DISABLE_INFERENCE", "1".into())],
+    };
+    for recording in ["v1.0.1", "main-e6830b0"] {
+        replay_and_migrate(Historical::new(recording), &config).await;
+    }
+}
+
+async fn replay_and_migrate(archived: Historical, config: &ProcessEnvironment) {
+    archived.relink(config).await;
+    let described = archived.describe(config).await;
+    assert_eq!(described["renderer_available"], true);
+    assert!(
+        described["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|operation| !matches!(
+                operation["type"].as_str(),
+                Some("rgb_matrix" | "hue_grade" | "luminance_curve")
+            ))
+    );
 
     let expected = &archived.reference["expected"];
+    let historical_version = &archived.reference["renderer_version"];
+    if historical_version == quanta_core::LEGACY_RENDERER_VERSION {
+        assert_eq!(
+            described["resolved_plan"]["renderer_version"],
+            *historical_version
+        );
+        let discovery = Transport::Cli
+            .call(
+                Command::Discover,
+                json!({"document": archived.document}),
+                config,
+            )
+            .await
+            .success();
+        assert_eq!(discovery["renderer_version"], *historical_version);
+        assert_eq!(discovery["recipes"], json!([]));
+    }
+    let edit = json!({
+        "document": archived.document, "base_revision": expected["head"],
+        "edits": [{"action": "set", "node_id": "face_light", "params": {"ev": 0.5}}]
+    });
+    let blocked = Transport::Cli
+        .call(Command::Apply, edit.clone(), config)
+        .await;
+    let mcp_blocked = Transport::Mcp.call(Command::Apply, edit, config).await;
+    assert_eq!(blocked, mcp_blocked);
+    assert!(blocked.error);
+    assert_eq!(blocked.body["error"]["code"], "migration_required");
+
     for (name, revision, region) in [
         ("pixel_digest", &expected["head"], Value::Null),
         (
@@ -241,15 +307,15 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
             "document": archived.document, "revision": revision, "quality": "exact", "region": region
         });
         let cli = Transport::Cli
-            .call(Command::Render, request.clone(), &config)
+            .call(Command::Render, request.clone(), config)
             .await
             .success();
         let mcp = Transport::Mcp
-            .call(Command::Render, request, &config)
+            .call(Command::Render, request, config)
             .await
             .success();
         assert_eq!(cli, mcp);
-        assert_eq!(cli["settings"]["renderer_version"], "0.0.1");
+        assert_eq!(cli["settings"]["renderer_version"], *historical_version);
         assert_eq!(cli["pixel_digest"], expected[name]);
         let pixels = fs::read(cli["pixels"]["path"].as_str().unwrap()).unwrap();
         assert_eq!(sha256(&pixels), expected[name]);
@@ -260,15 +326,18 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
         "measurement": {"stage": "output", "point": [107.5, 82.5]}
     });
     let measured = Transport::Cli
-        .call(Command::Measure, measure.clone(), &config)
+        .call(Command::Measure, measure.clone(), config)
         .await
         .success();
     let measured_mcp = Transport::Mcp
-        .call(Command::Measure, measure, &config)
+        .call(Command::Measure, measure, config)
         .await
         .success();
     assert_eq!(measured, measured_mcp);
-    assert_eq!(measured["settings"]["renderer_version"], "0.0.1");
+    assert_eq!(
+        measured["settings"]["renderer_version"],
+        *historical_version
+    );
     assert_eq!(measured["measurement"]["sample_count"], 1);
     assert_eq!(
         measured["measurement"]["channels"]
@@ -284,26 +353,48 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
         "format": "png", "replace": true
     });
     let exported = Transport::Cli
-        .call(Command::Export, export.clone(), &config)
+        .call(Command::Export, export.clone(), config)
         .await
         .success();
     let exported_mcp = Transport::Mcp
-        .call(Command::Export, export, &config)
+        .call(Command::Export, export, config)
         .await
         .success();
     assert_eq!(exported, exported_mcp);
-    assert_eq!(exported["settings"]["renderer_version"], "0.0.1");
+    assert_eq!(
+        exported["settings"]["renderer_version"],
+        *historical_version
+    );
     assert_eq!(exported["pixel_digest"], expected["pixel_digest"]);
     assert_eq!(exported["digest"], sha256(&fs::read(&destination).unwrap()));
     assert_eq!(image::image_dimensions(destination).unwrap(), (256, 320));
 
+    if historical_version == quanta_core::LEGACY_RENDERER_VERSION {
+        let destination = archived.source.with_file_name("historical-linear.tiff");
+        let exported = Transport::Cli
+            .call(
+                Command::Export,
+                json!({
+                    "document": archived.document, "revision": expected["head"],
+                    "destination": destination, "format": "tiff",
+                    "bit_depth": 16, "profile": "linear_srgb",
+                }),
+                config,
+            )
+            .await
+            .success();
+        assert_eq!(exported["profile"], "scene-linear-srgb-v1");
+        assert_eq!(exported["encoder_version"], "tiff-0.11.3/rgb-strip-v1");
+        assert_eq!(exported["digest"], sha256(&fs::read(&destination).unwrap()));
+    }
+
     let request = json!({"document": archived.document, "base_revision": expected["head"]});
     let migrated = Transport::Cli
-        .call(Command::Migrate, request.clone(), &config)
+        .call(Command::Migrate, request.clone(), config)
         .await
         .success();
     let migrated_again = Transport::Mcp
-        .call(Command::Migrate, request, &config)
+        .call(Command::Migrate, request, config)
         .await
         .success();
     assert_eq!(migrated, migrated_again);
@@ -317,7 +408,10 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
         migrated["report"]["baseline_pixel_digest"],
         expected["pixel_digest"]
     );
-    assert_eq!(migrated["report"]["baseline_renderer_version"], "0.0.1");
+    assert_eq!(
+        migrated["report"]["baseline_renderer_version"],
+        *historical_version
+    );
     assert_eq!(
         migrated["report"]["candidate_renderer_version"],
         RENDERER_VERSION
@@ -327,7 +421,7 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
 
     let migrated_render = Transport::Mcp.call(Command::Render, json!({
         "document": archived.document, "revision": migrated["revision"]["id"], "quality": "exact"
-    }), &config).await.success();
+    }), config).await.success();
     assert_eq!(
         migrated_render["pixel_digest"],
         migrated["report"]["candidate_pixel_digest"]
@@ -341,15 +435,18 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
         "other_revision": migrated["revision"]["id"], "mode": "statistics"
     });
     let stats = Transport::Cli
-        .call(Command::Compare, compare.clone(), &config)
+        .call(Command::Compare, compare.clone(), config)
         .await
         .success();
     let stats_mcp = Transport::Mcp
-        .call(Command::Compare, compare, &config)
+        .call(Command::Compare, compare, config)
         .await
         .success();
     assert_eq!(stats, stats_mcp);
-    assert_eq!(stats["left_settings"]["renderer_version"], "0.0.1");
+    assert_eq!(
+        stats["left_settings"]["renderer_version"],
+        *historical_version
+    );
     assert_eq!(
         stats["right_settings"]["renderer_version"],
         RENDERER_VERSION
@@ -361,22 +458,22 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
 
     let promoted = Transport::Cli.call(Command::Save, json!({
         "document": archived.document, "revision": migrated["revision"]["id"], "expected_head": expected["head"]
-    }), &config).await.success();
+    }), config).await.success();
     assert_eq!(promoted["revision"]["id"], migrated["revision"]["id"]);
     let reopened = Transport::Mcp
         .call(
             Command::Open,
             json!({"document": archived.document}),
-            &config,
+            config,
         )
         .await
         .success();
     assert_eq!(reopened["head"], migrated["revision"]["id"]);
     let restored = Transport::Mcp.call(Command::Save, json!({
         "document": archived.document, "revision": expected["head"], "expected_head": migrated["revision"]["id"]
-    }), &config).await.success();
+    }), config).await.success();
     assert_eq!(restored["revision"]["id"], expected["head"]);
-    let described = archived.describe(&config).await;
+    let described = archived.describe(config).await;
     assert!(
         described["revisions"]
             .get(migrated["revision"]["id"].as_str().unwrap())

@@ -1,0 +1,94 @@
+{
+  "inputs": {
+    "source": "R1-01094-003A.JPG",
+    "sidecar": "R1-01094-003A.JPG.xmp",
+    "reference": "R1-01094-003A_out.jpg",
+    "quanta": "evaluation/final/quanta.png",
+    "quanta_cli": "1.0.1",
+    "quanta_renderer": "1.0.0",
+    "repository_review": "e6830b02d5f9f345fd3388f733a9d2f90591aecc"
+  },
+  "darktable": {
+    "version": "5.6.0",
+    "procedure": "Copies of the source and sidecar, one enabled history item disabled per copy. Full-resolution sRGB PNG8, OpenCL disabled, isolated configuration, no custom presets. Each variant is compared to the all-enabled PNG. Effects are conditional on the rest of the stack and do not add.",
+    "all_enabled_vs_supplied_jpeg": {
+      "rgb_mae_8bit": 0.3968,
+      "p95_max_channel_8bit": 2.0
+    },
+    "removed_vs_all_enabled": {
+      "filmicrgb": {
+        "history_num": 5,
+        "rgb_mae_8bit": 13.2756,
+        "p95_max_channel_8bit": 26.0
+      },
+      "temperature": {
+        "history_num": 6,
+        "rgb_mae_8bit": 2.0846,
+        "p95_max_channel_8bit": 7.0
+      },
+      "colorbalancergb instance 1": {
+        "history_num": 7,
+        "rgb_mae_8bit": 2.065,
+        "p95_max_channel_8bit": 14.0
+      },
+      "colorequal": {
+        "history_num": 9,
+        "rgb_mae_8bit": 2.0238,
+        "p95_max_channel_8bit": 13.0
+      },
+      "cacorrectrgb": {
+        "history_num": 10,
+        "rgb_mae_8bit": 0.9286,
+        "p95_max_channel_8bit": 7.0
+      },
+      "colorbalancergb instance 0": {
+        "history_num": 11,
+        "rgb_mae_8bit": 0.1856,
+        "p95_max_channel_8bit": 3.0
+      },
+      "exposure instance 1": {
+        "history_num": 14,
+        "rgb_mae_8bit": 3.7334,
+        "p95_max_channel_8bit": 17.0
+      }
+    }
+  },
+  "same_image_colour_probe": {
+    "procedure": "Post-process the previously fitted 8-bit Quanta export. Draw 200000 (y,x) pairs with replacement using NumPy default_rng(100), drawing all y before all x. Fit the first 20000 samples on even checkerboard tiles (128 px) to the reference and score samples on odd tiles. Decode sRGB, apply linear RGB gains or a row-vector matrix, re-encode to sRGB, clip, and score in floating code values before requantization. Fit with scipy least_squares, soft_l1 loss, f_scale=2 in code values, from identity. Only the additional correction uses this spatial holdout.",
+    "test_samples": 99453,
+    "baseline": {
+      "rgb_mae_8bit": 3.7188,
+      "p95_max_channel_8bit": 15.0
+    },
+    "diagonal_gains": {
+      "rgb_mae_8bit": 2.7175,
+      "p95_max_channel_8bit": 14.2447,
+      "parameters": [
+        1.0206822439470804,
+        1.009397404456864,
+        0.9529808219619791
+      ]
+    },
+    "matrix": {
+      "rgb_mae_8bit": 2.5137,
+      "p95_max_channel_8bit": 14.0228,
+      "parameters": [
+        [
+          1.0088658277347047,
+          0.17088539406830203,
+          -0.0005168644118861522
+        ],
+        [
+          0.02841846335811914,
+          0.7800509592416562,
+          0.01320307541485727
+        ],
+        [
+          -0.016652988079350922,
+          0.054425247477404425,
+          0.9400346412657846
+        ]
+      ]
+    }
+  }
+}

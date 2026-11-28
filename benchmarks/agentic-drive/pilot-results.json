@@ -1,0 +1,4947 @@
+{
+  "snapshot_utc": "2026-11-28T23:21:18+00:00",
+  "arms": {
+    "e6830b0": {
+      "identity": {
+        "editor": "GPT-6.2 Sol medium",
+        "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+        "binary_version": "quanta 1.0.1",
+        "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d"
+      },
+      "totals": {
+        "initial": {
+          "staged": 20,
+          "metered_saves": 20,
+          "recorded": 20,
+          "eligible": 20,
+          "total_calls": 228,
+          "median_calls": 11.0,
+          "total_failed_calls": 21,
+          "median_failed_calls": 1.0,
+          "median_wall_seconds": 218.215,
+          "median_quanta_seconds": 7.364,
+          "median_save_elapsed_seconds": 175.473
+        },
+        "follow-up": {
+          "staged": 20,
+          "metered_saves": 19,
+          "recorded": 20,
+          "eligible": 19,
+          "total_calls": 130,
+          "median_calls": 7.0,
+          "total_failed_calls": 1,
+          "median_failed_calls": 0.0,
+          "median_wall_seconds": 97.935,
+          "median_quanta_seconds": 8.625,
+          "median_save_elapsed_seconds": 78.273
+        }
+      },
+      "cases": {
+        "photo-01": {
+          "case": "photo-01",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+            "brief_sha256": "b5c0ed9868341133e2640ab36cbc6da19f7528e4986602adf46d1badc2f077cc",
+            "follow_up_sha256": "72faf3683eda0751e5fbc46e35190e403d7a48e53025c0d666ff2264deb82c39",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 145.830361,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 10,
+              "failed_calls": 1,
+              "quanta_seconds": 43.37985,
+              "eligible": true,
+              "head": "b8ef4be4711384b96b00603b9c5d8e88eee6d1d2747ee0704d8c6b4ca73ba22d",
+              "previous_head": null,
+              "save_elapsed_seconds": 134.323293,
+              "dimensions": [
+                1830,
+                2440
+              ],
+              "output_sha256": "4bb0978c83c50d1ab42677720e21fcb5059fe5153040f9c2be0942f87795c558",
+              "tool_errors": {
+                "invalid_parameter": 1
+              },
+              "discovery_calls": 0,
+              "meter_wrapper_omissions": 1
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 88.756059,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 58.920432,
+              "eligible": true,
+              "head": "1db30ed429dc710f4cc9502a51cc9d72f168da5bba88f0fe6232d958a9d6f172",
+              "previous_head": "b8ef4be4711384b96b00603b9c5d8e88eee6d1d2747ee0704d8c6b4ca73ba22d",
+              "save_elapsed_seconds": 29.800064,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                1830,
+                2440
+              ],
+              "output_sha256": "8ca37000e981e4b6bffb28a4d9b5935d44b8efe38dea8f7cd08b15364b0f8947",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-02": {
+          "case": "photo-02",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "19867cf7a92ba66998430e822ca8dc4affb782f5b792cd821431176407a228f2",
+            "brief_sha256": "fbdeb7d0a27342a8d9cbd2a11d4be29c5aadabfe7f89b34ba7ef18f2d694cf97",
+            "follow_up_sha256": "a58747cca40fdb21feb7be1b252210d602b9096895d75839a9b4fcffb24a5eba",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 197.458808,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 38.802592,
+              "eligible": true,
+              "head": "3e6c937a5bd7485462af4f7a5de66c5fbfc162a8ee0e68bcf1cbb53f51acef62",
+              "previous_head": null,
+              "save_elapsed_seconds": 123.464314,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "9899360f84361f71590cb4145b3d0c40482b5e91181075cb3d449cafa26cc722",
+              "tool_errors": {},
+              "discovery_calls": 0,
+              "meter_wrapper_omissions": 1
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 30.329862,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 16.575237,
+              "eligible": true,
+              "head": "6c614e086dc9fe00dcd244d567c7deb552755d7270a03f93c6827a723ad840ca",
+              "previous_head": "3e6c937a5bd7485462af4f7a5de66c5fbfc162a8ee0e68bcf1cbb53f51acef62",
+              "save_elapsed_seconds": 13.711989,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "7797413a8ef0a720160591a2456f33175ca9140a816423f7b561dfd4e678937b",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-03": {
+          "case": "photo-03",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+            "brief_sha256": "8d7d2248a2829ad6bddfb141626d0d0535cdcc8d67c37facb2953b54cbbe3d90",
+            "follow_up_sha256": "c6dbaaf998b768fd1795166a7f021c317ceb9e10185037083f2b44278b317ee2",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 143.694632,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 16,
+              "failed_calls": 2,
+              "quanta_seconds": 21.202175,
+              "eligible": true,
+              "head": "3deca939941f3730addcbf3334e274ac4f499aa42675adf8cd1bbde81c7b8df7",
+              "previous_head": null,
+              "save_elapsed_seconds": 132.000314,
+              "dimensions": [
+                2740,
+                1830
+              ],
+              "output_sha256": "84401c7698349cc69d85c184eceea69133aedec3ba186b4547991f293f0f78fd",
+              "tool_errors": {
+                "invalid_parameter": 2
+              },
+              "discovery_calls": 0,
+              "meter_wrapper_omissions": 1
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 61.723773,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 33.488437,
+              "eligible": true,
+              "head": "149ed3ae6c8bfe0fa2f0c611890a268571ceac28bbaaa2a6a8393beb2bf4d06e",
+              "previous_head": "3deca939941f3730addcbf3334e274ac4f499aa42675adf8cd1bbde81c7b8df7",
+              "save_elapsed_seconds": 28.025424,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                2740,
+                1830
+              ],
+              "output_sha256": "772979db497c01d7e777f9bc9b4f55d6557b8a44ba64ce8e1f776ccf65947ea2",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-04": {
+          "case": "photo-04",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+            "brief_sha256": "575a3d1527cf38ab97aa5a5b59ba35662487326d8b47adf56597acfb110261b0",
+            "follow_up_sha256": "11ac01f050fb6e8432b71ff6216b4ee5fb0f17f0965aaca35b0ddeae634b9d37",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 121.212404,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 37.172081,
+              "eligible": true,
+              "head": "5e74d8ad6e645476e5ab7c0695e8e7ee0233f401e58d1886a1859611d4ccdab3",
+              "previous_head": null,
+              "save_elapsed_seconds": 75.064514,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "40ad50c0fe9eff723b838ae7927934769e6c0080b56495b91e162121ddc74aa0",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 57.039134,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 42.605202,
+              "eligible": true,
+              "head": "0495a6065491d1c7c2b6b2d6cbb916673d3e433ac1a2387dbb706245f91e383e",
+              "previous_head": "5e74d8ad6e645476e5ab7c0695e8e7ee0233f401e58d1886a1859611d4ccdab3",
+              "save_elapsed_seconds": 14.267288,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "28bb24b0a0777d1371fa06ddd2f2ed00a4172f5aa6585b0e4fd0732186b680e7",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-05": {
+          "case": "photo-05",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+            "brief_sha256": "532ce56898e8ff2a5f0c9e07de2b8634beb42a820e68afcdc9d8ff0ab1bc7f4d",
+            "follow_up_sha256": "289c3707ddbe649f40a13e2ef4eb0a9726f571cab4cf39c244e76d53d155c0c8",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 120.033751,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 0,
+              "quanta_seconds": 36.0866,
+              "eligible": true,
+              "head": "d30d14cc75edf4fa09bb13d096c4300bd3a6bb4ebefa812cea16e54183ba7a76",
+              "previous_head": null,
+              "save_elapsed_seconds": 75.863171,
+              "dimensions": [
+                1830,
+                1830
+              ],
+              "output_sha256": "6a4fc43ece80dfb435ef5df02cc6af95ba070f940cd1cf95aa2b6e2b4b3ef73f",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 52.544294,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 38.288752,
+              "eligible": true,
+              "head": "dad38bc943fb140fc3c0bcda6773b59db72e188b0d282add6309b84bbac766d0",
+              "previous_head": "d30d14cc75edf4fa09bb13d096c4300bd3a6bb4ebefa812cea16e54183ba7a76",
+              "save_elapsed_seconds": 13.957961,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                1830,
+                1830
+              ],
+              "output_sha256": "68ee8966c7ad9ea3de40b949014002cc1208fbc6e3cb149c0297df9ff237633e",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "apollo11-earthrise-confirmation": {
+          "case": "apollo11-earthrise-confirmation",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "efa58ba2fc0bc52c8edb0eaeda3b7dcfca04f6867c039a23fc25d1edbbc1a9a4",
+            "brief_sha256": "b74a799fb7485593cf4548d4c7f8ea8af9032c5938f6670925385ca03564545a",
+            "follow_up_sha256": "f096453e55f7ed389d81da533a8e3fa32b72a23c7159287b6a8911155141fe51",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 219.08797,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 2.698324,
+              "eligible": true,
+              "head": "570836a05c57d4bdb54b4c674aae21e14cf16d067adaa26900c433f94fc8b083",
+              "previous_head": null,
+              "save_elapsed_seconds": 173.681932,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "dccc6520a5db4b16cc46be4fa0ce473824009169bb23bc116dcd07d27c38e1a6",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 97.45478,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 3.421353,
+              "eligible": true,
+              "head": "a36de76f54f8a0695a879876087bba149987629bec3db6555dfd88d5736c0f9e",
+              "previous_head": "570836a05c57d4bdb54b4c674aae21e14cf16d067adaa26900c433f94fc8b083",
+              "save_elapsed_seconds": 76.559932,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "a7ddb4fd1473d4c237df4b9a8a753aa3203106002e7f9fb020b23628f634dded",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "camera-hair": {
+          "case": "camera-hair",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+            "brief_sha256": "f23a4dc1891f68ae5293c04b34577122a9d508d4b6a211de880f478494c94657",
+            "follow_up_sha256": "5e25f29c3e036c8f02ccea07baf605cccb14d4c9ba65a9187ccc282267878f00",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.681454,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 5.451024,
+              "eligible": true,
+              "head": "2c39cc398471016862ad061dcd304cb7d9229df4b8a1fc9b1d647828948daaa5",
+              "previous_head": null,
+              "save_elapsed_seconds": 175.008324,
+              "dimensions": [
+                512,
+                512
+              ],
+              "output_sha256": "66721453f924611f383715276e124e0a7ec7a88161d4bacd54d73f7460a9de94",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 94.974624,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 7.192838,
+              "eligible": true,
+              "head": "326b245c8894c4ed6358b81f952995f2f61364b3bb53e0045457770bc613500c",
+              "previous_head": "2c39cc398471016862ad061dcd304cb7d9229df4b8a1fc9b1d647828948daaa5",
+              "save_elapsed_seconds": 77.139459,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                512,
+                512
+              ],
+              "output_sha256": "2d5555b2130fbb0bb411c42b033649e2abf7c34fc765a244f36e39e556e88613",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "canon-5d3-adobe-linear": {
+          "case": "canon-5d3-adobe-linear",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "357e664b2a59da2bfa1e6d729be7314e5efdb4ea8610b9c4fa37546437540686",
+            "brief_sha256": "9553c485cc27678a2c1128a8fbdb5f1fb18a7dc426c0068b39259be1ee610978",
+            "follow_up_sha256": "725ac72f84b4fbe93b652a6dd3f7e75bbbd5f8a93d4a1eb1847397906d94d375",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 221.022634,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 82.197987,
+              "eligible": true,
+              "head": "40c7c65bf7c2e9bb8b52135a59471fcdf9da3a466c5c12920f8b8d950af4a435",
+              "previous_head": null,
+              "save_elapsed_seconds": 201.754002,
+              "dimensions": [
+                3960,
+                2640
+              ],
+              "output_sha256": "f8fce9d155a80460fe8104f6ee45f6746e9e956573ff28e8ff4b1f3f0cd27745",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 170.179034,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 114.3153,
+              "eligible": true,
+              "head": "b5003fd20b94bb6cb82f21c6dc234066e9d7696efc635ecee97331db6565990b",
+              "previous_head": "40c7c65bf7c2e9bb8b52135a59471fcdf9da3a466c5c12920f8b8d950af4a435",
+              "save_elapsed_seconds": 156.277911,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                3960,
+                2640
+              ],
+              "output_sha256": "f7899a9a8b542781eef38ed862fbed6cc0641c80f16988216434f0fed18b0ed0",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "canon-7d": {
+          "case": "canon-7d",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8",
+            "brief_sha256": "c2440c102ef21e404f8ef7cef0330c8b780fd4807c301931e6e1577492c17e65",
+            "follow_up_sha256": "5bf4da5f110c351f4392964995001dfa9d158a2fd1914fcdb7acdf46b2032564",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 226.17507,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 116.069402,
+              "eligible": true,
+              "head": "15d4b4ace9a027e267ff52d1686042da0169ee07298afae270b93733c26bfc4f",
+              "previous_head": null,
+              "save_elapsed_seconds": 214.001585,
+              "dimensions": [
+                5202,
+                3464
+              ],
+              "output_sha256": "5d49aea7738e9ad009d1b187ed7aca5a87548465adecf025363162e53b1c13e0",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 255.396975,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 1,
+              "quanta_seconds": 157.095148,
+              "eligible": false,
+              "error": "No successful metered save",
+              "tool_errors": {
+                "budget_timeout": 1
+              },
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": false
+          }
+        },
+        "chelsea": {
+          "case": "chelsea",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+            "brief_sha256": "8826aab329c4e4bfe1cdf28f4f4dbd5ff3f3e7f1068107d81267bde95b5b312d",
+            "follow_up_sha256": "4f9013eeaccb01a770ad4f4c3f24d551665e3d5f36099810add1feac7b33df60",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.136654,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 7.359892,
+              "eligible": true,
+              "head": "2f5aa38111816d8faeed5b55bb2fbdcf14fbaf311c52d3e25e8eb3d02ba6386d",
+              "previous_head": null,
+              "save_elapsed_seconds": 174.137476,
+              "dimensions": [
+                451,
+                300
+              ],
+              "output_sha256": "cb1cac7c5712d3a661e6b608a4e0660eb45b1cd31178ee829c856c1a57c4e4d1",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 95.880565,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 8.395865,
+              "eligible": true,
+              "head": "377e9f172107f4854ceb6956bea8b1f6ddd855aebded5291ab1566f19a81123c",
+              "previous_head": "2f5aa38111816d8faeed5b55bb2fbdcf14fbaf311c52d3e25e8eb3d02ba6386d",
+              "save_elapsed_seconds": 78.273322,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                451,
+                300
+              ],
+              "output_sha256": "366ae94e46fd47d23cf2848d85cca9b24ce964464733b427b2a3902a577e0be1",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "earthrise": {
+          "case": "earthrise",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "5b06f8c9fcb26361ea6cef61ed74d83f7afe8f06255248b9b8752c948169a568",
+            "brief_sha256": "f5a1cbabb1d125b533d397a34ea2f3a9ffc1dcecddf641c85ed3d81b6ca7966f",
+            "follow_up_sha256": "b35013316e79cd469f5cb4505d11dc784d826db21d3abbd345e36bda2f8bce05",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.079037,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 3.413355,
+              "eligible": true,
+              "head": "47c72d76087313d42341c3ef2242eacc2479574bce66f72d33fc1b79c0f0a31c",
+              "previous_head": null,
+              "save_elapsed_seconds": 173.951288,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "af77b505e2593fce1219ac295b82982612ac1d3c92376e83df1a69b89aca5bfc",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 95.944394,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 2.272717,
+              "eligible": true,
+              "head": "fcc689b1ba957fdc086abefdd81cdfa78d277a19383d8c77fd501b5b1eff6269",
+              "previous_head": "47c72d76087313d42341c3ef2242eacc2479574bce66f72d33fc1b79c0f0a31c",
+              "save_elapsed_seconds": 75.287979,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "47db03b63674125b3dbfeae8f14cf19939a4a55c0d201c5dd45878f67ef4f606",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "espresso-saucer": {
+          "case": "espresso-saucer",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+            "brief_sha256": "d81c6b8ff9dc4dd376793dc45785c61c1ed16c5a1eea29ddbbf0d01e49402103",
+            "follow_up_sha256": "687ce2f21f277f5b5656233820952105181a6810fb84cf5271556bf81da7d649",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.405239,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 12,
+              "failed_calls": 1,
+              "quanta_seconds": 7.367109,
+              "eligible": true,
+              "head": "e24d88fc7bca00cd769707ceb969f33b1de4416704e6ea0f89cea9583326b78b",
+              "previous_head": null,
+              "save_elapsed_seconds": 176.861376,
+              "dimensions": [
+                600,
+                400
+              ],
+              "output_sha256": "2e02d6f7f4c13038e28c146fe81018ae3543987b0dd29776c43a6178853a1c91",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 96.956168,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 8.854011,
+              "eligible": true,
+              "head": "f71b82f79de3e03578b17dda3b556f8175c09c99b026569dde6dbfa10f5a3a57",
+              "previous_head": "e24d88fc7bca00cd769707ceb969f33b1de4416704e6ea0f89cea9583326b78b",
+              "save_elapsed_seconds": 81.073316,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                600,
+                400
+              ],
+              "output_sha256": "ce19a32891400f4b6ec0ba521a78e6b559da222996d44606db20b0ec34b8a3c6",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "greek-coin": {
+          "case": "greek-coin",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "f8d773fc9cfa6f4d8e5942dc34d0a0788fcaed2a4fefbbed0aef5398d7ef4cba",
+            "brief_sha256": "f31a25c977af2f4456ddae06883138445256fadc7a8e0cc20967ccf69eee6f4d",
+            "follow_up_sha256": "565d2c94e8f9bd99ca18df0954f91ed6dc072d497e97add1bbf86ef77645ed9e",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.431637,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 2.71338,
+              "eligible": true,
+              "head": "a36149712da148e470a0e938ef5d48d8af92305039740ace670ef282b09733fd",
+              "previous_head": null,
+              "save_elapsed_seconds": 175.092976,
+              "dimensions": [
+                384,
+                303
+              ],
+              "output_sha256": "7737db4425f87e299266c02b671586d88be224ed41f63af1f2dfb9eb652bc4ec",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 98.523174,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 1.481306,
+              "eligible": true,
+              "head": "d8706e7708bd231a747d0c8c7808379970be2f35f0bb13f2f1d956ee313e05c2",
+              "previous_head": "a36149712da148e470a0e938ef5d48d8af92305039740ace670ef282b09733fd",
+              "save_elapsed_seconds": 77.101913,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                384,
+                303
+              ],
+              "output_sha256": "51e74200034dbed6f8dd1b4c97ad402799f95fa009d7555fc7c756ec0ef87703",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "lunar-astronaut": {
+          "case": "lunar-astronaut",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "0e7ce68458401fba004093d4733b45822be8142733844648e2ce5a764da1bfb4",
+            "brief_sha256": "f7bb09aa47e20cb00fa11846bef0db262df20dcd701b1afbd7d12677e16cde67",
+            "follow_up_sha256": "ec146d2585a5b7a0700fb5c14fd4fc12babe4b3e4c82394e518924a7de0bf2fa",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.357255,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 14,
+              "failed_calls": 1,
+              "quanta_seconds": 5.638959,
+              "eligible": true,
+              "head": "15c9fb6c3aa3b4b7bcc4aac05d9abcddfdc944c22d2cb27639539f4933dcd496",
+              "previous_head": null,
+              "save_elapsed_seconds": 175.853197,
+              "dimensions": [
+                640,
+                624
+              ],
+              "output_sha256": "2377be5eabc92517182ceb0cc0ee2f322bd0d8a6ef17b96d1b3bb160d85ea7a9",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 98.416096,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 7.936987,
+              "eligible": true,
+              "head": "e327278f882d96b6ad93b70f8b8e321f3c7518c963ce4beb49913ccbcd4810b4",
+              "previous_head": "15c9fb6c3aa3b4b7bcc4aac05d9abcddfdc944c22d2cb27639539f4933dcd496",
+              "save_elapsed_seconds": 81.921171,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                624
+              ],
+              "output_sha256": "964e18b920e77949d65f712db226bb408de61bb233f9c4f2204595978ce965e2",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "lunar-bootprint": {
+          "case": "lunar-bootprint",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "3e31813f8d043593256a6fee8a01dfc05250bbfa28d485219d64cdd5ae6d2300",
+            "brief_sha256": "2eda398835da3a75eb519cad0250843f91d5d6080a8659334f3a2e44152fbaae",
+            "follow_up_sha256": "58f885c049ab60bee9178af51ee492c27c7ab130c2e6dbdc19e4155a2991bb84",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.194455,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 8.3315,
+              "eligible": true,
+              "head": "64cbf1b75c8cf0d4b7640634be459784f360626cc3956ea067653f227f39dca0",
+              "previous_head": null,
+              "save_elapsed_seconds": 178.005821,
+              "dimensions": [
+                637,
+                640
+              ],
+              "output_sha256": "ba7aba6659ba8ddb422d364830f741f0236c56a122df713da1eaecd32e15fd6b",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 100.006572,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 10.316548,
+              "eligible": true,
+              "head": "171a56128628bdea58dc697f5ddbcb7cc1d4c95990c57136475de1ac71b66525",
+              "previous_head": "64cbf1b75c8cf0d4b7640634be459784f360626cc3956ea067653f227f39dca0",
+              "save_elapsed_seconds": 85.89898,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                637,
+                640
+              ],
+              "output_sha256": "d441c8cdaa50cdfcba11f294ce1fa559361c546e832a3b33318a2bbb0c53ba78",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "mars-parachute": {
+          "case": "mars-parachute",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "15c40d711ae5debc7326b1680754228668152c6cf702e4010e7078188e924439",
+            "brief_sha256": "3507363ac1646860d958f65bdb12c2038514e799469360b6dc3d8982f080f412",
+            "follow_up_sha256": "73d6fcbe2fd469c0d0242cfa9676de5bd360e31d4c01296a458bf812a5f6e90f",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.12941,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 3.077214,
+              "eligible": true,
+              "head": "97ba13b4812f227817d4464c6430852a9505e0a3d5caf38def33d8f2151a0d27",
+              "previous_head": null,
+              "save_elapsed_seconds": 177.084279,
+              "dimensions": [
+                640,
+                466
+              ],
+              "output_sha256": "5aeb7fd546d1123495406ba6e466b08fe2ab6930f08660666deef9b26d0e8f84",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 101.08473,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 1.889205,
+              "eligible": true,
+              "head": "b29e834365fb5696dc8f70dfeb6c1a913acad908512df036d7c9e758261e0b98",
+              "previous_head": "97ba13b4812f227817d4464c6430852a9505e0a3d5caf38def33d8f2151a0d27",
+              "save_elapsed_seconds": 80.974399,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                466
+              ],
+              "output_sha256": "5bec4a9d8aa5be8e10518e8d5866b98d10e37c3a7acb11008fc0925ba0789abe",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "portrait": {
+          "case": "portrait",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+            "brief_sha256": "2778882177b15fc9425bda8a1d55689295772c8b142ff135d0f7654e017dd0da",
+            "follow_up_sha256": "c41407c95ba4d69b963068baa693d27cf49e4a59002416dae2ee2ccdada6fa0f",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.298749,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 12,
+              "failed_calls": 1,
+              "quanta_seconds": 4.377945,
+              "eligible": true,
+              "head": "0b34e50fa3bd20c50d78ab97adae564035051029f2a282bc86800a5536fdf488",
+              "previous_head": null,
+              "save_elapsed_seconds": 177.760959,
+              "dimensions": [
+                256,
+                320
+              ],
+              "output_sha256": "0611bb565e1dd735a474cf2d4b1cf902a2497a7c2fb0fc7b3c01b7ef4fe69e86",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 100.912431,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 5.227582,
+              "eligible": true,
+              "head": "bbcf52b247a9e062b8db4cb3d0f32b05d264c8d8ac7a897e679bdfafe8f17aa7",
+              "previous_head": "0b34e50fa3bd20c50d78ab97adae564035051029f2a282bc86800a5536fdf488",
+              "save_elapsed_seconds": 81.290621,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                256,
+                320
+              ],
+              "output_sha256": "aa3d3ccf28ffb2a25333516258f59ee86426fae96d7e77f3b739a6dbeac7986d",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "raspberry-pi-hq-pydng": {
+          "case": "raspberry-pi-hq-pydng",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "840c21e7bed51328225d53a6917c1c4da0b82c45355e21ef7ea605676b3fcc7c",
+            "brief_sha256": "c24bb0dff2405d88de6fc6e0dc418b4c5c97b7675747ad75bced48b0e5b70ae0",
+            "follow_up_sha256": "217bb13e5cdf0edd0e403cfc59e88e992d15fcc733b36bb60569ae98828e2692",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 223.982758,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 10,
+              "failed_calls": 1,
+              "quanta_seconds": 79.443565,
+              "eligible": true,
+              "head": "7e34391577626d74cb297771b3703a7e4dd99120bac559faeb1f667f7d66f9fe",
+              "previous_head": null,
+              "save_elapsed_seconds": 212.146167,
+              "dimensions": [
+                4056,
+                3040
+              ],
+              "output_sha256": "a1a3c17a89861a42a57273919258e963952f2a7f507d5f8647f2f0a9d1ada851",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 154.850725,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 10,
+              "failed_calls": 0,
+              "quanta_seconds": 93.303313,
+              "eligible": true,
+              "head": "df592facb496271bec70e127ea1b18384ef07946cbee70127dbf182e754e857c",
+              "previous_head": "7e34391577626d74cb297771b3703a7e4dd99120bac559faeb1f667f7d66f9fe",
+              "save_elapsed_seconds": 129.968112,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                4056,
+                3040
+              ],
+              "output_sha256": "188bd52f8bc73b72077e5bc9f0a7f4fe7acf46a2f26b1016541d69406006accc",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "rocket": {
+          "case": "rocket",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+            "brief_sha256": "c9cb56ab71ad9ff39d8553a7cf4cefce967b51914798a74fee6197de1742e4b2",
+            "follow_up_sha256": "b1ca3ee3e5a372a87f7031c3e2e7b26b484909f42eae385c6cfc5f5231cbd645",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.234727,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 13,
+              "failed_calls": 1,
+              "quanta_seconds": 5.559995,
+              "eligible": true,
+              "head": "25b63691ec91eedad4fef26449118d915f79bc8c6b3399a3d686657d35de54c5",
+              "previous_head": null,
+              "save_elapsed_seconds": 178.527568,
+              "dimensions": [
+                640,
+                427
+              ],
+              "output_sha256": "f604d508e5c3fc111b4bfd61cdf65d18337e1636b31e4a41b5d4c2cc0a035eaa",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 102.340276,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 4.309519,
+              "eligible": true,
+              "head": "275af276da04011457f51e48ccd2ce8cf715e371e49ebdcdee56e356cb8ce3e6",
+              "previous_head": "25b63691ec91eedad4fef26449118d915f79bc8c6b3399a3d686657d35de54c5",
+              "save_elapsed_seconds": 84.344248,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                427
+              ],
+              "output_sha256": "23e4ffd7f7cef9c5f5fd0a0958b8f8e3280af8b729da304ca3d119abdc0852a2",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "saturn-vortex": {
+          "case": "saturn-vortex",
+          "session": {
+            "arm": "e6830b0",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 1.0.1",
+            "binary_sha256": "ce78ca8ec5bb595a49a0c91b71f28998e8282834f10b57ebc63b4b8d4c824b7d",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "1272129b54f19b1a0eb9739ea309cadeb3ab2ffc0b43bbf6fbbf6aa11362834e",
+            "brief_sha256": "6c146838c49b0d6eb18ce9e904afb9ad338ded1242d237d0c76922c514e76799",
+            "follow_up_sha256": "a4f7a884254fbca8d874133207252213cd2dc559511e02d1cea348c9a7c630e4",
+            "skill_sha256": "2c5483b3ddf47a52afff9528001a18eb5166206f489a74a05e50d668c5cbb003",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 218.141741,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 1,
+              "quanta_seconds": 4.284939,
+              "eligible": true,
+              "head": "f3bc516e4bbb6a27edccc9a047bc80428f38bb46559aa404f13953fa0806b653",
+              "previous_head": null,
+              "save_elapsed_seconds": 178.827474,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "2f405c53e7641242c5561b8daa1f964fb2ea479762ba654b70930d7521c6087a",
+              "tool_errors": {
+                "invalid_request": 1
+              },
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 103.738952,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 4.309523,
+              "eligible": true,
+              "head": "c12ba98620bb1e26d5c8b38f547c9d446b3b6af0b474c5b1cd8e9efdc0f6a1a0",
+              "previous_head": "f3bc516e4bbb6a27edccc9a047bc80428f38bb46559aa404f13953fa0806b653",
+              "save_elapsed_seconds": 86.454815,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "5539ff30227129d794d4e2822545eb950abf1bdc4a08b29d24a0e7f9413bb89e",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        }
+      }
+    },
+    "v2-methods": {
+      "identity": {
+        "editor": "GPT-6.2 Sol medium",
+        "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+        "binary_version": "quanta 2.0.0",
+        "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9"
+      },
+      "totals": {
+        "initial": {
+          "staged": 20,
+          "metered_saves": 20,
+          "recorded": 20,
+          "eligible": 20,
+          "total_calls": 184,
+          "median_calls": 9.0,
+          "total_failed_calls": 0,
+          "median_failed_calls": 0.0,
+          "median_wall_seconds": 105.624,
+          "median_quanta_seconds": 3.638,
+          "median_save_elapsed_seconds": 91.262
+        },
+        "follow-up": {
+          "staged": 20,
+          "metered_saves": 20,
+          "recorded": 20,
+          "eligible": 20,
+          "total_calls": 134,
+          "median_calls": 8.0,
+          "total_failed_calls": 0,
+          "median_failed_calls": 0.0,
+          "median_wall_seconds": 62.508,
+          "median_quanta_seconds": 3.083,
+          "median_save_elapsed_seconds": 31.699
+        }
+      },
+      "cases": {
+        "photo-01": {
+          "case": "photo-01",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+            "brief_sha256": "b5c0ed9868341133e2640ab36cbc6da19f7528e4986602adf46d1badc2f077cc",
+            "follow_up_sha256": "72faf3683eda0751e5fbc46e35190e403d7a48e53025c0d666ff2264deb82c39",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 149.04661,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 48.321176,
+              "eligible": true,
+              "head": "2daad0eaa04dbadccbeb371d542d52d26c964d04df58522d5e3544dcc352bbf0",
+              "previous_head": null,
+              "save_elapsed_seconds": 138.848004,
+              "dimensions": [
+                1830,
+                2440
+              ],
+              "output_sha256": "11da133255300055e300b540929a2eb3ee784bea4a6f610439e0e9ad2443986a",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 48.929158,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 24.467764,
+              "eligible": true,
+              "head": "a750b1b075758335479ed7184df9a8ab3549ea169615c77017fb2ec1609e920a",
+              "previous_head": "2daad0eaa04dbadccbeb371d542d52d26c964d04df58522d5e3544dcc352bbf0",
+              "save_elapsed_seconds": 16.735666,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                1830,
+                2440
+              ],
+              "output_sha256": "cf18d862f2964c2ed424167ed2c8614e358c2a05c1ab4e953ef6b2b589c1d324",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-02": {
+          "case": "photo-02",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "19867cf7a92ba66998430e822ca8dc4affb782f5b792cd821431176407a228f2",
+            "brief_sha256": "fbdeb7d0a27342a8d9cbd2a11d4be29c5aadabfe7f89b34ba7ef18f2d694cf97",
+            "follow_up_sha256": "a58747cca40fdb21feb7be1b252210d602b9096895d75839a9b4fcffb24a5eba",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 104.955488,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 34.501565,
+              "eligible": true,
+              "head": "4e8afe1f7c48e968dda4492d8bcd55216e65b9cd2bb5c06e843ab5c18a42c0b3",
+              "previous_head": null,
+              "save_elapsed_seconds": 81.634543,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "78bb582afbbd63681d95a69525ba57b0670530b2feb20aa9582c92633fc1cb37",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 30.811023,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 17.577255,
+              "eligible": true,
+              "head": "683814b160e1233daef07c3a03381248efcac7dbf442e137c4c5fdfa62a2cfc1",
+              "previous_head": "4e8afe1f7c48e968dda4492d8bcd55216e65b9cd2bb5c06e843ab5c18a42c0b3",
+              "save_elapsed_seconds": 13.179645,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "7982028ff7a53ea2506c638948db5892bdc4d798ad7df1fba9349fa8473890c7",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-03": {
+          "case": "photo-03",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+            "brief_sha256": "8d7d2248a2829ad6bddfb141626d0d0535cdcc8d67c37facb2953b54cbbe3d90",
+            "follow_up_sha256": "c6dbaaf998b768fd1795166a7f021c317ceb9e10185037083f2b44278b317ee2",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 147.812648,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 50.964397,
+              "eligible": true,
+              "head": "4836155e6f222e449068e131edf8b932aeba118b61c4f347252e43e2bff3a592",
+              "previous_head": null,
+              "save_elapsed_seconds": 137.581642,
+              "dimensions": [
+                2740,
+                1830
+              ],
+              "output_sha256": "6a11d589df64e78996531f36270b3f794061f2adf2f1853528c45d3ab499a4aa",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 48.971002,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 11.649019,
+              "eligible": true,
+              "head": "b0390a59158e0f355bc8947e1d5ad46e52b73f6e7f1a6ad8005d3e567a04ab34",
+              "previous_head": "4836155e6f222e449068e131edf8b932aeba118b61c4f347252e43e2bff3a592",
+              "save_elapsed_seconds": 16.329115,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                2740,
+                1830
+              ],
+              "output_sha256": "3a3866fbdd02e55d5bad5ab12ade8b858e190afbb8100ecbf755d8299d0811ee",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-04": {
+          "case": "photo-04",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+            "brief_sha256": "575a3d1527cf38ab97aa5a5b59ba35662487326d8b47adf56597acfb110261b0",
+            "follow_up_sha256": "11ac01f050fb6e8432b71ff6216b4ee5fb0f17f0965aaca35b0ddeae634b9d37",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 87.804125,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 22.170885,
+              "eligible": true,
+              "head": "58d5048bd582eb73fb2b345ab8f255f5b80788270df9c311f23fed315b2280c9",
+              "previous_head": null,
+              "save_elapsed_seconds": 79.289957,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "afd25d7a85501fd1ab33069763bdcb97fa3701dd1d468e5013f0971441b1668f",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 48.959868,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 21.13884,
+              "eligible": true,
+              "head": "9168cd56f47fabb241b63b3f17646bfa25d6c4e59fbcadcf38e27d83030e776e",
+              "previous_head": "58d5048bd582eb73fb2b345ab8f255f5b80788270df9c311f23fed315b2280c9",
+              "save_elapsed_seconds": 16.16076,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "43930369bf498afa37345537a3b1976b951061e3dd764ce25e01ae4c06765b49",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-05": {
+          "case": "photo-05",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+            "brief_sha256": "532ce56898e8ff2a5f0c9e07de2b8634beb42a820e68afcdc9d8ff0ab1bc7f4d",
+            "follow_up_sha256": "289c3707ddbe649f40a13e2ef4eb0a9726f571cab4cf39c244e76d53d155c0c8",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 87.49724,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 0,
+              "quanta_seconds": 21.700282,
+              "eligible": true,
+              "head": "4adffc19efa139480b792775a1a2a941e1cf8aec5f6fa94ec06294c6f0116181",
+              "previous_head": null,
+              "save_elapsed_seconds": 78.985454,
+              "dimensions": [
+                1830,
+                1830
+              ],
+              "output_sha256": "202c1acef93fb9e66302ed7db0bcbd013129b7126d795069c448d546c41925a8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 49.004647,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 17.378408,
+              "eligible": true,
+              "head": "839050e778050b7733e7dad45dad875dcb5a1e552b270b48d84df0aa56d31255",
+              "previous_head": "4adffc19efa139480b792775a1a2a941e1cf8aec5f6fa94ec06294c6f0116181",
+              "save_elapsed_seconds": 16.338232,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                1830,
+                1830
+              ],
+              "output_sha256": "c309dc72626c5a359547951913926a438dce183c361c2c27f5bb2e2548d52084",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "apollo11-earthrise-confirmation": {
+          "case": "apollo11-earthrise-confirmation",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "efa58ba2fc0bc52c8edb0eaeda3b7dcfca04f6867c039a23fc25d1edbbc1a9a4",
+            "brief_sha256": "b74a799fb7485593cf4548d4c7f8ea8af9032c5938f6670925385ca03564545a",
+            "follow_up_sha256": "f096453e55f7ed389d81da533a8e3fa32b72a23c7159287b6a8911155141fe51",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 107.314668,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 2.978676,
+              "eligible": true,
+              "head": "a2a4a6c2bd54ee8762733d47d4a2ab853ef774945616584b9b3afa340c63c646",
+              "previous_head": null,
+              "save_elapsed_seconds": 90.930076,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "5e6f9f33f7f81b9fdd48f823763351320bfee0833df0b1fd8e93af63fa0702f6",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 60.951771,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 2.058842,
+              "eligible": true,
+              "head": "d4a003062bea021eee7a0d47333702ad7fdbc1e1f59c6434a9cd653ced33b81c",
+              "previous_head": "a2a4a6c2bd54ee8762733d47d4a2ab853ef774945616584b9b3afa340c63c646",
+              "save_elapsed_seconds": 30.952324,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "404c64f61a5efa9f6dfb4c3eacdbbbac0af3a8c3e2f2905e3379ef38f69b5e79",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "camera-hair": {
+          "case": "camera-hair",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+            "brief_sha256": "f23a4dc1891f68ae5293c04b34577122a9d508d4b6a211de880f478494c94657",
+            "follow_up_sha256": "5e25f29c3e036c8f02ccea07baf605cccb14d4c9ba65a9187ccc282267878f00",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 107.021384,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 4.168013,
+              "eligible": true,
+              "head": "263f9c4de6371fd35dc5376de8b9bf58553deaca5e1f6244acb3a8c16581a409",
+              "previous_head": null,
+              "save_elapsed_seconds": 90.858874,
+              "dimensions": [
+                512,
+                512
+              ],
+              "output_sha256": "eedeea4c1b06e1a503e7c6fb9e5dbc16a0a712541f8360f60ba43907bffdb8a8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 60.894107,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 2.571036,
+              "eligible": true,
+              "head": "6d90d5546ee939b951943105cc8efc8386f72f247d2cb57f0d76d7985d41112b",
+              "previous_head": "263f9c4de6371fd35dc5376de8b9bf58553deaca5e1f6244acb3a8c16581a409",
+              "save_elapsed_seconds": 30.70865,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                512,
+                512
+              ],
+              "output_sha256": "0e89cb742bc05585aebb6a23731f2450b8d6611467bbe567ec87e11a2d9b0cf8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "canon-5d3-adobe-linear": {
+          "case": "canon-5d3-adobe-linear",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "357e664b2a59da2bfa1e6d729be7314e5efdb4ea8610b9c4fa37546437540686",
+            "brief_sha256": "9553c485cc27678a2c1128a8fbdb5f1fb18a7dc426c0068b39259be1ee610978",
+            "follow_up_sha256": "725ac72f84b4fbe93b652a6dd3f7e75bbbd5f8a93d4a1eb1847397906d94d375",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 108.016602,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 15.756176,
+              "eligible": true,
+              "head": "bbb57d1204e34b2ddaec06a446ddf3ab121f297a262fa161a6ac5cacab4ba1fe",
+              "previous_head": null,
+              "save_elapsed_seconds": 92.761525,
+              "dimensions": [
+                3960,
+                2640
+              ],
+              "output_sha256": "96c0a176a96a03b026290fef81e1b8051200909f1157226f9011a18ea40e1b6e",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 97.969912,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 43.69655,
+              "eligible": true,
+              "head": "b059a9ef1606eaf09aa8ed3a685c07b883e3cb4e64c09408628da1aa92f08d97",
+              "previous_head": "bbb57d1204e34b2ddaec06a446ddf3ab121f297a262fa161a6ac5cacab4ba1fe",
+              "save_elapsed_seconds": 71.130189,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                3960,
+                2640
+              ],
+              "output_sha256": "8411c26e7ca559f53e248d9a6eda6d38c3b7af3e70448a7de48a9125af768e53",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "canon-7d": {
+          "case": "canon-7d",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8",
+            "brief_sha256": "c2440c102ef21e404f8ef7cef0330c8b780fd4807c301931e6e1577492c17e65",
+            "follow_up_sha256": "5bf4da5f110c351f4392964995001dfa9d158a2fd1914fcdb7acdf46b2032564",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 107.746826,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 29.412969,
+              "eligible": true,
+              "head": "be381d493de8acb3c4b6fb27767bacf797d165e4ba3b93c3f97bc46225fa181e",
+              "previous_head": null,
+              "save_elapsed_seconds": 96.231231,
+              "dimensions": [
+                5202,
+                3464
+              ],
+              "output_sha256": "ee705fa77c717a6df19f31b9f8e848eac2eec59af3e2659f90d7bcc1935a3dde",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 97.866156,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 41.359902,
+              "eligible": true,
+              "head": "fb062110a579b5ba98bf271fda2ffdc37dd201b7f82a077e308aecdfe75b756c",
+              "previous_head": "be381d493de8acb3c4b6fb27767bacf797d165e4ba3b93c3f97bc46225fa181e",
+              "save_elapsed_seconds": 65.016966,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                5202,
+                3464
+              ],
+              "output_sha256": "ee952bd6efe923d203df91be7d2b970bb185e023253cd608d1dbec9d1813b18d",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "chelsea": {
+          "case": "chelsea",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+            "brief_sha256": "8826aab329c4e4bfe1cdf28f4f4dbd5ff3f3e7f1068107d81267bde95b5b312d",
+            "follow_up_sha256": "4f9013eeaccb01a770ad4f4c3f24d551665e3d5f36099810add1feac7b33df60",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 106.22325,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 3.656529,
+              "eligible": true,
+              "head": "11f8b331863f9b17df078d9eb4c2ba36649553f5d70333a02aea3de74f94115c",
+              "previous_head": null,
+              "save_elapsed_seconds": 90.768855,
+              "dimensions": [
+                451,
+                300
+              ],
+              "output_sha256": "1804633900015f6c3a7eae5ed53ba45e39cb72e38cc21369447f3a0c70f0bbfb",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 60.532721,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 2.541643,
+              "eligible": true,
+              "head": "3207f97706edf6669e2190daaf0a0d58f8f2b741a445696c7b888d8a13bee3f3",
+              "previous_head": "11f8b331863f9b17df078d9eb4c2ba36649553f5d70333a02aea3de74f94115c",
+              "save_elapsed_seconds": 30.523069,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                451,
+                300
+              ],
+              "output_sha256": "4e553ee1ca4aa302fc29e7dabf35a1edf3611f268f6f2e8cda2bf4e431deb80d",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "earthrise": {
+          "case": "earthrise",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "5b06f8c9fcb26361ea6cef61ed74d83f7afe8f06255248b9b8752c948169a568",
+            "brief_sha256": "f5a1cbabb1d125b533d397a34ea2f3a9ffc1dcecddf641c85ed3d81b6ca7966f",
+            "follow_up_sha256": "b35013316e79cd469f5cb4505d11dc784d826db21d3abbd345e36bda2f8bce05",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 105.987961,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 2.363034,
+              "eligible": true,
+              "head": "afce5fadd12f0ec3d98113dd4ce81c80519f2f3569dda3dedc3dd74015313872",
+              "previous_head": null,
+              "save_elapsed_seconds": 90.389705,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "043970b09c58d4660d58404bda0dae6576ae501bf5196a217559fd9796548c82",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 69.753376,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 7,
+              "failed_calls": 0,
+              "quanta_seconds": 0.865408,
+              "eligible": true,
+              "head": "8a263d2c1d0de95c7ffa75856fcd6e3ac71e6ee8f07357ed4665e25b1bc47339",
+              "previous_head": "afce5fadd12f0ec3d98113dd4ce81c80519f2f3569dda3dedc3dd74015313872",
+              "save_elapsed_seconds": 39.195662,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "d41007c57b176044d52225ac1eccdcfa9106f02957b60a8b71733e15a2ad66d6",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "espresso-saucer": {
+          "case": "espresso-saucer",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+            "brief_sha256": "d81c6b8ff9dc4dd376793dc45785c61c1ed16c5a1eea29ddbbf0d01e49402103",
+            "follow_up_sha256": "687ce2f21f277f5b5656233820952105181a6810fb84cf5271556bf81da7d649",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 105.939665,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 10,
+              "failed_calls": 0,
+              "quanta_seconds": 3.619384,
+              "eligible": true,
+              "head": "2148ac063a510e2aed900b909bcb03748953ecc090fd68aea6d20f711a0bac4c",
+              "previous_head": null,
+              "save_elapsed_seconds": 91.258724,
+              "dimensions": [
+                600,
+                400
+              ],
+              "output_sha256": "473c77bd1eeeeffef91270101719273921e932d3a1db8ec38d6b80e76cef200c",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 61.845564,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 2.71918,
+              "eligible": true,
+              "head": "35e20a85aaa349a9905074456e7e103f199663bfda3c7ab526bc16e990594c5c",
+              "previous_head": "2148ac063a510e2aed900b909bcb03748953ecc090fd68aea6d20f711a0bac4c",
+              "save_elapsed_seconds": 31.797391,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                600,
+                400
+              ],
+              "output_sha256": "0e1a4d2021f82028c084e5c05e4d722f0063a048609770966a2e14ab19424330",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "greek-coin": {
+          "case": "greek-coin",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "f8d773fc9cfa6f4d8e5942dc34d0a0788fcaed2a4fefbbed0aef5398d7ef4cba",
+            "brief_sha256": "f31a25c977af2f4456ddae06883138445256fadc7a8e0cc20967ccf69eee6f4d",
+            "follow_up_sha256": "565d2c94e8f9bd99ca18df0954f91ed6dc072d497e97add1bbf86ef77645ed9e",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 105.820135,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 1.757799,
+              "eligible": true,
+              "head": "5f22aef816258b6927d5445f87e2ccc87c2ff036b55091f4ac3caeff5f997b26",
+              "previous_head": null,
+              "save_elapsed_seconds": 90.719677,
+              "dimensions": [
+                384,
+                303
+              ],
+              "output_sha256": "92223a41c0485d49c2c88934e91d0353cb1ef7034066ec70afe61de52d79952a",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 62.238466,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 0.984916,
+              "eligible": true,
+              "head": "c76481461309d8e06f1c17c58d19fbbb02d3d5bc399ba01f066c20ba5cdc8e66",
+              "previous_head": "5f22aef816258b6927d5445f87e2ccc87c2ff036b55091f4ac3caeff5f997b26",
+              "save_elapsed_seconds": 30.766867,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                384,
+                303
+              ],
+              "output_sha256": "0eed44d2a212af389ed383114c7acb4101cf133a6a907f50c84cb15cf2615be0",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "lunar-astronaut": {
+          "case": "lunar-astronaut",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "0e7ce68458401fba004093d4733b45822be8142733844648e2ce5a764da1bfb4",
+            "brief_sha256": "f7bb09aa47e20cb00fa11846bef0db262df20dcd701b1afbd7d12677e16cde67",
+            "follow_up_sha256": "ec146d2585a5b7a0700fb5c14fd4fc12babe4b3e4c82394e518924a7de0bf2fa",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 105.427833,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 10,
+              "failed_calls": 0,
+              "quanta_seconds": 3.386755,
+              "eligible": true,
+              "head": "97b0612ff43586963be54c6dd9c0c33c7822132c3b4a1f9e8a25ce15232f2e80",
+              "previous_head": null,
+              "save_elapsed_seconds": 91.572161,
+              "dimensions": [
+                640,
+                624
+              ],
+              "output_sha256": "086a246dde6d6b803ddabe5d10eadd7f7567c97776023068bb9271bdc6d1f2da",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 62.777858,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 3.977805,
+              "eligible": true,
+              "head": "70dced7b27f60e9fa2f26df5d126537096f1336a17e09a864d1cb17ca3e7bb32",
+              "previous_head": "97b0612ff43586963be54c6dd9c0c33c7822132c3b4a1f9e8a25ce15232f2e80",
+              "save_elapsed_seconds": 32.861204,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                624
+              ],
+              "output_sha256": "a3981b85c024738e3634b6608a288fed87c6cc6bdc2783e924875f55a39fc3c8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "lunar-bootprint": {
+          "case": "lunar-bootprint",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "3e31813f8d043593256a6fee8a01dfc05250bbfa28d485219d64cdd5ae6d2300",
+            "brief_sha256": "2eda398835da3a75eb519cad0250843f91d5d6080a8659334f3a2e44152fbaae",
+            "follow_up_sha256": "58f885c049ab60bee9178af51ee492c27c7ab130c2e6dbdc19e4155a2991bb84",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 105.253631,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 3.245581,
+              "eligible": true,
+              "head": "1d425dd05d4530793cadce65117954d2d0f7cadface2871960308aa868580d5b",
+              "previous_head": null,
+              "save_elapsed_seconds": 91.803314,
+              "dimensions": [
+                637,
+                640
+              ],
+              "output_sha256": "19d2f8eb67442d1344cde079411ef1edb7a9d7aa07c90d54b9d0b845103ae6e1",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 63.348556,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 3.447105,
+              "eligible": true,
+              "head": "56d13396ddaf983544e4f0c6d71df09abbf2ed4dcc82c104bf26207a8b97efed",
+              "previous_head": "1d425dd05d4530793cadce65117954d2d0f7cadface2871960308aa868580d5b",
+              "save_elapsed_seconds": 31.599657,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                637,
+                640
+              ],
+              "output_sha256": "ee31c487b5ecc50843612b87bfa4fba7a3a0635444e736a406caa7c1ff951fa8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "mars-parachute": {
+          "case": "mars-parachute",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "15c40d711ae5debc7326b1680754228668152c6cf702e4010e7078188e924439",
+            "brief_sha256": "3507363ac1646860d958f65bdb12c2038514e799469360b6dc3d8982f080f412",
+            "follow_up_sha256": "73d6fcbe2fd469c0d0242cfa9676de5bd360e31d4c01296a458bf812a5f6e90f",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 105.118665,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 1.718989,
+              "eligible": true,
+              "head": "4fb59342ef58b603f8b6c507191b147a73deb90d6c96a7750bee78b40d9ccdc4",
+              "previous_head": null,
+              "save_elapsed_seconds": 91.038758,
+              "dimensions": [
+                640,
+                466
+              ],
+              "output_sha256": "5813b1b01672921ab9f6c883db0319f5bfa7096cfc9b9a674ad29126a8f74317",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 63.588843,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 1.658351,
+              "eligible": true,
+              "head": "fa9552cd8db7e238ff499432721b0e1ddd6b8d459cd0aa92c808af64c63873ea",
+              "previous_head": "4fb59342ef58b603f8b6c507191b147a73deb90d6c96a7750bee78b40d9ccdc4",
+              "save_elapsed_seconds": 31.96478,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                466
+              ],
+              "output_sha256": "e5d7c6b19bca96490f79eeadb72d3d4247b06784b9dba47f34235ab2c13d6801",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "portrait": {
+          "case": "portrait",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+            "brief_sha256": "2778882177b15fc9425bda8a1d55689295772c8b142ff135d0f7654e017dd0da",
+            "follow_up_sha256": "c41407c95ba4d69b963068baa693d27cf49e4a59002416dae2ee2ccdada6fa0f",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 104.985304,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 10,
+              "failed_calls": 0,
+              "quanta_seconds": 1.842007,
+              "eligible": true,
+              "head": "db514125919ba9ede9feb9ad59a3b83a21701be439c6861a7c44ac5a4993d916",
+              "previous_head": null,
+              "save_elapsed_seconds": 91.264834,
+              "dimensions": [
+                256,
+                320
+              ],
+              "output_sha256": "0611bb565e1dd735a474cf2d4b1cf902a2497a7c2fb0fc7b3c01b7ef4fe69e86",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 65.887793,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 1.669482,
+              "eligible": true,
+              "head": "da81d8d20964870d2fac300e573f5bc4015228dc043cf3945e1948bdb78afe2d",
+              "previous_head": "db514125919ba9ede9feb9ad59a3b83a21701be439c6861a7c44ac5a4993d916",
+              "save_elapsed_seconds": 32.178811,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                256,
+                320
+              ],
+              "output_sha256": "aa3d3ccf28ffb2a25333516258f59ee86426fae96d7e77f3b739a6dbeac7986d",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "raspberry-pi-hq-pydng": {
+          "case": "raspberry-pi-hq-pydng",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "840c21e7bed51328225d53a6917c1c4da0b82c45355e21ef7ea605676b3fcc7c",
+            "brief_sha256": "c24bb0dff2405d88de6fc6e0dc418b4c5c97b7675747ad75bced48b0e5b70ae0",
+            "follow_up_sha256": "217bb13e5cdf0edd0e403cfc59e88e992d15fcc733b36bb60569ae98828e2692",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 105.249214,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 12.013402,
+              "eligible": true,
+              "head": "940fde68cc4fccfff1fa9f68b124c41d6cb0bd0670af9e289d3bb41d7f3b0a45",
+              "previous_head": null,
+              "save_elapsed_seconds": 93.921464,
+              "dimensions": [
+                4056,
+                3040
+              ],
+              "output_sha256": "3221106ba375b11aa713c43f7ee4aac464a1e6bfaa99388d8d0a1cad58c89599",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 97.058831,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 10,
+              "failed_calls": 0,
+              "quanta_seconds": 33.982057,
+              "eligible": true,
+              "head": "eacfd683f9cd2a86f384276f1521ed2e587652478be2d36c31d7e4b73a5112d0",
+              "previous_head": "940fde68cc4fccfff1fa9f68b124c41d6cb0bd0670af9e289d3bb41d7f3b0a45",
+              "save_elapsed_seconds": 62.797574,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                4056,
+                3040
+              ],
+              "output_sha256": "81557769047639a6b1aca805c5de2f1ff08571939d202366fdf794a445cfe4f9",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "rocket": {
+          "case": "rocket",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+            "brief_sha256": "c9cb56ab71ad9ff39d8553a7cf4cefce967b51914798a74fee6197de1742e4b2",
+            "follow_up_sha256": "b1ca3ee3e5a372a87f7031c3e2e7b26b484909f42eae385c6cfc5f5231cbd645",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 104.545828,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 0,
+              "quanta_seconds": 2.611727,
+              "eligible": true,
+              "head": "61bc860f5dfeab8942d860b3628e6cf4100ab3e98f05706860f9c3bda078468b",
+              "previous_head": null,
+              "save_elapsed_seconds": 91.431249,
+              "dimensions": [
+                640,
+                427
+              ],
+              "output_sha256": "c2051dce19faa36b3dbab482cb92d299ea3156cc4c352d2b81d2b3e8602f0f79",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 67.065369,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 1.343868,
+              "eligible": true,
+              "head": "b80da2ac14344f2c701bf36881f989085e1f9f872312f0f57ef53f85667ef932",
+              "previous_head": "61bc860f5dfeab8942d860b3628e6cf4100ab3e98f05706860f9c3bda078468b",
+              "save_elapsed_seconds": 32.103411,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                427
+              ],
+              "output_sha256": "89b35f9b72a985852446ae52ac655d9e9b3ad2c30f236e7cc8a615fe7eccf0b1",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "saturn-vortex": {
+          "case": "saturn-vortex",
+          "session": {
+            "arm": "v2-methods",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "1272129b54f19b1a0eb9739ea309cadeb3ab2ffc0b43bbf6fbbf6aa11362834e",
+            "brief_sha256": "6c146838c49b0d6eb18ce9e904afb9ad338ded1242d237d0c76922c514e76799",
+            "follow_up_sha256": "a4f7a884254fbca8d874133207252213cd2dc559511e02d1cea348c9a7c630e4",
+            "skill_sha256": "e0e4cce64a11c0d25aec7f19c296db942e54fb28c27e89fbe757aed274a8c030",
+            "recipes_sha256": null,
+            "methods_only": true
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 104.527174,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 2.52558,
+              "eligible": true,
+              "head": "a7fbd4aca9c50d622249b62d1f5465f6706c05ce36cc65c99424e80b5e436d37",
+              "previous_head": null,
+              "save_elapsed_seconds": 91.664525,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "e54877994f4d5b03d202e0e260276ce1f0143f218351747159d6a8ffb18a3126",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 66.784859,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 2.289901,
+              "eligible": true,
+              "head": "a9e7af6ec86b3023e8ad47afb3a1634a3f2ecb8b61028ea60190de0bf610747c",
+              "previous_head": "a7fbd4aca9c50d622249b62d1f5465f6706c05ce36cc65c99424e80b5e436d37",
+              "save_elapsed_seconds": 32.460917,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "a55cd10fd002f9d3212efb3bc286fb79dc94b3735e08c51844fb2243b10dd01b",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        }
+      }
+    },
+    "v2-recipes": {
+      "identity": {
+        "editor": "GPT-6.2 Sol medium",
+        "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+        "binary_version": "quanta 2.0.0",
+        "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9"
+      },
+      "totals": {
+        "initial": {
+          "staged": 20,
+          "metered_saves": 20,
+          "recorded": 20,
+          "eligible": 20,
+          "total_calls": 217,
+          "median_calls": 9.5,
+          "total_failed_calls": 1,
+          "median_failed_calls": 0.0,
+          "median_wall_seconds": 164.701,
+          "median_quanta_seconds": 9.38,
+          "median_save_elapsed_seconds": 128.532
+        },
+        "follow-up": {
+          "staged": 20,
+          "metered_saves": 19,
+          "recorded": 13,
+          "eligible": 13,
+          "total_calls": 92,
+          "median_calls": 8,
+          "total_failed_calls": 0,
+          "median_failed_calls": 0,
+          "median_wall_seconds": 89.911,
+          "median_quanta_seconds": 8.097,
+          "median_save_elapsed_seconds": 51.231
+        }
+      },
+      "cases": {
+        "photo-01": {
+          "case": "photo-01",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+            "brief_sha256": "b5c0ed9868341133e2640ab36cbc6da19f7528e4986602adf46d1badc2f077cc",
+            "follow_up_sha256": "72faf3683eda0751e5fbc46e35190e403d7a48e53025c0d666ff2264deb82c39",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 290.832223,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 14,
+              "failed_calls": 1,
+              "quanta_seconds": 181.793333,
+              "eligible": true,
+              "head": "b6cac2d080c47daf82e1736526e5914bac647003a92cd51464ef075453b73052",
+              "previous_head": null,
+              "save_elapsed_seconds": 239.471884,
+              "dimensions": [
+                1830,
+                2440
+              ],
+              "output_sha256": "46e75c6b70936f1b8f1766c925d36101bc5ba3835fe72fe818980fe916b40db9",
+              "tool_errors": {
+                "frame_mismatch": 1
+              },
+              "discovery_calls": 2
+            },
+            "follow-up": null
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-02": {
+          "case": "photo-02",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "19867cf7a92ba66998430e822ca8dc4affb782f5b792cd821431176407a228f2",
+            "brief_sha256": "fbdeb7d0a27342a8d9cbd2a11d4be29c5aadabfe7f89b34ba7ef18f2d694cf97",
+            "follow_up_sha256": "a58747cca40fdb21feb7be1b252210d602b9096895d75839a9b4fcffb24a5eba",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 233.221371,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 14,
+              "failed_calls": 0,
+              "quanta_seconds": 107.281488,
+              "eligible": true,
+              "head": "fb74b33fa52fa01305991356a3a98048c854c702dd8f787817aec3f65826f8a0",
+              "previous_head": null,
+              "save_elapsed_seconds": 225.020639,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "af52fc22a1e320671b5e4045fd9fd7329300d312cd582aee7af484cf702c6e37",
+              "tool_errors": {},
+              "discovery_calls": 1
+            },
+            "follow-up": null
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-03": {
+          "case": "photo-03",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
+            "brief_sha256": "8d7d2248a2829ad6bddfb141626d0d0535cdcc8d67c37facb2953b54cbbe3d90",
+            "follow_up_sha256": "c6dbaaf998b768fd1795166a7f021c317ceb9e10185037083f2b44278b317ee2",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 204.110258,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 13,
+              "failed_calls": 0,
+              "quanta_seconds": 74.591839,
+              "eligible": true,
+              "head": "0a9329f05c0e8096780eb40c4c7463da5ff33492ec21840b4cbcb659917e8ffa",
+              "previous_head": null,
+              "save_elapsed_seconds": 192.39525,
+              "dimensions": [
+                2740,
+                1830
+              ],
+              "output_sha256": "5842673337f901e035b4d3909bf4926da823fb7d65dafde128ee910d8a6b5bc8",
+              "tool_errors": {},
+              "discovery_calls": 1
+            },
+            "follow-up": null
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-04": {
+          "case": "photo-04",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+            "brief_sha256": "575a3d1527cf38ab97aa5a5b59ba35662487326d8b47adf56597acfb110261b0",
+            "follow_up_sha256": "11ac01f050fb6e8432b71ff6216b4ee5fb0f17f0965aaca35b0ddeae634b9d37",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 104.794644,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 12,
+              "failed_calls": 0,
+              "quanta_seconds": 32.627118,
+              "eligible": true,
+              "head": "afef2e039b552ea5de2d16a98ddeac0acf79ac52e20d7589de3081fb445e5cf0",
+              "previous_head": null,
+              "save_elapsed_seconds": 94.581144,
+              "dimensions": [
+                2440,
+                1830
+              ],
+              "output_sha256": "b6239b615a538d879bb2f71872adf461fcf46a45453aeae7060d6bb3c08fda79",
+              "tool_errors": {},
+              "discovery_calls": 1
+            },
+            "follow-up": null
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "photo-05": {
+          "case": "photo-05",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+            "brief_sha256": "532ce56898e8ff2a5f0c9e07de2b8634beb42a820e68afcdc9d8ff0ab1bc7f4d",
+            "follow_up_sha256": "289c3707ddbe649f40a13e2ef4eb0a9726f571cab4cf39c244e76d53d155c0c8",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 104.442262,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 12,
+              "failed_calls": 0,
+              "quanta_seconds": 40.429114,
+              "eligible": true,
+              "head": "dcfd37cbd0761ebaddf9d46ac9a354d26c5cbc0c9ad4f7d73af7393842a09566",
+              "previous_head": null,
+              "save_elapsed_seconds": 94.17691,
+              "dimensions": [
+                1830,
+                1830
+              ],
+              "output_sha256": "c2632690e71366ee5247a5332c3486ff0d01a6d66bf600e488eb481963ac6afe",
+              "tool_errors": {},
+              "discovery_calls": 1
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 58.778967,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 3,
+              "failed_calls": 0,
+              "quanta_seconds": 39.945535,
+              "eligible": true,
+              "head": "47b830d9299cf0bdacd5398031b0bd5256cd2aed1ff4ed04d2a5b819c410b3ab",
+              "previous_head": "dcfd37cbd0761ebaddf9d46ac9a354d26c5cbc0c9ad4f7d73af7393842a09566",
+              "save_elapsed_seconds": 18.52861,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                1830,
+                1830
+              ],
+              "output_sha256": "ca8371614b761c835117dff65ae1249e251e72f17ec23bb07eb63db12cee17c0",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "apollo11-earthrise-confirmation": {
+          "case": "apollo11-earthrise-confirmation",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "efa58ba2fc0bc52c8edb0eaeda3b7dcfca04f6867c039a23fc25d1edbbc1a9a4",
+            "brief_sha256": "b74a799fb7485593cf4548d4c7f8ea8af9032c5938f6670925385ca03564545a",
+            "follow_up_sha256": "f096453e55f7ed389d81da533a8e3fa32b72a23c7159287b6a8911155141fe51",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 136.60477,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 5.033297,
+              "eligible": true,
+              "head": "a2a4a6c2bd54ee8762733d47d4a2ab853ef774945616584b9b3afa340c63c646",
+              "previous_head": null,
+              "save_elapsed_seconds": 120.802088,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "5e6f9f33f7f81b9fdd48f823763351320bfee0833df0b1fd8e93af63fa0702f6",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 90.977793,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 6.997197,
+              "eligible": true,
+              "head": "d4a003062bea021eee7a0d47333702ad7fdbc1e1f59c6434a9cd653ced33b81c",
+              "previous_head": "a2a4a6c2bd54ee8762733d47d4a2ab853ef774945616584b9b3afa340c63c646",
+              "save_elapsed_seconds": 52.886548,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "404c64f61a5efa9f6dfb4c3eacdbbbac0af3a8c3e2f2905e3379ef38f69b5e79",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "camera-hair": {
+          "case": "camera-hair",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+            "brief_sha256": "f23a4dc1891f68ae5293c04b34577122a9d508d4b6a211de880f478494c94657",
+            "follow_up_sha256": "5e25f29c3e036c8f02ccea07baf605cccb14d4c9ba65a9187ccc282267878f00",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 136.160042,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 7.917313,
+              "eligible": true,
+              "head": "263f9c4de6371fd35dc5376de8b9bf58553deaca5e1f6244acb3a8c16581a409",
+              "previous_head": null,
+              "save_elapsed_seconds": 122.406128,
+              "dimensions": [
+                512,
+                512
+              ],
+              "output_sha256": "eedeea4c1b06e1a503e7c6fb9e5dbc16a0a712541f8360f60ba43907bffdb8a8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 89.697228,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 13.014149,
+              "eligible": true,
+              "head": "6d90d5546ee939b951943105cc8efc8386f72f247d2cb57f0d76d7985d41112b",
+              "previous_head": "263f9c4de6371fd35dc5376de8b9bf58553deaca5e1f6244acb3a8c16581a409",
+              "save_elapsed_seconds": 52.675626,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                512,
+                512
+              ],
+              "output_sha256": "0e89cb742bc05585aebb6a23731f2450b8d6611467bbe567ec87e11a2d9b0cf8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "canon-5d3-adobe-linear": {
+          "case": "canon-5d3-adobe-linear",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "357e664b2a59da2bfa1e6d729be7314e5efdb4ea8610b9c4fa37546437540686",
+            "brief_sha256": "9553c485cc27678a2c1128a8fbdb5f1fb18a7dc426c0068b39259be1ee610978",
+            "follow_up_sha256": "725ac72f84b4fbe93b652a6dd3f7e75bbbd5f8a93d4a1eb1847397906d94d375",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 168.826116,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 41.040608,
+              "eligible": true,
+              "head": "bbb57d1204e34b2ddaec06a446ddf3ab121f297a262fa161a6ac5cacab4ba1fe",
+              "previous_head": null,
+              "save_elapsed_seconds": 133.815623,
+              "dimensions": [
+                3960,
+                2640
+              ],
+              "output_sha256": "96c0a176a96a03b026290fef81e1b8051200909f1157226f9011a18ea40e1b6e",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": null
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "canon-7d": {
+          "case": "canon-7d",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8",
+            "brief_sha256": "c2440c102ef21e404f8ef7cef0330c8b780fd4807c301931e6e1577492c17e65",
+            "follow_up_sha256": "5bf4da5f110c351f4392964995001dfa9d158a2fd1914fcdb7acdf46b2032564",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 170.896496,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 61.911327,
+              "eligible": true,
+              "head": "be381d493de8acb3c4b6fb27767bacf797d165e4ba3b93c3f97bc46225fa181e",
+              "previous_head": null,
+              "save_elapsed_seconds": 144.246789,
+              "dimensions": [
+                5202,
+                3464
+              ],
+              "output_sha256": "ee705fa77c717a6df19f31b9f8e848eac2eec59af3e2659f90d7bcc1935a3dde",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": null
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": false
+          }
+        },
+        "chelsea": {
+          "case": "chelsea",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+            "brief_sha256": "8826aab329c4e4bfe1cdf28f4f4dbd5ff3f3e7f1068107d81267bde95b5b312d",
+            "follow_up_sha256": "4f9013eeaccb01a770ad4f4c3f24d551665e3d5f36099810add1feac7b33df60",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 137.031045,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 16,
+              "failed_calls": 0,
+              "quanta_seconds": 7.597079,
+              "eligible": true,
+              "head": "f7e05ad7a6368feb6f26a3de3bb2840b558c809bd00b576e929f2f34a11261db",
+              "previous_head": null,
+              "save_elapsed_seconds": 122.127122,
+              "dimensions": [
+                451,
+                300
+              ],
+              "output_sha256": "e5850992385e3becaa953c0e27e9e1739f8afec48b3fa323806216d36a308539",
+              "tool_errors": {},
+              "discovery_calls": 1
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 89.620713,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 15.669199,
+              "eligible": true,
+              "head": "4bd71c777b843e359b126c985a8afe6383159f469513c11a4974928783f72b68",
+              "previous_head": "f7e05ad7a6368feb6f26a3de3bb2840b558c809bd00b576e929f2f34a11261db",
+              "save_elapsed_seconds": 52.20145,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                451,
+                300
+              ],
+              "output_sha256": "9c9f8c78b770b5f3e4d423d23da07c77a9ee85a4fa88327b676514e22872c37a",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "earthrise": {
+          "case": "earthrise",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "5b06f8c9fcb26361ea6cef61ed74d83f7afe8f06255248b9b8752c948169a568",
+            "brief_sha256": "f5a1cbabb1d125b533d397a34ea2f3a9ffc1dcecddf641c85ed3d81b6ca7966f",
+            "follow_up_sha256": "b35013316e79cd469f5cb4505d11dc784d826db21d3abbd345e36bda2f8bce05",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 136.073553,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 2.955737,
+              "eligible": true,
+              "head": "afce5fadd12f0ec3d98113dd4ce81c80519f2f3569dda3dedc3dd74015313872",
+              "previous_head": null,
+              "save_elapsed_seconds": 121.882893,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "043970b09c58d4660d58404bda0dae6576ae501bf5196a217559fd9796548c82",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 88.808147,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 4.573388,
+              "eligible": true,
+              "head": "8a263d2c1d0de95c7ffa75856fcd6e3ac71e6ee8f07357ed4665e25b1bc47339",
+              "previous_head": "afce5fadd12f0ec3d98113dd4ce81c80519f2f3569dda3dedc3dd74015313872",
+              "save_elapsed_seconds": 50.209022,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "d41007c57b176044d52225ac1eccdcfa9106f02957b60a8b71733e15a2ad66d6",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "espresso-saucer": {
+          "case": "espresso-saucer",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+            "brief_sha256": "d81c6b8ff9dc4dd376793dc45785c61c1ed16c5a1eea29ddbbf0d01e49402103",
+            "follow_up_sha256": "687ce2f21f277f5b5656233820952105181a6810fb84cf5271556bf81da7d649",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 136.899415,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 16,
+              "failed_calls": 0,
+              "quanta_seconds": 10.267923,
+              "eligible": true,
+              "head": "09fae1126625165155fc187ae4d511dda78c5c32969a5f70324c08f6eb44b776",
+              "previous_head": null,
+              "save_elapsed_seconds": 125.198642,
+              "dimensions": [
+                600,
+                400
+              ],
+              "output_sha256": "9176f0e7cdd59e1dd77fa64df332bd8ecc91658c3eb62a6541fea1777fc081cf",
+              "tool_errors": {},
+              "discovery_calls": 1
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 89.848101,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 7,
+              "failed_calls": 0,
+              "quanta_seconds": 9.915262,
+              "eligible": true,
+              "head": "aee2be9e835049b474c6faa4eceb53445eae015b60f47732ca07129af1780d03",
+              "previous_head": "09fae1126625165155fc187ae4d511dda78c5c32969a5f70324c08f6eb44b776",
+              "save_elapsed_seconds": 50.85254,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                600,
+                400
+              ],
+              "output_sha256": "aecce5e592f2f7f3c3089032d44469800204e0b710c76bcce5c3dca895a2c4d0",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "greek-coin": {
+          "case": "greek-coin",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "f8d773fc9cfa6f4d8e5942dc34d0a0788fcaed2a4fefbbed0aef5398d7ef4cba",
+            "brief_sha256": "f31a25c977af2f4456ddae06883138445256fadc7a8e0cc20967ccf69eee6f4d",
+            "follow_up_sha256": "565d2c94e8f9bd99ca18df0954f91ed6dc072d497e97add1bbf86ef77645ed9e",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 135.602245,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 2.854825,
+              "eligible": true,
+              "head": "5f22aef816258b6927d5445f87e2ccc87c2ff036b55091f4ac3caeff5f997b26",
+              "previous_head": null,
+              "save_elapsed_seconds": 123.582621,
+              "dimensions": [
+                384,
+                303
+              ],
+              "output_sha256": "92223a41c0485d49c2c88934e91d0353cb1ef7034066ec70afe61de52d79952a",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 89.517033,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 4.574134,
+              "eligible": true,
+              "head": "c76481461309d8e06f1c17c58d19fbbb02d3d5bc399ba01f066c20ba5cdc8e66",
+              "previous_head": "5f22aef816258b6927d5445f87e2ccc87c2ff036b55091f4ac3caeff5f997b26",
+              "save_elapsed_seconds": 47.783982,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                384,
+                303
+              ],
+              "output_sha256": "0eed44d2a212af389ed383114c7acb4101cf133a6a907f50c84cb15cf2615be0",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "lunar-astronaut": {
+          "case": "lunar-astronaut",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "0e7ce68458401fba004093d4733b45822be8142733844648e2ce5a764da1bfb4",
+            "brief_sha256": "f7bb09aa47e20cb00fa11846bef0db262df20dcd701b1afbd7d12677e16cde67",
+            "follow_up_sha256": "ec146d2585a5b7a0700fb5c14fd4fc12babe4b3e4c82394e518924a7de0bf2fa",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 165.212534,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 10,
+              "failed_calls": 0,
+              "quanta_seconds": 8.79061,
+              "eligible": true,
+              "head": "97b0612ff43586963be54c6dd9c0c33c7822132c3b4a1f9e8a25ce15232f2e80",
+              "previous_head": null,
+              "save_elapsed_seconds": 126.807274,
+              "dimensions": [
+                640,
+                624
+              ],
+              "output_sha256": "086a246dde6d6b803ddabe5d10eadd7f7567c97776023068bb9271bdc6d1f2da",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 90.026366,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 16.223351,
+              "eligible": true,
+              "head": "70dced7b27f60e9fa2f26df5d126537096f1336a17e09a864d1cb17ca3e7bb32",
+              "previous_head": "97b0612ff43586963be54c6dd9c0c33c7822132c3b4a1f9e8a25ce15232f2e80",
+              "save_elapsed_seconds": 52.234829,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                624
+              ],
+              "output_sha256": "a3981b85c024738e3634b6608a288fed87c6cc6bdc2783e924875f55a39fc3c8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "lunar-bootprint": {
+          "case": "lunar-bootprint",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "3e31813f8d043593256a6fee8a01dfc05250bbfa28d485219d64cdd5ae6d2300",
+            "brief_sha256": "2eda398835da3a75eb519cad0250843f91d5d6080a8659334f3a2e44152fbaae",
+            "follow_up_sha256": "58f885c049ab60bee9178af51ee492c27c7ab130c2e6dbdc19e4155a2991bb84",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 164.839381,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 9.968704,
+              "eligible": true,
+              "head": "1d425dd05d4530793cadce65117954d2d0f7cadface2871960308aa868580d5b",
+              "previous_head": null,
+              "save_elapsed_seconds": 128.784973,
+              "dimensions": [
+                637,
+                640
+              ],
+              "output_sha256": "19d2f8eb67442d1344cde079411ef1edb7a9d7aa07c90d54b9d0b845103ae6e1",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 89.911315,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 19.035167,
+              "eligible": true,
+              "head": "56d13396ddaf983544e4f0c6d71df09abbf2ed4dcc82c104bf26207a8b97efed",
+              "previous_head": "1d425dd05d4530793cadce65117954d2d0f7cadface2871960308aa868580d5b",
+              "save_elapsed_seconds": 55.124239,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                637,
+                640
+              ],
+              "output_sha256": "ee31c487b5ecc50843612b87bfa4fba7a3a0635444e736a406caa7c1ff951fa8",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "mars-parachute": {
+          "case": "mars-parachute",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "15c40d711ae5debc7326b1680754228668152c6cf702e4010e7078188e924439",
+            "brief_sha256": "3507363ac1646860d958f65bdb12c2038514e799469360b6dc3d8982f080f412",
+            "follow_up_sha256": "73d6fcbe2fd469c0d0242cfa9676de5bd360e31d4c01296a458bf812a5f6e90f",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 164.563217,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 5.264685,
+              "eligible": true,
+              "head": "4fb59342ef58b603f8b6c507191b147a73deb90d6c96a7750bee78b40d9ccdc4",
+              "previous_head": null,
+              "save_elapsed_seconds": 128.278441,
+              "dimensions": [
+                640,
+                466
+              ],
+              "output_sha256": "5813b1b01672921ab9f6c883db0319f5bfa7096cfc9b9a674ad29126a8f74317",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 90.640879,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 5.486991,
+              "eligible": true,
+              "head": "fa9552cd8db7e238ff499432721b0e1ddd6b8d459cd0aa92c808af64c63873ea",
+              "previous_head": "4fb59342ef58b603f8b6c507191b147a73deb90d6c96a7750bee78b40d9ccdc4",
+              "save_elapsed_seconds": 50.692738,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                466
+              ],
+              "output_sha256": "e5d7c6b19bca96490f79eeadb72d3d4247b06784b9dba47f34235ab2c13d6801",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "portrait": {
+          "case": "portrait",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+            "brief_sha256": "2778882177b15fc9425bda8a1d55689295772c8b142ff135d0f7654e017dd0da",
+            "follow_up_sha256": "c41407c95ba4d69b963068baa693d27cf49e4a59002416dae2ee2ccdada6fa0f",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 163.937882,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 10,
+              "failed_calls": 0,
+              "quanta_seconds": 4.227488,
+              "eligible": true,
+              "head": "db514125919ba9ede9feb9ad59a3b83a21701be439c6861a7c44ac5a4993d916",
+              "previous_head": null,
+              "save_elapsed_seconds": 129.520979,
+              "dimensions": [
+                256,
+                320
+              ],
+              "output_sha256": "0611bb565e1dd735a474cf2d4b1cf902a2497a7c2fb0fc7b3c01b7ef4fe69e86",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 90.21419,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 5.879043,
+              "eligible": true,
+              "head": "da81d8d20964870d2fac300e573f5bc4015228dc043cf3945e1948bdb78afe2d",
+              "previous_head": "db514125919ba9ede9feb9ad59a3b83a21701be439c6861a7c44ac5a4993d916",
+              "save_elapsed_seconds": 49.131202,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                256,
+                320
+              ],
+              "output_sha256": "aa3d3ccf28ffb2a25333516258f59ee86426fae96d7e77f3b739a6dbeac7986d",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "raspberry-pi-hq-pydng": {
+          "case": "raspberry-pi-hq-pydng",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "840c21e7bed51328225d53a6917c1c4da0b82c45355e21ef7ea605676b3fcc7c",
+            "brief_sha256": "c24bb0dff2405d88de6fc6e0dc418b4c5c97b7675747ad75bced48b0e5b70ae0",
+            "follow_up_sha256": "217bb13e5cdf0edd0e403cfc59e88e992d15fcc733b36bb60569ae98828e2692",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 168.577731,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 30.995659,
+              "eligible": true,
+              "head": "940fde68cc4fccfff1fa9f68b124c41d6cb0bd0670af9e289d3bb41d7f3b0a45",
+              "previous_head": null,
+              "save_elapsed_seconds": 140.038859,
+              "dimensions": [
+                4056,
+                3040
+              ],
+              "output_sha256": "3221106ba375b11aa713c43f7ee4aac464a1e6bfaa99388d8d0a1cad58c89599",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": null
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "rocket": {
+          "case": "rocket",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+            "brief_sha256": "c9cb56ab71ad9ff39d8553a7cf4cefce967b51914798a74fee6197de1742e4b2",
+            "follow_up_sha256": "b1ca3ee3e5a372a87f7031c3e2e7b26b484909f42eae385c6cfc5f5231cbd645",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 165.360655,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 11,
+              "failed_calls": 0,
+              "quanta_seconds": 5.838145,
+              "eligible": true,
+              "head": "61bc860f5dfeab8942d860b3628e6cf4100ab3e98f05706860f9c3bda078468b",
+              "previous_head": null,
+              "save_elapsed_seconds": 131.533436,
+              "dimensions": [
+                640,
+                427
+              ],
+              "output_sha256": "c2051dce19faa36b3dbab482cb92d299ea3156cc4c352d2b81d2b3e8602f0f79",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 92.106253,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 6,
+              "failed_calls": 0,
+              "quanta_seconds": 6.185005,
+              "eligible": true,
+              "head": "b80da2ac14344f2c701bf36881f989085e1f9f872312f0f57ef53f85667ef932",
+              "previous_head": "61bc860f5dfeab8942d860b3628e6cf4100ab3e98f05706860f9c3bda078468b",
+              "save_elapsed_seconds": 51.230601,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                427
+              ],
+              "output_sha256": "89b35f9b72a985852446ae52ac655d9e9b3ad2c30f236e7cc8a615fe7eccf0b1",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        },
+        "saturn-vortex": {
+          "case": "saturn-vortex",
+          "session": {
+            "arm": "v2-recipes",
+            "editor": "GPT-6.2 Sol medium",
+            "track": "qualitative",
+            "binary_version": "quanta 2.0.0",
+            "binary_sha256": "fd58d47e595f8cf42b015ca2af52d4d984e4bb7d3235eadb29378a23841b68c9",
+            "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+            "source_sha256": "1272129b54f19b1a0eb9739ea309cadeb3ab2ffc0b43bbf6fbbf6aa11362834e",
+            "brief_sha256": "6c146838c49b0d6eb18ce9e904afb9ad338ded1242d237d0c76922c514e76799",
+            "follow_up_sha256": "a4f7a884254fbca8d874133207252213cd2dc559511e02d1cea348c9a7c630e4",
+            "skill_sha256": "88ecf5a27e86e3e5b2cf34d901e91db9ef66f69687cc026635cd6501e48d3601",
+            "recipes_sha256": null,
+            "methods_only": false
+          },
+          "phases": {
+            "initial": {
+              "phase": "initial",
+              "wall_seconds": 165.220768,
+              "budget": {
+                "calls": 36,
+                "seconds": 360
+              },
+              "calls": 9,
+              "failed_calls": 0,
+              "quanta_seconds": 5.53346,
+              "eligible": true,
+              "head": "a7fbd4aca9c50d622249b62d1f5465f6706c05ce36cc65c99424e80b5e436d37",
+              "previous_head": null,
+              "save_elapsed_seconds": 133.678906,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "e54877994f4d5b03d202e0e260276ce1f0143f218351747159d6a8ffb18a3126",
+              "tool_errors": {},
+              "discovery_calls": 0
+            },
+            "follow-up": {
+              "phase": "follow-up",
+              "wall_seconds": 91.72555,
+              "budget": {
+                "calls": 14,
+                "seconds": 180
+              },
+              "calls": 8,
+              "failed_calls": 0,
+              "quanta_seconds": 8.097281,
+              "eligible": true,
+              "head": "a9e7af6ec86b3023e8ad47afb3a1634a3f2ecb8b61028ea60190de0bf610747c",
+              "previous_head": "a7fbd4aca9c50d622249b62d1f5465f6706c05ce36cc65c99424e80b5e436d37",
+              "save_elapsed_seconds": 53.139962,
+              "identical_pixels": false,
+              "same_geometry": true,
+              "dimensions": [
+                640,
+                640
+              ],
+              "output_sha256": "a55cd10fd002f9d3212efb3bc286fb79dc94b3735e08c51844fb2243b10dd01b",
+              "tool_errors": {},
+              "discovery_calls": 0
+            }
+          },
+          "observed_metered_saves": {
+            "initial": true,
+            "follow-up": true
+          }
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "baseline-vs-methods": {
+      "cases": {
+        "photo-01": {
+          "initial": {
+            "preference": "v2-methods",
+            "reason": "A keeps the foam and sand warm without the pale yellow-green cast in B. Both retain the upright framing and surf texture.",
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          },
+          "follow_up": {
+            "preference": "v2-methods",
+            "reason": "A cools the foam visibly while keeping the beach golden and the hedge unchanged. B changes the foam only very slightly.",
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "change": 1,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          }
+        },
+        "photo-02": {
+          "initial": {
+            "preference": "neither",
+            "reason": "Both preserve grain, the pink leak and beachgoers, but A leaves a long scratch and B leaves several short tails in the cloud crop.",
+            "v2-methods": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            },
+            "e6830b0": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both make the dark right pool distinctly bluer while preserving the warm paving, bright left pool and their respective cleanup.",
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "photo-03": {
+          "initial": {
+            "preference": "v2-methods",
+            "reason": "A gives the low mist a more convincing gold while retaining teal in the sky, visible ridge layers and a dark foreground.",
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both move the upper sky toward blue while the warm mist and the ridges remain visually unchanged.",
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "photo-04": {
+          "initial": {
+            "preference": "v2-methods",
+            "reason": "B gives the sunlit tiles a peach cast, while A leaves them olive. Both keep the dark bridge shape, rough wall texture and cloud margins.",
+            "e6830b0": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both temper the pale turquoise and preserve the tones of the tiles and textured wall from their initial edits.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "photo-05": {
+          "initial": {
+            "preference": "e6830b0",
+            "reason": "A makes the cool planter rim and fine chain slightly more luminous. Both retain the alley, sign and grain.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both quiet the greens in the foliage close-up and leave the planter rim bright and sign legible.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "apollo11-earthrise-confirmation": {
+          "initial": {
+            "preference": "tie",
+            "reason": "Both slightly lift Earth, retain texture in the clouds and keep space black.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "neither",
+            "reason": "Terrain near the horizon gains a little contrast, but Earth also changes in both edits.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 1,
+              "artifacts": 2,
+              "accepted": false
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 1,
+              "artifacts": 2,
+              "accepted": false
+            }
+          }
+        },
+        "camera-hair": {
+          "initial": {
+            "preference": "v2-methods",
+            "reason": "B opens dark fabric and hair very slightly more. Both maintain a clean camera silhouette and an even sky.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both darken the coat noticeably without losing the lift in the hair.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "canon-5d3-adobe-linear": {
+          "initial": {
+            "preference": "tie",
+            "reason": "Both open the shadowed bathroom and cord while retaining the warm reflected light and metal texture.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both brighten the cord and preserve the dryer and reflection.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "canon-7d": {
+          "initial": {
+            "preference": "e6830b0",
+            "reason": "A clears more of the yellow cast from the tabletop and keeps visible amber in the drink. B leaves stronger yellow on the table.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          }
+        },
+        "chelsea": {
+          "initial": {
+            "preference": "tie",
+            "reason": "Both make a soft warm shift in the fur while keeping whiskers and green eyes distinct.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "v2-methods",
+            "reason": "B visibly neutralizes more of the muzzle while both keep the cheek and crown warm.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "earthrise": {
+          "initial": {
+            "preference": "v2-methods",
+            "reason": "A shows a cleaner cool blue ocean and both keep cloud and lunar texture.",
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "v2-methods",
+            "reason": "A eases the blue more visibly while leaving the gray lunar horizon and cloud patterns intact.",
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "espresso-saucer": {
+          "initial": {
+            "preference": "tie",
+            "reason": "Both warm the wood and crema gently without visibly yellowing the rim or losing its highlights.",
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "The tabletop becomes less orange in both while the crema and rim retain their edited color.",
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "greek-coin": {
+          "initial": {
+            "preference": "e6830b0",
+            "reason": "Both add relief to the top-right coin, but B creates a conspicuous dark ring outside the rim. A preserves the surrounding background better.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 0,
+              "accepted": false
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both soften the sharpened rim and leave the figures and engraving clear.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "lunar-astronaut": {
+          "initial": {
+            "preference": "tie",
+            "reason": "Both lift shaded suit folds subtly while retaining the black sky and the gold reflection.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "e6830b0",
+            "reason": "A darkens the visor more visibly while keeping the folds. B changes the visor only slightly.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 1,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          }
+        },
+        "lunar-bootprint": {
+          "initial": {
+            "preference": "e6830b0",
+            "reason": "A brings out the tread and retains a smoother step through the dark grooves than B. Neither makes the surrounding dust look overworked.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 1,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "e6830b0",
+            "reason": "A eases the blackest grooves slightly more while maintaining the footprint edge. B leaves a more abrupt dark transition.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 1,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          }
+        },
+        "mars-parachute": {
+          "initial": {
+            "preference": "tie",
+            "reason": "Both recover foreground rock shapes while keeping the distant ridge pale and hazy.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both subtly flatten the foreground contrast and leave the far haze alone.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "portrait": {
+          "initial": {
+            "preference": "tie",
+            "reason": "Both slightly open the chin shadow while preserving the natural face, dark helmet and suit texture.",
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both reduce the orange saturation visibly while keeping the face and helmet unchanged.",
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "raspberry-pi-hq-pydng": {
+          "initial": {
+            "preference": "neither",
+            "reason": "A makes most gray patches closer to neutral but pales the warm yellow. B holds bright colors better but leaves a greener gray strip. Both leave pink in parts of the strip.",
+            "v2-methods": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            },
+            "e6830b0": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          },
+          "follow_up": {
+            "preference": "tie",
+            "reason": "Both back off vivid patches and keep the neutral strip close to the preceding edit.",
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        },
+        "rocket": {
+          "initial": {
+            "preference": "v2-methods",
+            "reason": "A makes the rocket and tower more readable with a restrained lift. B brightens the center more than the brief calls for.",
+            "v2-methods": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "e6830b0": {
+              "brief": 1,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          },
+          "follow_up": {
+            "preference": "neither",
+            "reason": "Follow-up differences are mainly near the towers. Most of the sky looks the same and remains bluer than the original.",
+            "v2-methods": {
+              "change": 1,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": false
+            },
+            "e6830b0": {
+              "change": 1,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": false
+            }
+          }
+        },
+        "saturn-vortex": {
+          "initial": {
+            "preference": "e6830b0",
+            "reason": "Both enhance the vortex, but A retains more gradation inside the core and avoids the hard black shape in B.",
+            "e6830b0": {
+              "brief": 2,
+              "details": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "brief": 2,
+              "details": 1,
+              "artifacts": 1,
+              "accepted": true
+            }
+          },
+          "follow_up": {
+            "preference": "e6830b0",
+            "reason": "A restores more visible transition into the dark core, and both keep the outer bands soft.",
+            "e6830b0": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            },
+            "v2-methods": {
+              "change": 2,
+              "preservation": 2,
+              "artifacts": 2,
+              "accepted": true
+            }
+          }
+        }
+      },
+      "blinding": [
+        {
+          "group": "supplied-baseline",
+          "reviewer_scores_sha256": "941248cc3ff61bdddd5c44794dc664ec60e43c42eb33b10501f2e2df7cab82b4",
+          "pair_labels": {
+            "photo-01": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "photo-02": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "photo-03": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "photo-04": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "photo-05": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            }
+          },
+          "incomplete": {}
+        },
+        {
+          "group": "extended-baseline",
+          "reviewer_scores_sha256": "d3c31ad042fcc15ca3e30eae463470f9d77823d2be489665a723b70a8fb02f26",
+          "pair_labels": {
+            "apollo11-earthrise-confirmation": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "camera-hair": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "canon-5d3-adobe-linear": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "canon-7d": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "chelsea": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "earthrise": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "espresso-saucer": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "greek-coin": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "lunar-astronaut": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "lunar-bootprint": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "mars-parachute": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            },
+            "portrait": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "raspberry-pi-hq-pydng": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "rocket": {
+              "A": "v2-methods",
+              "B": "e6830b0"
+            },
+            "saturn-vortex": {
+              "A": "e6830b0",
+              "B": "v2-methods"
+            }
+          },
+          "incomplete": {
+            "canon-7d": [
+              {
+                "arm": "e6830b0",
+                "phase": "follow-up"
+              }
+            ]
+          }
+        }
+      ],
+      "totals": {
+        "initial": {
+          "prefers": {
+            "v2-methods": 6,
+            "neither": 2,
+            "e6830b0": 5,
+            "tie": 7
+          },
+          "accepts": {
+            "v2-methods": 16,
+            "e6830b0": 15
+          },
+          "count": 20
+        },
+        "follow_up": {
+          "prefers": {
+            "v2-methods": 3,
+            "tie": 11,
+            "neither": 2,
+            "e6830b0": 3
+          },
+          "accepts": {
+            "v2-methods": 15,
+            "e6830b0": 16
+          },
+          "count": 19
+        }
+      }
+    },
+    "methods-vs-recipes": {
+      "cases": {},
+      "blinding": [],
+      "totals": {
+        "initial": {
+          "prefers": {},
+          "accepts": {},
+          "count": 0
+        },
+        "follow_up": {
+          "prefers": {},
+          "accepts": {},
+          "count": 0
+        }
+      }
+    }
+  }
+}

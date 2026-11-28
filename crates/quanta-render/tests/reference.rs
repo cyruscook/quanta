@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 
 use quanta_core::{
-    Alpha, CanvasGeometry, Edit, InputDomain, Interpretation, MaskKind, MaskOperation, Node,
-    Recipe, Rect, SourceIdentity, Transfer,
+    Alpha, Baseline, CanvasGeometry, Edit, InputDomain, Interpretation, LEGACY_RENDERER_VERSION,
+    MaskKind, MaskOperation, Node, Recipe, Rect, SourceIdentity, Transfer,
 };
-use quanta_io::{DecodedImage, DecodedPixels, ImageInfo, RawLayout, RawPlane};
+use quanta_io::{
+    DecodedImage, DecodedPixels, ExportFormat, ExportOptions, ImageInfo, RawLayout, RawPlane,
+    decode, encode,
+};
 use quanta_render::{
     MaskResources, MeasureSpec, MeasureStage, OutputProfile, RenderSpec, compare, create_mask,
     measure, pack_pixels, point_to_source, render, write_packed_pixels,
@@ -61,6 +64,265 @@ fn working() -> RenderSpec {
         profile: OutputProfile::Working,
         ..RenderSpec::default()
     }
+}
+
+#[test]
+fn jpeg_round_trip_keeps_appearance_and_exposure_and_resize_mix_light() {
+    let chart: Vec<_> = (0..8)
+        .flat_map(|_| {
+            [
+                [0.0, 0.0, 0.0, 1.0],
+                [0.5, 0.5, 0.5, 1.0],
+                [1.0; 4],
+                [0.9, 0.15, 0.6, 1.0],
+            ]
+            .into_iter()
+            .flat_map(|pixel| [pixel; 8])
+        })
+        .collect();
+    let options = ExportOptions {
+        format: ExportFormat::Jpeg,
+        quality: 100,
+        ..ExportOptions::default()
+    };
+    let jpeg = encode(32, 8, &chart, &options).unwrap();
+    let image = decode(&jpeg, None, None).unwrap();
+    let recipe = baseline(&image);
+    let masks = BTreeMap::new();
+    let rasters = BTreeMap::new();
+    let recipes = BTreeMap::new();
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &rasters,
+        recipes: &recipes,
+    };
+    let base = render(&image, &recipe, "base", &RenderSpec::default(), resources).unwrap();
+    let DecodedPixels::Raster(source) = &image.pixels else {
+        panic!("JPEG must decode to a raster");
+    };
+    for (pixel, source_pixel) in base.pixels.iter().zip(source) {
+        for (sample, expected) in pixel.iter().zip(source_pixel) {
+            assert!((sample - expected).abs() < 1e-6);
+        }
+    }
+    let jpeg = encode(32, 8, &base.pixels, &options).unwrap();
+    let DecodedPixels::Raster(round_trip) = decode(&jpeg, None, None).unwrap().pixels else {
+        panic!("JPEG must decode to a raster");
+    };
+    for (pixel, source_pixel) in round_trip.iter().zip(source) {
+        for (sample, expected) in pixel.iter().zip(source_pixel) {
+            assert!((sample - expected).abs() < 2.1 / 255.0);
+        }
+    }
+
+    let exposed = recipe
+        .patch(&[insert("lift", "exposure", json!({"ev": 1}), None)])
+        .unwrap();
+    let exposed = render(&image, &exposed, "lift", &RenderSpec::default(), resources).unwrap();
+    let middle = f64::from(source[12][0]);
+    let middle_linear = ((middle + 0.055) / 1.055).powf(2.4);
+    let expected = 1.055 * (middle_linear * 2.0).powf(1.0 / 2.4) - 0.055;
+    assert!((f64::from(exposed.pixels[12][0]) - expected).abs() < 1e-6);
+    let mixed = recipe
+        .patch(&[insert(
+            "seam",
+            "crop",
+            json!({ "x": 7, "y": 0, "width": 2, "height": 8 }),
+            None,
+        )])
+        .unwrap();
+    let mixed = render(
+        &image,
+        &mixed,
+        "mixed",
+        &RenderSpec {
+            width: Some(1),
+            height: Some(1),
+            profile: OutputProfile::LinearSrgb,
+            ..RenderSpec::default()
+        },
+        resources,
+    )
+    .unwrap();
+    assert!((f64::from(mixed.pixels[0][0]) - middle_linear / 2.0).abs() < 1e-7);
+
+    let mut legacy = recipe
+        .patch(&[insert("lift", "exposure", json!({"ev": 1}), None)])
+        .unwrap();
+    legacy.renderer_version = LEGACY_RENDERER_VERSION.into();
+    legacy.baseline =
+        Baseline::for_renderer(InputDomain::DisplayReferred, LEGACY_RENDERER_VERSION).unwrap();
+    let legacy = render(
+        &image,
+        &legacy,
+        "lift-v1",
+        &RenderSpec::default(),
+        resources,
+    )
+    .unwrap();
+    assert_eq!(legacy.pixels[12][0], (source[12][0] * 2.0).min(1.0));
+}
+
+#[test]
+fn v2_luminance_and_retouch_can_read_pinned_v1_display_samples() {
+    let mut image = raster(2, 1, 1, vec![[0.25, 0.25, 0.25, 1.0], [0.5, 0.5, 0.5, 1.0]]);
+    image.info.interpretation.domain = InputDomain::DisplayReferred;
+    image.info.interpretation.transfer = Transfer::Srgb;
+    let recipe = baseline(&image);
+    let mut legacy = recipe.clone();
+    legacy.renderer_version = LEGACY_RENDERER_VERSION.into();
+    legacy.baseline =
+        Baseline::for_renderer(InputDomain::DisplayReferred, LEGACY_RENDERER_VERSION).unwrap();
+    let recipes = BTreeMap::from([("legacy".into(), legacy)]);
+    let masks = BTreeMap::new();
+    let rasters = BTreeMap::new();
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &rasters,
+        recipes: &recipes,
+    };
+    let base = render(&image, &recipe, "base", &working(), resources).unwrap();
+    let mask = create_mask(
+        &base.frame,
+        MaskKind::LuminanceRange {
+            min: 0.21,
+            max: 0.22,
+            feather: 0.0,
+            upstream_revision: "legacy".into(),
+        },
+    )
+    .unwrap();
+    let masks = BTreeMap::from([(mask.id.clone(), mask.clone())]);
+    let resources = MaskResources {
+        masks: &masks,
+        ..resources
+    };
+    let coverage = render(
+        &image,
+        &recipe,
+        "coverage",
+        &RenderSpec {
+            coverage: Some(mask.id),
+            ..RenderSpec::default()
+        },
+        resources,
+    )
+    .unwrap();
+    assert_eq!(coverage.pixels, [[0.0, 0.0, 0.0, 1.0], [1.0; 4]]);
+
+    let cloned = recipe
+        .patch(&[insert(
+            "clone",
+            "clone",
+            json!({
+                "frame": "source", "source": [1.5, 0.5], "target": [0.5, 0.5],
+                "radius": 0.5, "sample_revision": "legacy"
+            }),
+            None,
+        )])
+        .unwrap();
+    let cloned = render(&image, &cloned, "cloned", &working(), resources).unwrap();
+    assert_eq!(cloned.pixels, vec![base.pixels[1]; 2]);
+}
+
+#[test]
+fn raw_display_view_rolls_off_textured_highlights_and_fits_saturated_patches() {
+    let camera = [
+        [0, 0, 0],
+        [125, 125, 125],
+        [187, 187, 187],
+        [188, 188, 188],
+        [250, 250, 250],
+        [375, 375, 375],
+        [400, 400, 400],
+        [450, 450, 450],
+        [750, 100, 50],
+    ];
+    let width = camera.len() as u32;
+    let mut image = raster(width, 1, 1, vec![]);
+    image.info.interpretation.domain = InputDomain::Raw;
+    image.info.interpretation.alpha = Alpha::None;
+    image.pixels = DecodedPixels::Raw(RawPlane {
+        samples: camera.into_iter().flatten().collect(),
+        width,
+        height: 1,
+        active_area: [0, 0, width, 1],
+        layout: RawLayout::LinearRgb,
+        black_levels: [0.0; 3],
+        white_levels: [1000.0; 3],
+        bayer_black_levels: None,
+        bayer_white_levels: None,
+        as_shot_wb: [4.0; 3],
+        camera_to_xyz: [
+            [0.412_456_4, 0.357_576_1, 0.180_437_5],
+            [0.212_672_9, 0.715_152_2, 0.072_175],
+            [0.019_333_9, 0.119_192, 0.950_304_1],
+        ],
+    });
+    let masks = BTreeMap::new();
+    let rasters = BTreeMap::new();
+    let recipes = BTreeMap::new();
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &rasters,
+        recipes: &recipes,
+    };
+    let recipe = baseline(&image);
+    let developed = render(&image, &recipe, "working", &working(), resources).unwrap();
+    let spec = RenderSpec {
+        profile: OutputProfile::LinearSrgb,
+        ..RenderSpec::default()
+    };
+    let linear = render(&image, &recipe, "linear", &spec, resources).unwrap();
+    let srgb = render(&image, &recipe, "srgb", &RenderSpec::default(), resources).unwrap();
+    assert_eq!(linear.settings.view, "raw-sdr-v1");
+    assert_eq!(srgb.settings.view, linear.settings.view);
+    assert_eq!(developed.settings.view, "working-identity");
+    assert!(developed.pixels[7][0] > 1.5);
+
+    assert_eq!(linear.pixels[0], [0.0, 0.0, 0.0, 1.0]);
+    assert!((linear.pixels[1][0] - 0.5).abs() < 1e-6);
+    assert!((linear.pixels[4][0] - 0.875).abs() < 1e-6);
+    for ramp in [linear.pixels.as_slice(), srgb.pixels.as_slice()] {
+        for pair in ramp[..8].windows(2) {
+            assert!(pair[0][0] < pair[1][0] && pair[1][0] < 1.0);
+        }
+        for pixel in &ramp[..8] {
+            assert!((pixel[0] - pixel[2]).abs() < 1e-6);
+        }
+    }
+    let highlight_codes: Vec<_> = srgb.pixels[5..8]
+        .iter()
+        .map(|pixel| (255.0 * pixel[0]).round() as u8)
+        .collect();
+    assert_eq!(highlight_codes, [248, 249, 250]);
+
+    let [r, g, b, a] = linear.pixels[8];
+    assert_eq!([r, a], [1.0, 1.0]);
+    assert!(r > g && g > b && b > 0.0);
+    let [wr, wg, wb, _] = developed.pixels[8];
+    let hue_direction = |r: f32, g: f32, b: f32| (g - b) / (r - b);
+    assert!((hue_direction(r, g, b) - hue_direction(wr, wg, wb)).abs() < 1e-6);
+
+    let sharpened = recipe
+        .patch(&[insert(
+            "sharpen",
+            "sharpen",
+            json!({"amount": 0.5, "radius": 1}),
+            None,
+        )])
+        .unwrap();
+    let working_sharpened = render(&image, &sharpened, "working", &working(), resources).unwrap();
+    assert!(working_sharpened.settings.sharpening.is_empty());
+    assert_eq!(working_sharpened.pixels, developed.pixels);
+    let linear_sharpened = render(&image, &sharpened, "linear", &spec, resources).unwrap();
+    assert_ne!(linear_sharpened.pixels, linear.pixels);
+
+    let mut legacy = recipe;
+    legacy.renderer_version = LEGACY_RENDERER_VERSION.into();
+    legacy.baseline = Baseline::for_renderer(InputDomain::Raw, LEGACY_RENDERER_VERSION).unwrap();
+    let legacy = render(&image, &legacy, "legacy", &spec, resources).unwrap();
+    assert_eq!(legacy.pixels[5..8], [[1.0; 4]; 3]);
 }
 
 #[test]
@@ -159,6 +421,211 @@ fn masked_scene_linear_exposure_uses_coverage_before_the_view() {
     write_packed_pixels(&after.pixels, &mut streamed).unwrap();
     assert_eq!(packed, streamed);
     assert_eq!(quanta_core::sha256(&packed), after.pixel_digest);
+}
+
+#[test]
+fn rgb_matrix_applies_row_major_coefficients_and_blends_by_mask() {
+    let input = [0.125, 0.375, 0.75, 0.5];
+    let image = raster(3, 1, 1, vec![input; 3]);
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let before = render(&image, &base, "base", &working(), resources).unwrap();
+    let gradient = create_mask(
+        &before.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [2.5, 0.5],
+        },
+    )
+    .unwrap();
+    let graded = base
+        .patch(&[insert(
+            "grade",
+            "rgb_matrix",
+            json!({"matrix": [[0, 0, 2], [1, 0, 0], [0, -1, 0]]}),
+            Some(gradient.id.clone()),
+        )])
+        .unwrap();
+    let masks = BTreeMap::from([(gradient.id.clone(), gradient)]);
+    let result = render(
+        &image,
+        &graded,
+        "graded",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            ..resources
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        result.pixels,
+        [
+            input,
+            [0.8125, 0.25, 0.1875, 0.5],
+            [1.5, 0.125, -0.375, 0.5]
+        ]
+    );
+
+    let invalid = base
+        .patch(&[insert(
+            "overflow",
+            "rgb_matrix",
+            json!({"gains": [1, 1, f64::MAX]}),
+            None,
+        )])
+        .unwrap();
+    let error = render(&image, &invalid, "overflow", &working(), resources).unwrap_err();
+    assert_eq!(error.code, "render_error");
+    assert_eq!(error.node_id.as_deref(), Some("overflow"));
+}
+
+#[test]
+fn hue_grade_feathers_across_the_angle_seam_and_protects_other_colors() {
+    let at_359 = [0.5852836, 0.1560509, 0.268145, 0.5];
+    let chips = [
+        at_359,
+        at_359,
+        at_359,
+        [0.590209, 0.1557902, 0.2570439, 0.25], // 1°
+        [0.6076926, 0.1559984, 0.2098321, 1.0], // 10°
+        [0.5954962, 0.1798612, 0.0762133, 1.0], // 45°, outside the range
+        [0.274625; 4],                          // Neutral
+        [0.2820804, 0.2717793, 0.2741768, 1.0], // 1° with chroma below the neutral threshold
+        [4.682268, 1.248407, 2.14516, 1.0],     // 359° at twice the OKLab lightness
+        [1.520539, -0.0908985, 0.2855312, 1.0], // 1° with signed working RGB
+    ];
+    let image = raster(chips.len() as u32, 1, 1, chips.to_vec());
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let before = render(&image, &base, "base", &working(), resources).unwrap();
+    let gradient = create_mask(
+        &before.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [2.5, 0.5],
+        },
+    )
+    .unwrap();
+    let grade = base
+        .patch(&[insert(
+            "seam",
+            "hue_grade",
+            json!({"center_degrees": 0, "width_degrees": 40, "shift_degrees": 35, "chroma_factor": 0.4}),
+            Some(gradient.id.clone()),
+        )])
+        .unwrap();
+    let masks = BTreeMap::from([(gradient.id.clone(), gradient)]);
+    let result = render(
+        &image,
+        &grade,
+        "graded",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            ..resources
+        },
+    )
+    .unwrap();
+
+    for index in [0, 5, 6, 7] {
+        assert_eq!(result.pixels[index], before.pixels[index]);
+    }
+    let graded_359 = [0.4051441, 0.2345171, 0.2014937];
+    for (index, expected) in [
+        (
+            1,
+            std::array::from_fn(|i| (graded_359[i] + at_359[i]) * 0.5),
+        ),
+        (2, graded_359),
+        (3, [0.4041927, 0.2353538, 0.1982203]),
+        (4, [0.5095763, 0.198873, 0.1710502]),
+        (8, [3.241153, 1.876137, 1.61195]),
+        (9, [0.8063395, 0.1984776, 0.112831]),
+    ] {
+        for (actual, expected) in result.pixels[index][..3].iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() < 0.00001,
+                "patch {index}: {actual} vs {expected}"
+            );
+        }
+        assert_eq!(result.pixels[index][3], before.pixels[index][3]);
+    }
+}
+
+#[test]
+fn luminance_curve_preserves_rgb_ratios_and_blends_the_mapped_luminance() {
+    let chromatic = [0.25, 0.125, 0.375, 0.5];
+    let source = [
+        chromatic,
+        chromatic,
+        chromatic,
+        [0.25, 0.25, 0.25, 1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, -0.25, 0.125, 1.0],
+        [1.0, -0.2126 / 0.7152, 0.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0],
+    ];
+    let image = raster(source.len() as u32, 1, 1, source.to_vec());
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let before = render(&image, &base, "base", &working(), resources).unwrap();
+    let gradient = create_mask(
+        &before.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [2.5, 0.5],
+        },
+    )
+    .unwrap();
+    let toned = base
+        .patch(&[insert(
+            "tone",
+            "luminance_curve",
+            json!({"points": [[0, 0.125], [0.5, 0.875], [1, 1]]}),
+            Some(gradient.id.clone()),
+        )])
+        .unwrap();
+    let masks = BTreeMap::from([(gradient.id.clone(), gradient)]);
+    let after = render(
+        &image,
+        &toned,
+        "toned",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            ..resources
+        },
+    )
+    .unwrap();
+
+    let chromatic_y = 0.2126 * 0.25 + 0.7152 * 0.125 + 0.0722 * 0.375;
+    let scale = (0.125 + 1.5 * chromatic_y) / chromatic_y;
+    assert_eq!(after.pixels[0], chromatic);
+    for (index, factor) in [(1, (1.0 + scale) * 0.5), (2, scale)] {
+        let pixel = after.pixels[index];
+        for (actual, source) in pixel[..3].iter().zip(chromatic[..3].iter()) {
+            assert!((f64::from(*actual) - f64::from(*source) * factor).abs() < 0.000_001);
+        }
+        assert_eq!(pixel[3], chromatic[3]);
+    }
+    assert_eq!(after.pixels[3], [0.5, 0.5, 0.5, 1.0]);
+    assert_eq!(after.pixels[4], [0.125, 0.125, 0.125, 1.0]);
+    assert_eq!(after.pixels[5], [0.125, -0.125, 0.25, 1.0]);
+    assert_eq!(after.pixels[6], [1.125, source[6][1] + 0.125, 0.125, 1.0]);
+    assert_eq!(after.pixels[7], source[7]);
 }
 
 #[test]
@@ -577,9 +1044,12 @@ fn working_adjustments_have_neutral_defaults_and_preserve_curve_headroom() {
         "exposure",
         "black_white_points",
         "tone_curve",
+        "luminance_curve",
         "contrast",
         "saturation",
         "hue",
+        "hue_grade",
+        "rgb_matrix",
         "denoise",
     ];
     let defaults = kinds.map(|kind| insert(kind, kind, json!({}), None));
