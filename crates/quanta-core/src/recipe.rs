@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use crate::{Error, Result, Stage, digest_json, operation, operation_schema};
 
-pub const RENDERER_VERSION: &str = env!("CARGO_PKG_VERSION");
+// Packaging-only releases preserve the renderer identity used by saved recipes.
+pub const RENDERER_VERSION: &str = "1.0.0";
 pub type Parameters = BTreeMap<String, Value>;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]

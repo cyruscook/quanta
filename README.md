@@ -37,9 +37,16 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
-## Install Quanta 1.0
+## Install Quanta 1.0.1
 
-Download the Linux x86-64 archive and its SHA-256 sidecar from the release page. Verify the archive before extracting it. The archive contains the CLI, the stdio MCP server, and the corresponding vendored sources. The source archive also supports an offline build with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v1.0.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
+Download the archive and its SHA-256 sidecar for your platform.
+
+| Platform | Archive |
+| --- | --- |
+| macOS on Apple Silicon | `quanta-1.0.1-macos-arm64.tar.gz` |
+| Linux x86-64 | `quanta-1.0.1-linux-x86_64.tar.gz` |
+
+Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v1.0.1) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
 Run `quanta --schemas` to discover the versioned command contracts. Run `describe` on an open document to see operation versions, supported parameters, renderer availability, model IDs and codec capabilities. [Schema catalog](schemas/README.md)
 

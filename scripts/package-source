@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
 source_name="quanta-$version-source"
-linux_name="quanta-$version-linux-x86_64"
 out="$PWD/dist"
 mkdir -p "$out"
 stage=$(mktemp -d)
@@ -17,7 +16,7 @@ archive() {
   mv "$stage/$1.tar.gz" "$out/"
   (cd "$out" && sha256sum "$1.tar.gz" > "$1.tar.gz.sha256")
 }
-mkdir -p "$stage/$source_name" "$stage/$linux_name"
+mkdir -p "$stage/$source_name"
 git archive "$commit" | tar -x -C "$stage/$source_name"
 (
   cd "$stage/$source_name"
@@ -27,22 +26,6 @@ git archive "$commit" | tar -x -C "$stage/$source_name"
   export CARGO_TARGET_DIR="$stage/build"
   export CARGO_NET_OFFLINE=true
   cargo build --workspace --frozen
-  cargo build --release --frozen -p quanta-cli -p quanta-mcp
-  install -m755 "$CARGO_TARGET_DIR"/release/{quanta,quanta-mcp} "$stage/$linux_name/"
-  cp -r packaging/licenses "$stage/$linux_name/"
-  cp packaging/BINARY-NOTICE.md "$stage/$linux_name/"
-  cp vendor/rawler-0.8.0/LICENSE "$stage/$linux_name/RAWLER-LGPL-2.1.txt"
-  cargo metadata --frozen --format-version 1 | python3 -c '
-import json,sys
-rows = sorted((p["name"],p["version"],p["license"] or "See package notice") for p in json.load(sys.stdin)["packages"] if p["source"])
-for row in rows: print("\t".join(row))' > "$stage/$linux_name/DEPENDENCY-LICENSES.tsv"
-  {
-    echo "commit=$commit"
-    rustc -Vv
-    getconf GNU_LIBC_VERSION
-    sha256sum Cargo.lock
-  } > "$stage/$linux_name/BUILDINFO"
 )
 archive "$source_name"
-cp "$out/$source_name.tar.gz" "$out/$source_name.tar.gz.sha256" "$stage/$linux_name/"
-archive "$linux_name"
+scripts/package-binaries "$out" "$version"

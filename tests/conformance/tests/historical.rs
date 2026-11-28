@@ -6,6 +6,7 @@ use std::{
 };
 
 use common::{ProcessEnvironment, Transport, fixture, sha256};
+use quanta_core::RENDERER_VERSION;
 use quanta_service::Command;
 use serde_json::{Value, json};
 
@@ -309,7 +310,7 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
     assert_eq!(migrated["revision"]["parent"], expected["head"]);
     assert_eq!(
         migrated["revision"]["recipe"]["renderer_version"],
-        env!("CARGO_PKG_VERSION")
+        RENDERER_VERSION
     );
     assert_ne!(migrated["revision"]["id"], expected["head"]);
     assert_eq!(
@@ -319,7 +320,7 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
     assert_eq!(migrated["report"]["baseline_renderer_version"], "0.0.1");
     assert_eq!(
         migrated["report"]["candidate_renderer_version"],
-        env!("CARGO_PKG_VERSION")
+        RENDERER_VERSION
     );
     assert!(migrated["report"]["comparison"].is_object());
     assert!(migrated["report"]["measurements"].is_object());
@@ -351,7 +352,7 @@ async fn installed_historical_renderer_replays_and_migrates_across_transports() 
     assert_eq!(stats["left_settings"]["renderer_version"], "0.0.1");
     assert_eq!(
         stats["right_settings"]["renderer_version"],
-        env!("CARGO_PKG_VERSION")
+        RENDERER_VERSION
     );
     assert_eq!(
         stats["comparison"]["channels"],

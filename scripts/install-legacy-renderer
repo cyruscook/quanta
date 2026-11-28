@@ -26,7 +26,7 @@ fi
 
 (
   cd "$work_dir"
-  printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check >&2
+  printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 --check >&2
   tar -xzf "$archive"
   cd quanta-0.0.1-source
   cargo build --frozen --release --target-dir "$work_dir/target" -p quanta-cli >&2

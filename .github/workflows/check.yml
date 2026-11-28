@@ -80,12 +80,60 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" "$package.tar.gz" "$package.tar.gz.sha256" --clobber
           done
 
+  apple-silicon:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build and test on Apple Silicon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = arm64
+          legacy=$(scripts/install-legacy-renderer "$RUNNER_TEMP/quanta-0.0.1")
+          cargo build --workspace --locked
+          QUANTA_RENDERER_0_0_1="$legacy" cargo test --workspace --locked
+
+  apple-silicon-assets:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-assets, apple-silicon]
+    runs-on: macos-15
+    timeout-minutes: 55
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build and attach native macOS downloads to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = arm64
+          version="${GITHUB_REF_NAME#v}"
+          source="quanta-$version-source"
+          package="quanta-$version-macos-arm64"
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release download "$GITHUB_REF_NAME" --dir dist --pattern "$source.tar.gz*"
+          scripts/package-binaries dist "$version"
+          cd dist
+          gh release upload "$GITHUB_REF_NAME" "$package.tar.gz" "$package.tar.gz.sha256" --clobber
+
   clean-install:
     # GitHub restricts draft release assets to collaborators with push access.
     permissions:
       contents: write
-    needs: release-assets
-    runs-on: ubuntu-24.04
+    needs: [release-assets, apple-silicon-assets]
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x86_64
+          - runner: macos-15
+            platform: macos-arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -94,8 +142,11 @@ jobs:
       - name: Rebuild and test the draft downloads on a clean runner
         env:
           GH_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
           destination="$RUNNER_TEMP/release"
-          gh release download "$GITHUB_REF_NAME" --dir "$destination" --pattern 'quanta-*'
+          version="${GITHUB_REF_NAME#v}"
+          gh release download "$GITHUB_REF_NAME" --dir "$destination" \
+            --pattern "quanta-$version-source.tar.gz*" --pattern "quanta-$version-$PLATFORM.tar.gz*"
           legacy=$(scripts/install-legacy-renderer "$RUNNER_TEMP/quanta-0.0.1")
-          QUANTA_RENDERER_0_0_1="$legacy" scripts/verify-distribution "$destination" "${GITHUB_REF_NAME#v}"
+          QUANTA_RENDERER_0_0_1="$legacy" scripts/verify-distribution "$destination" "$version" "$PLATFORM"
