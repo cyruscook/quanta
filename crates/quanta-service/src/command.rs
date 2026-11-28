@@ -62,7 +62,7 @@ impl Command {
                 "Inspect a document, its resolved execution plan, and supported operations."
             }
             Self::Discover => {
-                "Find recipe workflows by photographic intent, such as warming highlights."
+                "Find photographic workflows such as warming highlights or quieting green foliage."
             }
             Self::Apply => "Apply ordered edits atomically to a retained base revision.",
             Self::Migrate => "Create a candidate pinned to the current renderer release.",
@@ -117,7 +117,7 @@ impl Command {
             "commands": commands,
             "error_schema": serialized_schema::<ErrorEnvelope>(),
             "operations": operations.into_values().collect::<Vec<_>>(),
-            "intent_recipes": [crate::discover::warm_highlights()],
+            "intent_recipes": crate::discover::intent_recipes(),
         })
     }
 

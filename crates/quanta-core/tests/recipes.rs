@@ -263,15 +263,28 @@ fn operation_discovery_declares_renderer_specific_signal_constraints() {
     assert_eq!(balance.input.intent, SignalIntent::Sensor);
     assert_eq!(balance.input, balance.output);
 
-    let matrix = operation_schema("rgb_matrix", 1).unwrap();
-    assert_eq!(matrix.signal_contracts.len(), 3);
-    for contract in matrix.signal_contracts {
-        assert_eq!(contract.input.transfer, Transfer::Linear);
-        assert_eq!(contract.input.primaries, Some(Primaries::Srgb));
-        assert_eq!(contract.input.white_point, Some(WhitePoint::D65));
-        assert_eq!(contract.input, contract.output);
-        assert_eq!(contract.grid, GridSpace::Source);
+    for kind in ["rgb_matrix", "hue_grade", "luminance_curve"] {
+        let schema = operation_schema(kind, 1).unwrap();
+        assert!(schema.supports_mask);
+        assert_eq!(schema.signal_contracts.len(), 3);
+        for contract in schema.signal_contracts {
+            assert_eq!(contract.input.transfer, Transfer::Linear);
+            assert_eq!(contract.input.primaries, Some(Primaries::Srgb));
+            assert_eq!(contract.input.white_point, Some(WhitePoint::D65));
+            assert_eq!(contract.input, contract.output);
+            assert_eq!(contract.grid, GridSpace::Source);
+        }
+        assert_eq!(
+            operation_schema_for_renderer(kind, 1, LEGACY_RENDERER_VERSION)
+                .unwrap_err()
+                .code,
+            "unsupported_operation"
+        );
     }
+    assert_eq!(
+        operation_schema("luminance_curve", 1).unwrap().parameters,
+        operation_schema("tone_curve", 1).unwrap().parameters
+    );
 
     let sharpen = operation_schema("sharpen", 1).unwrap();
     for contract in sharpen.signal_contracts {
@@ -287,12 +300,37 @@ fn operation_discovery_declares_renderer_specific_signal_constraints() {
         .find(|contract| contract.source_domain == InputDomain::DisplayReferred)
         .unwrap();
     assert_eq!(jpeg.input.transfer, Transfer::Srgb);
+}
+
+#[test]
+fn hue_grade_normalizes_centers_and_validates_limits() {
+    let base = recipe(InputDomain::SceneLinear, 1);
+    let grade = |params: Value| {
+        base.patch(&[edit(json!({
+            "action": "insert",
+            "node": {"id": "paint", "type": "hue_grade", "version": 1, "params": params, "mask": "region"}
+        }))])
+    };
+    let signed = grade(json!({"center_degrees": -95, "shift_degrees": 10})).unwrap();
+    let canonical = grade(json!({"center_degrees": 265, "shift_degrees": 10})).unwrap();
+    assert_eq!(signed.operations[0].params["center_degrees"], json!(265.0));
+    assert_eq!(signed.digest(), canonical.digest());
     assert_eq!(
-        operation_schema_for_renderer("rgb_matrix", 1, LEGACY_RENDERER_VERSION)
-            .unwrap_err()
-            .code,
-        "unsupported_operation"
+        grade(json!({"center_degrees": 360})).unwrap().digest(),
+        grade(json!({})).unwrap().digest()
     );
+
+    for (params, field) in [
+        (json!({"center_degrees": 361}), "params.center_degrees"),
+        (json!({"width_degrees": 0}), "params.width_degrees"),
+        (json!({"shift_degrees": 181}), "params.shift_degrees"),
+        (json!({"chroma_factor": -1}), "params.chroma_factor"),
+        (json!({"chroma_factor": f64::NAN}), "params.chroma_factor"),
+    ] {
+        let error = grade(params).unwrap_err();
+        assert_eq!(error.code, "invalid_parameter");
+        assert_eq!(error.field.as_deref(), Some(field));
+    }
 }
 
 #[test]

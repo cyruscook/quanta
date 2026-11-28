@@ -11,9 +11,11 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "highlight_reconstruction",
     "black_white_points",
     "tone_curve",
+    "luminance_curve",
     "contrast",
     "saturation",
     "hue",
+    "hue_grade",
     "monochrome",
     "rgb_matrix",
     "denoise",
@@ -48,8 +50,12 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
                 number("white", "working RGB", -16.0, 16.0, Some(json!(1))),
             ],
         ),
-        "tone_curve" => (
-            "Interpolate a piecewise-linear curve per working RGB channel. Extend the endpoints with unit slope.",
+        "tone_curve" | "luminance_curve" => (
+            if kind == "luminance_curve" {
+                "Interpolate a piecewise-linear curve on Rec.709 working luminance and scale RGB together. Use a neutral offset near zero luminance. Extend the endpoints with unit slope."
+            } else {
+                "Interpolate a piecewise-linear curve per working RGB channel. Extend the endpoints with unit slope."
+            },
             Stage::Light,
             "point",
             vec![structured(
@@ -79,6 +85,41 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
             Stage::Light,
             "point",
             vec![number("degrees", "degrees", -180.0, 180.0, Some(json!(0)))],
+        ),
+        "hue_grade" => (
+            "Adjust hue and chroma in a feathered OKLCh hue range while holding OKLab lightness. Protect near-neutral colors.",
+            Stage::Light,
+            "point",
+            vec![
+                number(
+                    "center_degrees",
+                    "OKLCh degrees, stored from 0 inclusive to 360 exclusive",
+                    -180.0,
+                    360.0,
+                    Some(json!(0)),
+                ),
+                number(
+                    "width_degrees",
+                    "full hue range width in degrees",
+                    1.0,
+                    360.0,
+                    Some(json!(90)),
+                ),
+                number(
+                    "shift_degrees",
+                    "OKLCh degrees at full strength",
+                    -180.0,
+                    180.0,
+                    Some(json!(0)),
+                ),
+                number(
+                    "chroma_factor",
+                    "chroma multiplier at full strength",
+                    0.0,
+                    4.0,
+                    Some(json!(1)),
+                ),
+            ],
         ),
         "monochrome" => (
             "Mix weighted working RGB channels and copy the result to all three channels.",
@@ -306,7 +347,7 @@ pub(super) fn normalize_rgb_matrix(value: &Value) -> std::result::Result<Value, 
     }))))
 }
 
-pub(super) fn validate_adjustment(node: &Node) -> Result<()> {
+pub(super) fn validate_adjustment(node: &mut Node) -> Result<()> {
     let numeric = |field: &str| {
         node.params[field]
             .as_f64()
@@ -326,6 +367,11 @@ pub(super) fn validate_adjustment(node: &Node) -> Result<()> {
                 "feather",
                 "Feather must be no greater than radius",
             ));
+        }
+        "hue_grade" => {
+            let center = numeric("center_degrees").rem_euclid(360.0);
+            let center = if center == 360.0 { 0.0 } else { center };
+            node.params.insert("center_degrees".into(), json!(center));
         }
         _ => {}
     }

@@ -30,6 +30,7 @@ pub struct DescribeRequest {
 #[serde(rename_all = "snake_case")]
 pub enum PhotographicIntent {
     WarmHighlights,
+    QuietGreens,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

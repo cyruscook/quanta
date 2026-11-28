@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use quanta_core::{Error, Result, Transfer};
+use quanta_core::{Error, LEGACY_RENDERER_VERSION, Result, Transfer};
+use quanta_io::ExportColor;
 use quanta_render::OutputProfile;
 use quanta_store::Store;
 
@@ -41,14 +42,21 @@ impl Service {
                 None,
             )?;
             protect_store(&document, &destination)?;
-            let output = quanta_io::export_with_transfer(
+            let color = match (transfer, rendered.settings.renderer_version.as_str()) {
+                (Transfer::Srgb, _) => ExportColor::Srgb,
+                (Transfer::Linear, "0.0.1" | LEGACY_RENDERER_VERSION) => {
+                    ExportColor::SceneLinearSrgb
+                }
+                (Transfer::Linear, _) => ExportColor::DisplayLinearSrgb,
+            };
+            let output = quanta_io::export_with_color(
                 &manifest.source.locator,
                 &destination,
                 rendered.frame.width,
                 rendered.frame.height,
                 &rendered.pixels,
                 &request.encoding,
-                transfer,
+                color,
             )?;
             Ok(ExportResult {
                 document,

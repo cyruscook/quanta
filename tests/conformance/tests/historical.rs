@@ -258,7 +258,10 @@ async fn replay_and_migrate(archived: Historical, config: &ProcessEnvironment) {
             .as_array()
             .unwrap()
             .iter()
-            .all(|operation| operation["type"] != "rgb_matrix")
+            .all(|operation| !matches!(
+                operation["type"].as_str(),
+                Some("rgb_matrix" | "hue_grade" | "luminance_curve")
+            ))
     );
 
     let expected = &archived.reference["expected"];
@@ -365,6 +368,25 @@ async fn replay_and_migrate(archived: Historical, config: &ProcessEnvironment) {
     assert_eq!(exported["pixel_digest"], expected["pixel_digest"]);
     assert_eq!(exported["digest"], sha256(&fs::read(&destination).unwrap()));
     assert_eq!(image::image_dimensions(destination).unwrap(), (256, 320));
+
+    if historical_version == quanta_core::LEGACY_RENDERER_VERSION {
+        let destination = archived.source.with_file_name("historical-linear.tiff");
+        let exported = Transport::Cli
+            .call(
+                Command::Export,
+                json!({
+                    "document": archived.document, "revision": expected["head"],
+                    "destination": destination, "format": "tiff",
+                    "bit_depth": 16, "profile": "linear_srgb",
+                }),
+                config,
+            )
+            .await
+            .success();
+        assert_eq!(exported["profile"], "scene-linear-srgb-v1");
+        assert_eq!(exported["encoder_version"], "tiff-0.11.3/rgb-strip-v1");
+        assert_eq!(exported["digest"], sha256(&fs::read(&destination).unwrap()));
+    }
 
     let request = json!({"document": archived.document, "base_revision": expected["head"]});
     let migrated = Transport::Cli

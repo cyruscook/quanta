@@ -2650,12 +2650,13 @@
       }
     },
     "discover": {
-      "description": "Find recipe workflows by photographic intent, such as warming highlights.",
+      "description": "Find photographic workflows such as warming highlights or quieting green foliage.",
       "input_schema": {
         "$defs": {
           "PhotographicIntent": {
             "enum": [
-              "warm_highlights"
+              "warm_highlights",
+              "quiet_greens"
             ],
             "type": "string"
           }
@@ -2724,7 +2725,7 @@
                 "type": "string"
               },
               "half_strength": {
-                "description": "Optional steps for a follow-up request to halve the warmth in the same area.",
+                "description": "Optional steps that halve the adjustment while keeping the same selection.",
                 "items": {
                   "$ref": "#/$defs/IntentStep"
                 },
@@ -2741,7 +2742,11 @@
                 "$ref": "#/$defs/PhotographicIntent"
               },
               "mask_type": {
-                "type": "string"
+                "description": "Mask geometry used by the recipe, when it creates a mask.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "operation": {
                 "$ref": "#/$defs/OperationSchema"
@@ -2765,7 +2770,6 @@
               "title",
               "description",
               "operation",
-              "mask_type",
               "inputs",
               "steps",
               "half_strength",
@@ -2938,7 +2942,8 @@
           },
           "PhotographicIntent": {
             "enum": [
-              "warm_highlights"
+              "warm_highlights",
+              "quiet_greens"
             ],
             "type": "string"
           },
@@ -8741,7 +8746,7 @@
         }
       ],
       "inputs": {
-        "base_revision": "Retained revision from which to branch and sample luminance",
+        "base_revision": "Retained revision from which to branch",
         "document": "Path to an open Quanta document",
         "expected_head": "Document head observed before editing, for the save step"
       },
@@ -8924,6 +8929,199 @@
         }
       ],
       "title": "Warm the highlights"
+    },
+    {
+      "description": "Reduce the chroma of yellow-green foliage using a feathered OKLCh hue range. Adjust the center and width to match the photograph, then compare before saving.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$quiet_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "foliage_chroma",
+                "params": {
+                  "chroma_factor": 0.9
+                }
+              }
+            ]
+          },
+          "captures": {
+            "half_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$half_revision",
+            "revision": "$quiet_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step"
+      },
+      "intent": "quiet_greens",
+      "operation": {
+        "description": "Adjust hue and chroma in a feathered OKLCh hue range while holding OKLab lightness. Protect near-neutral colors.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "point",
+        "parameters": [
+          {
+            "default": 0,
+            "maximum": 360.0,
+            "minimum": -180.0,
+            "name": "center_degrees",
+            "required": false,
+            "type": "number",
+            "units": "OKLCh degrees, stored from 0 inclusive to 360 exclusive"
+          },
+          {
+            "default": 90,
+            "maximum": 360.0,
+            "minimum": 1.0,
+            "name": "width_degrees",
+            "required": false,
+            "type": "number",
+            "units": "full hue range width in degrees"
+          },
+          {
+            "default": 0,
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "name": "shift_degrees",
+            "required": false,
+            "type": "number",
+            "units": "OKLCh degrees at full strength"
+          },
+          {
+            "default": 1,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "name": "chroma_factor",
+            "required": false,
+            "type": "number",
+            "units": "chroma multiplier at full strength"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "hue_grade",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "foliage_chroma",
+                  "params": {
+                    "center_degrees": 135.0,
+                    "chroma_factor": 0.8,
+                    "width_degrees": 80.0
+                  },
+                  "type": "hue_grade",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "quiet_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$quiet_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Quiet green foliage"
     }
   ],
   "operations": [
@@ -9855,6 +10053,113 @@
       "version": 1
     },
     {
+      "description": "Adjust hue and chroma in a feathered OKLCh hue range while holding OKLab lightness. Protect near-neutral colors.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "point",
+      "parameters": [
+        {
+          "default": 0,
+          "maximum": 360.0,
+          "minimum": -180.0,
+          "name": "center_degrees",
+          "required": false,
+          "type": "number",
+          "units": "OKLCh degrees, stored from 0 inclusive to 360 exclusive"
+        },
+        {
+          "default": 90,
+          "maximum": 360.0,
+          "minimum": 1.0,
+          "name": "width_degrees",
+          "required": false,
+          "type": "number",
+          "units": "full hue range width in degrees"
+        },
+        {
+          "default": 0,
+          "maximum": 180.0,
+          "minimum": -180.0,
+          "name": "shift_degrees",
+          "required": false,
+          "type": "number",
+          "units": "OKLCh degrees at full strength"
+        },
+        {
+          "default": 1,
+          "maximum": 4.0,
+          "minimum": 0.0,
+          "name": "chroma_factor",
+          "required": false,
+          "type": "number",
+          "units": "chroma multiplier at full strength"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "light",
+      "supports_mask": true,
+      "type": "hue_grade",
+      "version": 1
+    },
+    {
       "description": "Align red and blue to green on the full source grid, using the specified radial calibration and clamped RGB sampling at sensor edges.",
       "domains": [
         "display_referred",
@@ -10100,6 +10405,93 @@
       "stage": "optics",
       "supports_mask": false,
       "type": "lens_vignette",
+      "version": 1
+    },
+    {
+      "description": "Interpolate a piecewise-linear curve on Rec.709 working luminance and scale RGB together. Use a neutral offset near zero luminance. Extend the endpoints with unit slope.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "point",
+      "parameters": [
+        {
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "name": "points",
+          "required": false,
+          "type": "curve",
+          "units": "2 to 64 [input, output] pairs, each in [0, 1], ordered by input, with inputs 0 and 1 at the endpoints"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "light",
+      "supports_mask": true,
+      "type": "luminance_curve",
       "version": 1
     },
     {

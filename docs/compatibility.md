@@ -13,6 +13,8 @@ Quanta saves edits as immutable recipes. A document names one original, each rec
 
 Use `quanta --schemas` to get the contract version, command schemas, error schema, and operation catalog. MCP publishes the same command schemas in its tool list. Consumers should tolerate added result fields and use schemas from the service they are calling. Deprecated interfaces keep their published semantics for the rest of the contract major. A removal requires a replacement or migration path and a published change notice.
 
+With a document and revision, `discover` lists workflows supported by that revision's pinned renderer. The `rgb_matrix`, `hue_grade`, and `luminance_curve` operations require renderer 2.0.0.
+
 Quanta can inspect historical recipes and dependencies even when the renderer or original image is unavailable. Use the newest service to write a document after upgrading. The compatibility bridge gives the 0.0.1 executable an isolated temporary copy of the relevant manifest entries, verified original bytes, and referenced blobs. It reads verified packed pixels back into the current service.
 
 ## Canonical recipes and identifiers

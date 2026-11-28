@@ -1,3 +1,5 @@
+use std::f64::consts::{PI, TAU};
+
 use quanta_core::{Error, Node, QResult};
 
 use crate::{
@@ -27,7 +29,9 @@ pub(crate) fn apply(
                     let weight = coverage(index);
                     if weight > 0.0 {
                         let input = [pixel[0], pixel[1], pixel[2]].map(f64::from);
-                        blend(node, pixel, adjustment.evaluate(input), weight)?;
+                        if let Some(adjusted) = adjustment.evaluate(input) {
+                            blend(node, pixel, adjusted, weight)?;
+                        }
                     }
                 }
             }
@@ -54,9 +58,11 @@ fn exposure(node: &Node, pixels: &mut [[f32; 4]], coverage: impl Fn(usize) -> f3
 enum PointAdjustment {
     Levels { black: f64, scale: f64 },
     Curve(Vec<[f64; 2]>),
+    LuminanceCurve(Vec<[f64; 2]>),
     Contrast { factor: f64, pivot: f64 },
     Saturation(f64),
     Hue { sine: f64, cosine: f64 },
+    HueGrade(HueGrade),
     Monochrome([f64; 3]),
     RgbMatrix([[f64; 3]; 3]),
 }
@@ -75,7 +81,7 @@ impl PointAdjustment {
                     scale: 1.0 / (white - black),
                 }
             }
-            "tone_curve" => {
+            "tone_curve" | "luminance_curve" => {
                 let points = parameter_value::<Vec<[f64; 2]>>(node, "points")?;
                 if points.len() < 2 || points.windows(2).any(|pair| pair[0][0] >= pair[1][0]) {
                     return Err(invalid(
@@ -87,7 +93,11 @@ impl PointAdjustment {
                 if points.iter().all(|[x, y]| x == y) {
                     return Ok(None);
                 }
-                Self::Curve(points)
+                if node.kind == "luminance_curve" {
+                    Self::LuminanceCurve(points)
+                } else {
+                    Self::Curve(points)
+                }
             }
             "contrast" => {
                 let factor = parameter("factor")?;
@@ -117,6 +127,19 @@ impl PointAdjustment {
                     cosine: libm::cos(radians),
                 }
             }
+            "hue_grade" => {
+                let shift = parameter("shift_degrees")?.to_radians();
+                let chroma_delta = parameter("chroma_factor")? - 1.0;
+                if shift == 0.0 && chroma_delta == 0.0 {
+                    return Ok(None);
+                }
+                Self::HueGrade(HueGrade {
+                    center: parameter("center_degrees")?.to_radians(),
+                    half_width: parameter("width_degrees")?.to_radians() * 0.5,
+                    shift,
+                    chroma_delta,
+                })
+            }
             "monochrome" => {
                 Self::Monochrome([parameter("red")?, parameter("green")?, parameter("blue")?])
             }
@@ -132,10 +155,11 @@ impl PointAdjustment {
         Ok(Some(adjustment))
     }
 
-    fn evaluate(&self, input: [f64; 3]) -> [f64; 3] {
-        match self {
+    fn evaluate(&self, input: [f64; 3]) -> Option<[f64; 3]> {
+        Some(match self {
             Self::Levels { black, scale } => input.map(|value| (value - black) * scale),
             Self::Curve(points) => input.map(|value| curve(points, value)),
+            Self::LuminanceCurve(points) => return luminance_curve(points, input),
             Self::Contrast { factor, pivot } => input.map(|value| pivot + (value - pivot) * factor),
             Self::Saturation(factor) => {
                 let y = dot(input, LUMA);
@@ -152,8 +176,84 @@ impl PointAdjustment {
             }
             Self::Monochrome(weights) => [dot(input, *weights); 3],
             Self::RgbMatrix(matrix) => matrix.map(|row| dot(input, row)),
-        }
+            Self::HueGrade(grade) => return grade.evaluate(input),
+        })
     }
+}
+
+struct HueGrade {
+    center: f64,
+    half_width: f64,
+    shift: f64,
+    chroma_delta: f64,
+}
+
+impl HueGrade {
+    fn evaluate(&self, rgb: [f64; 3]) -> Option<[f64; 3]> {
+        let [lightness, a, b] = linear_srgb_to_oklab(rgb);
+        let chroma = libm::hypot(a, b);
+        let relative_chroma = chroma / lightness.abs().max(0.1);
+        let neutral_fade = ((relative_chroma - 0.01) / 0.04).clamp(0.0, 1.0);
+        if neutral_fade == 0.0 {
+            return None;
+        }
+
+        let hue = libm::atan2(b, a).rem_euclid(TAU);
+        let separation = (hue - self.center).abs();
+        let distance = separation.min(TAU - separation);
+        if distance >= self.half_width {
+            return None;
+        }
+        let angular = 0.5 * (1.0 + libm::cos(PI * distance / self.half_width));
+        let neutral = neutral_fade * neutral_fade * (3.0 - 2.0 * neutral_fade);
+        let strength = angular * neutral;
+        if strength == 0.0 {
+            return None;
+        }
+
+        let shift = self.shift * strength;
+        let scale = 1.0 + self.chroma_delta * strength;
+        let (sine, cosine) = libm::sincos(shift);
+        Some(oklab_to_linear_srgb([
+            lightness,
+            scale * (a * cosine - b * sine),
+            scale * (a * sine + b * cosine),
+        ]))
+    }
+}
+
+// Standard D65 linear sRGB matrices from the OKLab definition.
+fn linear_srgb_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
+    let lms = [
+        [0.4122214708, 0.5363325363, 0.0514459929],
+        [0.2119034982, 0.6806995451, 0.1073969566],
+        [0.0883024619, 0.2817188376, 0.6299787005],
+    ]
+    .map(|row| libm::cbrt(dot(rgb, row)));
+    [
+        [0.2104542553, 0.7936177850, -0.0040720468],
+        [1.9779984951, -2.4285922050, 0.4505937099],
+        [0.0259040371, 0.7827717662, -0.8086757660],
+    ]
+    .map(|row| dot(lms, row))
+}
+
+fn oklab_to_linear_srgb(lab: [f64; 3]) -> [f64; 3] {
+    let lms = [
+        [1.0, 0.3963377774, 0.2158037573],
+        [1.0, -0.1055613458, -0.0638541728],
+        [1.0, -0.0894841775, -1.2914855480],
+    ]
+    .map(|row| {
+        let sample = dot(lab, row);
+        sample * sample * sample
+    });
+    [
+        [4.0767416621, -3.3077115913, 0.2309699292],
+        [-1.2684380046, 2.6097574011, -0.3413193965],
+        [-0.0041960863, -0.7034186147, 1.7076147010],
+    ]
+    .map(|row| dot(lms, row))
 }
 
 fn curve(points: &[[f64; 2]], value: f64) -> f64 {
@@ -169,6 +269,29 @@ fn curve(points: &[[f64; 2]], value: f64) -> f64 {
     let ([xa, ya], [xb, yb]) = (points[index - 1], points[index]);
     let fraction = (value - xa) / (xb - xa);
     ya + fraction * (yb - ya)
+}
+
+fn luminance_curve(points: &[[f64; 2]], rgb: [f64; 3]) -> Option<[f64; 3]> {
+    let luminance = dot(rgb, LUMA);
+    let mapped = curve(points, luminance);
+    let change = mapped - luminance;
+    if change == 0.0 {
+        return None;
+    }
+
+    // A signed RGB sample can have almost no luminance despite large channel values.
+    let floor = 0.000_001 * rgb.into_iter().map(f64::abs).fold(1.0, f64::max);
+    if luminance <= floor {
+        return Some(rgb.map(|channel| channel + change));
+    }
+
+    // Both the proportional and neutral adjustments reach the mapped luminance.
+    let t = ((luminance - floor) / floor).min(1.0);
+    let proportional = t * t * (3.0 - 2.0 * t);
+    let neutral = 1.0 - proportional;
+    let scale = neutral + proportional * (mapped / luminance);
+    let offset = neutral * change;
+    Some(rgb.map(|channel| channel * scale + offset))
 }
 
 fn dot(input: [f64; 3], weights: [f64; 3]) -> f64 {

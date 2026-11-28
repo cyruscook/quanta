@@ -55,11 +55,13 @@ pub struct IntentRecipe {
     pub title: &'static str,
     pub description: &'static str,
     pub operation: OperationSchema,
-    pub mask_type: &'static str,
+    /// Mask geometry used by the recipe, when it creates a mask.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_type: Option<&'static str>,
     /// Bindings supplied by the caller before running the steps.
     pub inputs: BTreeMap<&'static str, &'static str>,
     pub steps: Vec<IntentStep>,
-    /// Optional steps for a follow-up request to halve the warmth in the same area.
+    /// Optional steps that halve the adjustment while keeping the same selection.
     pub half_strength: Vec<IntentStep>,
     /// Use after selecting a candidate. Supply that ID as `selected_revision`.
     pub save: IntentStep,

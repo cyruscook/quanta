@@ -10,9 +10,21 @@ Native RAW and explicit scene-linear RGB16 TIFF use scene-linear values. JPEG an
 
 Embedded RGB or grayscale ICC in JPEG or PNG takes precedence over a raster fallback. The transform uses relative colorimetric intent and floating-point samples. A supported PNG sRGB chunk supplies sRGB directly. When only gAMA is present, Quanta uses the declared transfer with sRGB primaries and reports that assumption. Untagged JPEG and PNG default to `untagged-srgb-fallback-v1`. Explicit interpretation selectors must agree with embedded transfer and profile constraints. Malformed embedded profiles return an error.
 
-Untagged TIFF requires `srgb-v1` or, for unsigned 16-bit data, `scene-linear-srgb-v1`. A verified embedded Quanta linear sRGB ICC identifies scene-linear RGB16. Other supported RGB ICC profiles enter display-referred development through a relative-colorimetric transform. The TIFF paths accept single-plane chunky RGB or unassociated RGBA in uncompressed or Deflate strips. Deflate can use the horizontal predictor. Multi-plane photographs, associated alpha and unverified layout or compression combinations return structured errors.
+Untagged TIFF requires `srgb-v1` or, for unsigned 16-bit data, the matching `scene-linear-srgb-v1` or `display-linear-srgb-v1` interpretation. Quanta's verified scene-linear and display-linear ICC profiles identify those two signals automatically. Other supported RGB ICC profiles enter display-referred development through a relative-colorimetric transform. The TIFF paths accept single-plane chunky RGB or unassociated RGBA in uncompressed or Deflate strips. Deflate can use the horizontal predictor. Multi-plane photographs, associated alpha and unverified layout or compression combinations return structured errors.
 
 RAW probing selects the supported recording mode from container and decoder metadata. The Canon 7D uses a pinned D65 matrix and the camera's embedded capture calibration. The Raspberry Pi HQ Bayer and Adobe-converted Canon 5D Mark III linear RGB DNGs use their D65 forward matrix, with Bradford adaptation from XYZ D50 to D65. Their active-area selection, sample values, black and white levels and as-shot gains are verified against the camera corpus. Bayer data uses the reference demosaic. Linear DNG carries an interleaved sensor RGB plane. A tagged reduced preview is outside the selected DNG photographic plane. [Camera corpus](../tests/fixtures/raw/manifest.json)
+
+## Luminance curve
+
+`luminance_curve` version 1 maps linear Rec.709 luminance through `points`, the same piecewise-linear control points and unit-slope endpoint extensions as `tone_curve`. It scales the three channels by the same ratio of mapped to original luminance, preserving their proportions. For nonpositive or near-zero luminance, it adds the luminance change equally to all three channels. A smoothstep transitions between those behaviors from one to two times `0.000001 * max(1, abs(R), abs(G), abs(B))`. This keeps a black lift finite for black and signed working pixels. The operation preserves alpha and composites using the attached mask in linear RGB.
+
+## Selective hue and chroma
+
+`hue_grade` version 1 works on D65 linear sRGB using OKLab. Set `center_degrees` to the OKLCh hue angle of the input color. The angle is `atan2(b, a)` in degrees, measured from the positive a axis toward positive b. For reference, linear sRGB red, green and blue primaries have angles of about 29°, 142° and 264°. Centers from −180° to 360° are accepted and stored from 0° inclusive to 360° exclusive. [OKLab reference](https://bottosson.github.io/posts/oklab/)
+
+`width_degrees` is the full angular width, from 1° to 360°. A raised cosine feathers the strength from full at the center to zero at half the width, using the shortest distance around the hue circle. Low chroma reduces the strength independently. Quanta uses `chroma / max(abs(lightness), 0.1)` and a smoothstep between 0.01 and 0.05. Ratios at or below 0.01 receive no adjustment.
+
+`shift_degrees` moves the hue by up to 180° in either direction at full strength. `chroma_factor` scales chroma from 0 to 4 at full strength. The defaults are a 0° center, a 90° width, zero shift and a chroma factor of 1, which leaves pixels unchanged. Positive shifts increase the OKLCh angle. The adjustment holds OKLab lightness and composites using the attached mask in linear RGB. It preserves alpha and retains signed and above-white working values for the output view.
 
 ## Output view
 
@@ -26,7 +38,7 @@ Scene-linear raster sources, including explicit scene-linear TIFF, use `scene-cl
 
 ## Export settings
 
-`profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Linear-sRGB TIFF contains bounded display output with linear RGB samples and the Quanta linear sRGB ICC profile by default. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
+`profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Linear-sRGB TIFF from renderer 2.0.0 contains bounded display output. It carries the Quanta display-linear sRGB ICC by default and reopens as display-referred RGB with linear transfer. For a stripped 2.0.0 linear TIFF, pass `display-linear-srgb-v1` to `open`. Historical linear TIFF exports retain their original `scene-linear-srgb-v1` profile and stripped-file selector. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
 
 | Format | Alpha handling | Compression |
 | --- | --- | --- |

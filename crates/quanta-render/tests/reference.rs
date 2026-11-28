@@ -485,6 +485,150 @@ fn rgb_matrix_applies_row_major_coefficients_and_blends_by_mask() {
 }
 
 #[test]
+fn hue_grade_feathers_across_the_angle_seam_and_protects_other_colors() {
+    let at_359 = [0.5852836, 0.1560509, 0.268145, 0.5];
+    let chips = [
+        at_359,
+        at_359,
+        at_359,
+        [0.590209, 0.1557902, 0.2570439, 0.25], // 1°
+        [0.6076926, 0.1559984, 0.2098321, 1.0], // 10°
+        [0.5954962, 0.1798612, 0.0762133, 1.0], // 45°, outside the range
+        [0.274625; 4],                          // Neutral
+        [0.2820804, 0.2717793, 0.2741768, 1.0], // 1° with chroma below the neutral threshold
+        [4.682268, 1.248407, 2.14516, 1.0],     // 359° at twice the OKLab lightness
+        [1.520539, -0.0908985, 0.2855312, 1.0], // 1° with signed working RGB
+    ];
+    let image = raster(chips.len() as u32, 1, 1, chips.to_vec());
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let before = render(&image, &base, "base", &working(), resources).unwrap();
+    let gradient = create_mask(
+        &before.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [2.5, 0.5],
+        },
+    )
+    .unwrap();
+    let grade = base
+        .patch(&[insert(
+            "seam",
+            "hue_grade",
+            json!({"center_degrees": 0, "width_degrees": 40, "shift_degrees": 35, "chroma_factor": 0.4}),
+            Some(gradient.id.clone()),
+        )])
+        .unwrap();
+    let masks = BTreeMap::from([(gradient.id.clone(), gradient)]);
+    let result = render(
+        &image,
+        &grade,
+        "graded",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            ..resources
+        },
+    )
+    .unwrap();
+
+    for index in [0, 5, 6, 7] {
+        assert_eq!(result.pixels[index], before.pixels[index]);
+    }
+    let graded_359 = [0.4051441, 0.2345171, 0.2014937];
+    for (index, expected) in [
+        (
+            1,
+            std::array::from_fn(|i| (graded_359[i] + at_359[i]) * 0.5),
+        ),
+        (2, graded_359),
+        (3, [0.4041927, 0.2353538, 0.1982203]),
+        (4, [0.5095763, 0.198873, 0.1710502]),
+        (8, [3.241153, 1.876137, 1.61195]),
+        (9, [0.8063395, 0.1984776, 0.112831]),
+    ] {
+        for (actual, expected) in result.pixels[index][..3].iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() < 0.00001,
+                "patch {index}: {actual} vs {expected}"
+            );
+        }
+        assert_eq!(result.pixels[index][3], before.pixels[index][3]);
+    }
+}
+
+#[test]
+fn luminance_curve_preserves_rgb_ratios_and_blends_the_mapped_luminance() {
+    let chromatic = [0.25, 0.125, 0.375, 0.5];
+    let source = [
+        chromatic,
+        chromatic,
+        chromatic,
+        [0.25, 0.25, 0.25, 1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, -0.25, 0.125, 1.0],
+        [1.0, -0.2126 / 0.7152, 0.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0],
+    ];
+    let image = raster(source.len() as u32, 1, 1, source.to_vec());
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let before = render(&image, &base, "base", &working(), resources).unwrap();
+    let gradient = create_mask(
+        &before.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [2.5, 0.5],
+        },
+    )
+    .unwrap();
+    let toned = base
+        .patch(&[insert(
+            "tone",
+            "luminance_curve",
+            json!({"points": [[0, 0.125], [0.5, 0.875], [1, 1]]}),
+            Some(gradient.id.clone()),
+        )])
+        .unwrap();
+    let masks = BTreeMap::from([(gradient.id.clone(), gradient)]);
+    let after = render(
+        &image,
+        &toned,
+        "toned",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            ..resources
+        },
+    )
+    .unwrap();
+
+    let chromatic_y = 0.2126 * 0.25 + 0.7152 * 0.125 + 0.0722 * 0.375;
+    let scale = (0.125 + 1.5 * chromatic_y) / chromatic_y;
+    assert_eq!(after.pixels[0], chromatic);
+    for (index, factor) in [(1, (1.0 + scale) * 0.5), (2, scale)] {
+        let pixel = after.pixels[index];
+        for (actual, source) in pixel[..3].iter().zip(chromatic[..3].iter()) {
+            assert!((f64::from(*actual) - f64::from(*source) * factor).abs() < 0.000_001);
+        }
+        assert_eq!(pixel[3], chromatic[3]);
+    }
+    assert_eq!(after.pixels[3], [0.5, 0.5, 0.5, 1.0]);
+    assert_eq!(after.pixels[4], [0.125, 0.125, 0.125, 1.0]);
+    assert_eq!(after.pixels[5], [0.125, -0.125, 0.25, 1.0]);
+    assert_eq!(after.pixels[6], [1.125, source[6][1] + 0.125, 0.125, 1.0]);
+    assert_eq!(after.pixels[7], source[7]);
+}
+
+#[test]
 fn exif_orientation_and_scaled_crop_map_masks_back_to_the_same_source() {
     let markers = [
         [0.5, 0.5],
@@ -900,9 +1044,11 @@ fn working_adjustments_have_neutral_defaults_and_preserve_curve_headroom() {
         "exposure",
         "black_white_points",
         "tone_curve",
+        "luminance_curve",
         "contrast",
         "saturation",
         "hue",
+        "hue_grade",
         "rgb_matrix",
         "denoise",
     ];

@@ -11,33 +11,33 @@ use crate::{
 
 impl Service {
     pub fn discover(&self, request: DiscoverRequest) -> Result<DiscoverResult> {
-        let recipe = warm_highlights();
-        let (renderer_version, revision, supported) = if let Some(document) = request.document {
+        let mut recipes = intent_recipes()
+            .into_iter()
+            .filter(|recipe| request.intent.is_none_or(|intent| intent == recipe.intent))
+            .collect::<Vec<_>>();
+        let (renderer_version, revision) = if let Some(document) = request.document {
             let manifest = Store::open(&document)?.read()?;
             let revision =
                 manifest.revision(request.revision.as_deref().unwrap_or(&manifest.head))?;
-            (
-                revision.recipe.renderer_version.clone(),
-                Some(revision.id.clone()),
+            recipes.retain(|recipe| {
                 legacy::supports_operation(&revision.recipe, &recipe.operation)
                     && recipe
                         .operation
                         .domains
-                        .contains(&revision.recipe.source.interpretation.domain),
+                        .contains(&revision.recipe.source.interpretation.domain)
+            });
+            (
+                revision.recipe.renderer_version.clone(),
+                Some(revision.id.clone()),
             )
         } else if request.revision.is_some() {
             return Err(
                 Error::new("invalid_request", "A revision requires a document").field("revision"),
             );
         } else {
-            (RENDERER_VERSION.to_owned(), None, true)
+            (RENDERER_VERSION.to_owned(), None)
         };
 
-        let recipes = if supported && request.intent.is_none_or(|intent| intent == recipe.intent) {
-            vec![recipe]
-        } else {
-            Vec::new()
-        };
         Ok(DiscoverResult {
             renderer_version,
             revision,
@@ -46,24 +46,18 @@ impl Service {
     }
 }
 
-pub(crate) fn warm_highlights() -> IntentRecipe {
+pub(crate) fn intent_recipes() -> [IntentRecipe; 2] {
+    [warm_highlights(), quiet_greens()]
+}
+
+fn warm_highlights() -> IntentRecipe {
     IntentRecipe {
         intent: PhotographicIntent::WarmHighlights,
         title: "Warm the highlights",
         description: "Raise red and lower blue in bright areas with a linear RGB matrix and a feathered luminance mask from the base revision. Adjust the luminance range for the photograph and compare before saving.",
         operation: operation_schema("rgb_matrix", 1).expect("registered RGB matrix operation"),
-        mask_type: "luminance_range",
-        inputs: BTreeMap::from([
-            ("document", "Path to an open Quanta document"),
-            (
-                "base_revision",
-                "Retained revision from which to branch and sample luminance",
-            ),
-            (
-                "expected_head",
-                "Document head observed before editing, for the save step",
-            ),
-        ]),
+        mask_type: Some("luminance_range"),
+        inputs: inputs(),
         steps: vec![
             step(
                 Command::Render,
@@ -108,15 +102,69 @@ pub(crate) fn warm_highlights() -> IntentRecipe {
             ),
             compare("$warm_revision", "$half_revision"),
         ],
-        save: step(
-            Command::Save,
-            json!({
-                "document": "$document", "revision": "$selected_revision",
-                "expected_head": "$expected_head"
-            }),
-            [],
-        ),
+        save: save_selected(),
     }
+}
+
+fn quiet_greens() -> IntentRecipe {
+    IntentRecipe {
+        intent: PhotographicIntent::QuietGreens,
+        title: "Quiet green foliage",
+        description: "Reduce the chroma of yellow-green foliage using a feathered OKLCh hue range. Adjust the center and width to match the photograph, then compare before saving.",
+        operation: operation_schema("hue_grade", 1).expect("registered hue grade operation"),
+        mask_type: None,
+        inputs: inputs(),
+        steps: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision", "edits": [{
+                        "action": "insert", "node": {
+                            "id": "foliage_chroma", "type": "hue_grade", "version": 1,
+                            "params": {"center_degrees": 135.0, "width_degrees": 80.0, "chroma_factor": 0.8}
+                        }
+                    }]
+                }),
+                [("quiet_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$quiet_revision"),
+        ],
+        half_strength: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$quiet_revision", "edits": [{
+                        "action": "set", "node_id": "foliage_chroma", "params": {"chroma_factor": 0.9}
+                    }]
+                }),
+                [("half_revision", "/revision/id")],
+            ),
+            compare("$quiet_revision", "$half_revision"),
+        ],
+        save: save_selected(),
+    }
+}
+
+fn inputs() -> BTreeMap<&'static str, &'static str> {
+    BTreeMap::from([
+        ("document", "Path to an open Quanta document"),
+        ("base_revision", "Retained revision from which to branch"),
+        (
+            "expected_head",
+            "Document head observed before editing, for the save step",
+        ),
+    ])
+}
+
+fn save_selected() -> IntentStep {
+    step(
+        Command::Save,
+        json!({
+            "document": "$document", "revision": "$selected_revision",
+            "expected_head": "$expected_head"
+        }),
+        [],
+    )
 }
 
 fn compare(left: &'static str, right: &'static str) -> IntentStep {

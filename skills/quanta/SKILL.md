@@ -63,6 +63,12 @@ The returned recipe lists the `rgb_matrix` operation and a set of executable req
 
 For direct matrix editing, `rgb_matrix` v1 accepts `matrix` as three rows in RGB order, or `gains` as three diagonal values in RGB order. Both produce a canonical `matrix` in the recipe. Supply one form per edit.
 
+## Quiet green foliage
+
+Call `discover` with `intent` set to `quiet_greens` for a `hue_grade` v1 workflow. Use the same bindings and capture rules as in the highlight workflow. The recipe inserts `foliage_chroma` with a hue range centered at 135 degrees in OKLCh, a full width of 80 degrees, and a chroma factor of 0.8. The influence tapers to zero at both edges of the range. Compare the candidate with the base and adjust the center and width to match the foliage. Attach a spatial mask if the same hue occurs elsewhere and should stay unchanged.
+
+For “half as much, same foliage,” run `half_strength`. It sets the chroma factor to 0.9 while retaining the hue center, width and any attached mask. For a custom factor `f`, set the new factor to `1 + 0.5 * (f - 1)`. Use `shift_degrees` when the brief calls for changing the selected color's hue, and compare the result before saving.
+
 ## Save or deliver the selected result
 
 To persist a chosen candidate as the editable head, call `save` with the head observed when work began.

@@ -131,10 +131,10 @@ pub fn operation_schema_for_renderer(
         return Err(unavailable_renderer(renderer_version));
     }
     let legacy = renderer_version == LEGACY_RENDERER_VERSION;
-    if legacy && kind == "rgb_matrix" {
+    if legacy && matches!(kind, "rgb_matrix" | "hue_grade" | "luminance_curve") {
         return Err(Error::new(
             "unsupported_operation",
-            "RGB matrix requires the 2.0.0 renderer",
+            format!("{kind} requires the 2.0.0 renderer"),
         )
         .field("type")
         .detail("type", kind)
@@ -155,7 +155,7 @@ pub fn operation_schema_for_renderer(
         | "denoise"
         | "clone"
         | "heal" => SignalRequirement::WorkingRgb,
-        "rgb_matrix" => SignalRequirement::LinearWorkingRgb,
+        "rgb_matrix" | "hue_grade" | "luminance_curve" => SignalRequirement::LinearWorkingRgb,
         "lens_distortion" | "crop" | "rotate" | "flip" | "straighten" | "perspective" => {
             SignalRequirement::GeometryRgb
         }
