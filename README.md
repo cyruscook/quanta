@@ -54,7 +54,7 @@ Quanta verifies the source fingerprint, decodes photographic plane zero and deve
 | RAW input | Canon EOS 7D full-resolution 14-bit Bayer CR2, Raspberry Pi HQ IMX477 12-bit mosaiced DNG, Canon EOS 5D Mark III Adobe-converted 16-bit uncompressed linear DNG and the two Quanta reference DNG modes. |
 | Delivery | JPEG8 sRGB with white composite and 4:4:4 sampling, PNG8/16 sRGB, TIFF8/16 sRGB and TIFF16 scene-linear sRGB. PNG and TIFF can preserve straight alpha. Select metadata and compression in the export request. |
 | Processor | Reference qualification uses Linux x86-64 CPU builds. Decoding accepts up to 64 million pixels. |
-| Segmentation | Built-in point-guided CPU inference materializes masks for offline replay. SAM 3.1 is an optional separately installed CUDA integration. |
+| Segmentation | `cpu-point-v2` is qualified for point-guided binary masks on Linux x86-64. `cpu-point-v1` remains available. Saved masks replay offline. SAM 3.1 is an optional CUDA integration. [Model results](crates/quanta-ml/README.md) |
 
 The bundled lens calibration covers the Canon EF-S 17–55 mm at 17 mm, f/2.8 and 10 m on the recorded 1.622 crop-factor geometry. Its profile ID is `canon-efs-17-55-17-f28-10m-v1`.
 

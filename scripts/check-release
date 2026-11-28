@@ -12,7 +12,8 @@ python3 tests/fixtures/raw/fetch_large.py "$QUANTA_RAW_CACHE"
 cargo build --workspace --release --locked
 cargo test --workspace --release --locked
 cargo test -p quanta-io --release --locked --test verified_raw -- --ignored
-cargo run -p quanta-ml --release --locked --example cpu_point_release
+cargo run -p quanta-ml --release --locked --example cpu_point_release \
+  | tee target/qualification/segmentation.jsonl
 scripts/check-parser-limits target/release/quanta
 "${QUANTA_READER_PYTHON:-python3}" scripts/check-delivery target/release/quanta --raw-cache "$QUANTA_RAW_CACHE"
 scripts/smoke-install target/release .
