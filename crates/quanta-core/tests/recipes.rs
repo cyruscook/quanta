@@ -1,5 +1,7 @@
 use quanta_core::{
-    Alpha, Edit, InputDomain, Interpretation, Recipe, Revision, SourceIdentity, Transfer,
+    Alpha, Baseline, Edit, GridSpace, InputDomain, Interpretation, LEGACY_RENDERER_VERSION, Node,
+    PlanStepKind, Primaries, Recipe, Revision, SignalConversion, SignalIntent, SourceIdentity,
+    Transfer, ViewTransform, WhitePoint, operation_schema, operation_schema_for_renderer,
 };
 use serde_json::{Value, json};
 
@@ -114,4 +116,249 @@ fn operations_report_unsupported_domain_or_unknown_parameter() {
     assert_eq!(error.code, "invalid_parameter");
     assert_eq!(error.field.as_deref(), Some("params.gain"));
     assert_eq!(error.node_id.as_deref(), Some("light"));
+}
+
+#[test]
+fn resolves_display_light_operations_and_geometry_in_plan_order() {
+    let base = recipe(InputDomain::DisplayReferred, 6);
+    let candidate = base
+        .patch(&[
+            edit(json!({
+                "action": "insert",
+                "node": {"id": "light", "type": "exposure", "version": 1, "mask": "retained-mask"}
+            })),
+            edit(json!({
+                "action": "insert",
+                "node": {"id": "crop", "type": "crop", "version": 1,
+                         "params": {"width": 20, "height": 30}}
+            })),
+            edit(json!({
+                "action": "insert",
+                "node": {"id": "finish", "type": "sharpen", "version": 1}
+            })),
+        ])
+        .unwrap();
+    let plan = candidate.resolve_plan().unwrap();
+    assert_eq!(plan.source.transfer, Transfer::Srgb);
+    assert_eq!(plan.working.transfer, Transfer::Linear);
+    assert_eq!(plan.working.intent, SignalIntent::Display);
+    assert_eq!(plan.working.primaries, Some(Primaries::Srgb));
+    assert_eq!(plan.working.white_point, Some(WhitePoint::D65));
+    assert_eq!(plan.output.transfer, Transfer::Srgb);
+    assert_eq!(plan.view, ViewTransform::Srgb);
+
+    let [raster, decode, light, orient, crop, view, sharpen, encode] = plan.steps.as_slice() else {
+        panic!("unexpected step list: {:?}", plan.steps);
+    };
+    assert!(matches!(
+        raster.kind,
+        PlanStepKind::Conversion {
+            conversion: SignalConversion::RasterToWorking
+        }
+    ));
+    assert!(matches!(
+        decode.kind,
+        PlanStepKind::Conversion {
+            conversion: SignalConversion::SrgbDecode
+        }
+    ));
+    assert!(matches!(
+        &light.kind,
+        PlanStepKind::Operation { node, .. } if node.params["ev"] == json!(0.0)
+    ));
+    assert!(light.dependencies.contains("retained-mask"));
+    assert_eq!(light.input_grid.space, GridSpace::Source);
+    assert!(matches!(
+        orient.kind,
+        PlanStepKind::Orient { orientation: 6 }
+    ));
+    assert_eq!(orient.output_grid.space, GridSpace::Canvas);
+    assert_eq!((crop.input_grid.width, crop.input_grid.height), (40, 80));
+    assert_eq!((crop.output_grid.width, crop.output_grid.height), (20, 30));
+    assert!(matches!(
+        view.kind,
+        PlanStepKind::View {
+            transform: ViewTransform::Srgb
+        }
+    ));
+    assert_eq!(sharpen.input.transfer, Transfer::Linear);
+    assert!(matches!(
+        encode.kind,
+        PlanStepKind::Conversion {
+            conversion: SignalConversion::SrgbEncode
+        }
+    ));
+    for pair in plan.steps.windows(2) {
+        assert_eq!(pair[0].output, pair[1].input);
+        assert_eq!(pair[0].output_grid, pair[1].input_grid);
+    }
+}
+
+#[test]
+fn raw_plan_keeps_sensor_operations_before_calibration_and_view() {
+    let mut base = recipe(InputDomain::Raw, 1);
+    base.source.interpretation.transfer = Transfer::Linear;
+    base.source.interpretation.profile = "camera-v1:camera-calibration-digest".into();
+    base.dependencies.insert("camera-calibration-digest".into());
+    let candidate = base
+        .patch(&[edit(json!({
+            "action": "insert",
+            "node": {"id": "balance", "type": "white_balance", "version": 1}
+        }))])
+        .unwrap();
+    let plan = candidate.resolve_plan().unwrap();
+    assert_eq!(plan.source.intent, SignalIntent::Sensor);
+    assert_eq!(plan.source.primaries, None);
+    assert_eq!(plan.working.intent, SignalIntent::Scene);
+    assert_eq!(plan.output.intent, SignalIntent::Display);
+    assert_eq!(plan.view.as_str(), "raw-sdr-v1");
+    let [sensor, balance, camera, _, view, _] = plan.steps.as_slice() else {
+        panic!("unexpected step list: {:?}", plan.steps);
+    };
+    assert!(matches!(
+        sensor.kind,
+        PlanStepKind::Conversion {
+            conversion: SignalConversion::SensorToCamera
+        }
+    ));
+    assert!(matches!(&balance.kind, PlanStepKind::Operation { node, .. } if node.id == "balance"));
+    assert_eq!(balance.input.intent, SignalIntent::Sensor);
+    assert!(matches!(
+        camera.kind,
+        PlanStepKind::Conversion {
+            conversion: SignalConversion::CameraToWorking
+        }
+    ));
+    assert_eq!(camera.output, plan.working);
+    assert!(camera.dependencies.contains("camera-calibration-digest"));
+    assert_eq!(view.input, plan.working);
+    assert_eq!(view.output.transfer, Transfer::Linear);
+}
+
+#[test]
+fn historical_display_recipes_stay_encoded_and_immutable() {
+    let mut base = recipe(InputDomain::DisplayReferred, 1);
+    base.renderer_version = LEGACY_RENDERER_VERSION.into();
+    base.baseline =
+        Baseline::for_renderer(InputDomain::DisplayReferred, LEGACY_RENDERER_VERSION).unwrap();
+    base.operations.push(
+        serde_json::from_value::<Node>(json!({
+            "id": "light", "type": "exposure", "version": 1, "params": {"ev": 1.0}
+        }))
+        .unwrap(),
+    );
+    let plan = base.resolve_plan().unwrap();
+    assert_eq!(plan.working.transfer, Transfer::Srgb);
+    assert_eq!(plan.recipe.digest(), base.digest());
+    assert_eq!(base.patch(&[]).unwrap_err().code, "migration_required");
+}
+
+#[test]
+fn operation_discovery_declares_renderer_specific_signal_constraints() {
+    let raw_balance = operation_schema("white_balance", 1).unwrap();
+    let [balance] = raw_balance.signal_contracts.as_slice() else {
+        panic!("white balance requires one source domain");
+    };
+    assert_eq!(balance.source_domain, InputDomain::Raw);
+    assert_eq!(balance.input.intent, SignalIntent::Sensor);
+    assert_eq!(balance.input, balance.output);
+
+    let matrix = operation_schema("rgb_matrix", 1).unwrap();
+    assert_eq!(matrix.signal_contracts.len(), 3);
+    for contract in matrix.signal_contracts {
+        assert_eq!(contract.input.transfer, Transfer::Linear);
+        assert_eq!(contract.input.primaries, Some(Primaries::Srgb));
+        assert_eq!(contract.input.white_point, Some(WhitePoint::D65));
+        assert_eq!(contract.input, contract.output);
+        assert_eq!(contract.grid, GridSpace::Source);
+    }
+
+    let sharpen = operation_schema("sharpen", 1).unwrap();
+    for contract in sharpen.signal_contracts {
+        assert_eq!(contract.input.intent, SignalIntent::Display);
+        assert_eq!(contract.input.transfer, Transfer::Linear);
+        assert_eq!(contract.grid, GridSpace::Canvas);
+    }
+    let legacy_exposure =
+        operation_schema_for_renderer("exposure", 1, LEGACY_RENDERER_VERSION).unwrap();
+    let jpeg = legacy_exposure
+        .signal_contracts
+        .iter()
+        .find(|contract| contract.source_domain == InputDomain::DisplayReferred)
+        .unwrap();
+    assert_eq!(jpeg.input.transfer, Transfer::Srgb);
+    assert_eq!(
+        operation_schema_for_renderer("rgb_matrix", 1, LEGACY_RENDERER_VERSION)
+            .unwrap_err()
+            .code,
+        "unsupported_operation"
+    );
+}
+
+#[test]
+fn rgb_matrix_normalizes_gains_and_keeps_the_node_editable() {
+    let base = recipe(InputDomain::SceneLinear, 1);
+    let insert = |params: Value| {
+        base.patch(&[edit(json!({
+            "action": "insert",
+            "node": {"id": "warmth", "type": "rgb_matrix", "version": 1, "params": params, "mask": "highlights"}
+        }))])
+        .unwrap()
+    };
+    let identity = insert(json!({}));
+    assert_eq!(
+        identity.digest(),
+        insert(json!({"gains": [1, 1, 1]})).digest()
+    );
+    let gains = insert(json!({"gains": [1.125, 1, 0.875]}));
+    let matrix = insert(json!({"matrix": [[1.125, -0.0, 0], [0, 1, 0], [0, 0, 0.875]]}));
+    assert_eq!(gains, matrix);
+    assert_eq!(gains.digest(), matrix.digest());
+    assert!(!gains.operations[0].params.contains_key("gains"));
+
+    let softened = gains
+        .patch(&[edit(json!({
+            "action": "set", "node_id": "warmth", "params": {"gains": [1.0625, 1, 0.9375]}
+        }))])
+        .unwrap();
+    let node = &softened.operations[0];
+    assert_eq!(node.id, "warmth");
+    assert_eq!(node.mask.as_deref(), Some("highlights"));
+    assert_eq!(
+        node.params["matrix"],
+        json!([[1.0625, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.9375]])
+    );
+}
+
+#[test]
+fn rgb_matrix_rejects_invalid_parameters() {
+    let base = recipe(InputDomain::SceneLinear, 1);
+    for (params, field) in [
+        (json!({"matrix": [[1, 0, 0], [0, 1, 0]]}), "params.matrix"),
+        (
+            json!({"matrix": [[1, 0, 0, 0], [0, 1, 0], [0, 0, 1]]}),
+            "params.matrix",
+        ),
+        (
+            json!({"matrix": [[f64::INFINITY, 0, 0], [0, 1, 0], [0, 0, 1]]}),
+            "params.matrix",
+        ),
+        (json!({"gains": [1, 2]}), "params.gains"),
+        (json!({"gains": [1, 2, 3, 4]}), "params.gains"),
+        (json!({"gains": [1, f64::NAN, 3]}), "params.gains"),
+        (
+            json!({"matrix": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "gains": [1, 1, 1]}),
+            "params.gains",
+        ),
+    ] {
+        let error = base
+            .patch(&[edit(json!({
+                "action": "insert",
+                "node": {"id": "grade", "type": "rgb_matrix", "version": 1, "params": params}
+            }))])
+            .unwrap_err();
+        assert_eq!(error.code, "invalid_parameter");
+        assert_eq!(error.field.as_deref(), Some(field));
+        assert_eq!(error.node_id.as_deref(), Some("grade"));
+    }
 }

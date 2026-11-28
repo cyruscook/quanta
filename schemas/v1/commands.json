@@ -1143,7 +1143,7 @@
       }
     },
     "describe": {
-      "description": "Inspect a document, recipe, dependencies, and supported operations.",
+      "description": "Inspect a document, its resolved execution plan, and supported operations.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1400,6 +1400,13 @@
                 "type": "object"
               }
             ]
+          },
+          "GridSpace": {
+            "enum": [
+              "source",
+              "canvas"
+            ],
+            "type": "string"
           },
           "InferenceRecord": {
             "properties": {
@@ -1990,6 +1997,12 @@
                 },
                 "type": "array"
               },
+              "signal_contracts": {
+                "items": {
+                  "$ref": "#/$defs/OperationSignalContract"
+                },
+                "type": "array"
+              },
               "stage": {
                 "$ref": "#/$defs/Stage"
               },
@@ -2014,6 +2027,30 @@
               "supports_mask",
               "neighborhood",
               "parameters"
+            ],
+            "type": "object"
+          },
+          "OperationSignalContract": {
+            "description": "Accepted state and resulting state for one source interpretation on the default sRGB route.",
+            "properties": {
+              "grid": {
+                "$ref": "#/$defs/GridSpace"
+              },
+              "input": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "output": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "source_domain": {
+                "$ref": "#/$defs/InputDomain"
+              }
+            },
+            "required": [
+              "source_domain",
+              "input",
+              "output",
+              "grid"
             ],
             "type": "object"
           },
@@ -2075,7 +2112,152 @@
               "enum",
               "point",
               "curve",
+              "rgb_matrix",
+              "rgb_gains",
               "text"
+            ],
+            "type": "string"
+          },
+          "PlanGrid": {
+            "description": "Full-resolution pixel grid, with continuous coordinates measured from its top-left edge.",
+            "properties": {
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "space": {
+                "$ref": "#/$defs/GridSpace"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "space",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "PlanStep": {
+            "oneOf": [
+              {
+                "properties": {
+                  "node": {
+                    "$ref": "#/$defs/Node"
+                  },
+                  "stage": {
+                    "$ref": "#/$defs/Stage"
+                  },
+                  "type": {
+                    "const": "operation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "node",
+                  "stage"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "conversion": {
+                    "$ref": "#/$defs/SignalConversion"
+                  },
+                  "type": {
+                    "const": "conversion",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "conversion"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "orientation": {
+                    "format": "uint8",
+                    "maximum": 255,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "orient",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "orientation"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "transform": {
+                    "$ref": "#/$defs/ViewTransform"
+                  },
+                  "type": {
+                    "const": "view",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "transform"
+                ],
+                "type": "object"
+              }
+            ],
+            "properties": {
+              "dependencies": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "geometry": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/GeometryStep"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "input": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "input_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              },
+              "output": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "output_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              }
+            },
+            "required": [
+              "input",
+              "output",
+              "input_grid",
+              "output_grid"
+            ],
+            "type": "object"
+          },
+          "Primaries": {
+            "enum": [
+              "srgb"
             ],
             "type": "string"
           },
@@ -2114,6 +2296,63 @@
             ],
             "type": "object"
           },
+          "ResolvedPlan": {
+            "description": "Validated recipe execution at full resolution with the default sRGB delivery route.\nRender requests may apply a viewport or select working or linear output instead.",
+            "properties": {
+              "dependencies": {
+                "description": "Recipe-wide pins include color profiles and retained mask and revision data.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "output": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "output_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              },
+              "renderer_version": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/SignalState",
+                "description": "State of the samples supplied by the decoder after any embedded ICC conversion."
+              },
+              "source_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              },
+              "steps": {
+                "items": {
+                  "$ref": "#/$defs/PlanStep"
+                },
+                "type": "array"
+              },
+              "view": {
+                "$ref": "#/$defs/ViewTransform"
+              },
+              "view_description": {
+                "type": "string"
+              },
+              "working": {
+                "$ref": "#/$defs/SignalState"
+              }
+            },
+            "required": [
+              "renderer_version",
+              "source",
+              "working",
+              "output",
+              "source_grid",
+              "output_grid",
+              "view",
+              "view_description",
+              "steps",
+              "dependencies"
+            ],
+            "type": "object"
+          },
           "Revision": {
             "properties": {
               "id": {
@@ -2137,6 +2376,83 @@
               "parent",
               "recipe",
               "recipe_digest"
+            ],
+            "type": "object"
+          },
+          "SignalConversion": {
+            "oneOf": [
+              {
+                "enum": [
+                  "srgb_encode",
+                  "srgb_decode"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "raster_to_working",
+                "description": "Unassociate alpha and supply opaque alpha when the raster has no alpha channel.",
+                "type": "string"
+              },
+              {
+                "const": "sensor_to_camera",
+                "description": "Normalize the selected RAW active area and demosaic if the source is Bayer.",
+                "type": "string"
+              },
+              {
+                "const": "camera_to_working",
+                "description": "Convert calibrated camera RGB through the pinned camera matrix into scene-linear sRGB.",
+                "type": "string"
+              }
+            ]
+          },
+          "SignalIntent": {
+            "description": "Intent survives a change of transfer function. Display-linear RGB remains display-referred.",
+            "enum": [
+              "sensor",
+              "scene",
+              "display"
+            ],
+            "type": "string"
+          },
+          "SignalState": {
+            "properties": {
+              "alpha": {
+                "$ref": "#/$defs/Alpha"
+              },
+              "intent": {
+                "$ref": "#/$defs/SignalIntent"
+              },
+              "primaries": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Primaries"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Camera samples have no standard RGB primaries or reference white."
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              },
+              "white_point": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WhitePoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "intent",
+              "primaries",
+              "white_point",
+              "transfer",
+              "alpha"
             ],
             "type": "object"
           },
@@ -2200,6 +2516,21 @@
             "enum": [
               "srgb",
               "linear"
+            ],
+            "type": "string"
+          },
+          "ViewTransform": {
+            "enum": [
+              "srgb",
+              "scene-clip-v1",
+              "raw-clip-v1",
+              "raw-sdr-v1"
+            ],
+            "type": "string"
+          },
+          "WhitePoint": {
+            "enum": [
+              "D65"
             ],
             "type": "string"
           }
@@ -2274,6 +2605,17 @@
           "renderer_version": {
             "type": "string"
           },
+          "resolved_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ResolvedPlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Full-resolution plan for revisions supported by a built-in renderer."
+          },
           "revision": {
             "$ref": "#/$defs/Revision"
           },
@@ -2304,6 +2646,409 @@
           "lens_calibrations"
         ],
         "title": "DescribeResult",
+        "type": "object"
+      }
+    },
+    "discover": {
+      "description": "Find recipe workflows by photographic intent, such as warming highlights.",
+      "input_schema": {
+        "$defs": {
+          "PhotographicIntent": {
+            "enum": [
+              "warm_highlights"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "description": "Optionally limit discovery to the renderer of a retained document revision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PhotographicIntent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to all available intent recipes."
+          },
+          "revision": {
+            "description": "Defaults to the document head. Requires a document.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "DiscoverRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_discover",
+      "output_schema": {
+        "$defs": {
+          "Alpha": {
+            "enum": [
+              "none",
+              "straight",
+              "premultiplied"
+            ],
+            "type": "string"
+          },
+          "GridSpace": {
+            "enum": [
+              "source",
+              "canvas"
+            ],
+            "type": "string"
+          },
+          "InputDomain": {
+            "enum": [
+              "display_referred",
+              "scene_linear",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "IntentRecipe": {
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "half_strength": {
+                "description": "Optional steps for a follow-up request to halve the warmth in the same area.",
+                "items": {
+                  "$ref": "#/$defs/IntentStep"
+                },
+                "type": "array"
+              },
+              "inputs": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Bindings supplied by the caller before running the steps.",
+                "type": "object"
+              },
+              "intent": {
+                "$ref": "#/$defs/PhotographicIntent"
+              },
+              "mask_type": {
+                "type": "string"
+              },
+              "operation": {
+                "$ref": "#/$defs/OperationSchema"
+              },
+              "save": {
+                "$ref": "#/$defs/IntentStep",
+                "description": "Use after selecting a candidate. Supply that ID as `selected_revision`."
+              },
+              "steps": {
+                "items": {
+                  "$ref": "#/$defs/IntentStep"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "intent",
+              "title",
+              "description",
+              "operation",
+              "mask_type",
+              "inputs",
+              "steps",
+              "half_strength",
+              "save"
+            ],
+            "type": "object"
+          },
+          "IntentStep": {
+            "properties": {
+              "arguments": {
+                "description": "Pass as the command body after substituting entire strings starting with `$`."
+              },
+              "captures": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Bind variable names to JSON Pointers in the result body.",
+                "type": "object"
+              },
+              "command": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "command",
+              "arguments"
+            ],
+            "type": "object"
+          },
+          "OperationSchema": {
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "domains": {
+                "items": {
+                  "$ref": "#/$defs/InputDomain"
+                },
+                "type": "array"
+              },
+              "neighborhood": {
+                "type": "string"
+              },
+              "parameters": {
+                "items": {
+                  "$ref": "#/$defs/ParameterSchema"
+                },
+                "type": "array"
+              },
+              "signal_contracts": {
+                "items": {
+                  "$ref": "#/$defs/OperationSignalContract"
+                },
+                "type": "array"
+              },
+              "stage": {
+                "$ref": "#/$defs/Stage"
+              },
+              "supports_mask": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "version",
+              "description",
+              "domains",
+              "stage",
+              "supports_mask",
+              "neighborhood",
+              "parameters"
+            ],
+            "type": "object"
+          },
+          "OperationSignalContract": {
+            "description": "Accepted state and resulting state for one source interpretation on the default sRGB route.",
+            "properties": {
+              "grid": {
+                "$ref": "#/$defs/GridSpace"
+              },
+              "input": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "output": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "source_domain": {
+                "$ref": "#/$defs/InputDomain"
+              }
+            },
+            "required": [
+              "source_domain",
+              "input",
+              "output",
+              "grid"
+            ],
+            "type": "object"
+          },
+          "ParameterSchema": {
+            "properties": {
+              "default": true,
+              "maximum": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "minimum": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "multiple_of": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "type": {
+                "$ref": "#/$defs/ParameterType"
+              },
+              "units": {
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "units",
+              "required"
+            ],
+            "type": "object"
+          },
+          "ParameterType": {
+            "enum": [
+              "number",
+              "integer",
+              "enum",
+              "point",
+              "curve",
+              "rgb_matrix",
+              "rgb_gains",
+              "text"
+            ],
+            "type": "string"
+          },
+          "PhotographicIntent": {
+            "enum": [
+              "warm_highlights"
+            ],
+            "type": "string"
+          },
+          "Primaries": {
+            "enum": [
+              "srgb"
+            ],
+            "type": "string"
+          },
+          "SignalIntent": {
+            "description": "Intent survives a change of transfer function. Display-linear RGB remains display-referred.",
+            "enum": [
+              "sensor",
+              "scene",
+              "display"
+            ],
+            "type": "string"
+          },
+          "SignalState": {
+            "properties": {
+              "alpha": {
+                "$ref": "#/$defs/Alpha"
+              },
+              "intent": {
+                "$ref": "#/$defs/SignalIntent"
+              },
+              "primaries": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Primaries"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Camera samples have no standard RGB primaries or reference white."
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              },
+              "white_point": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WhitePoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "intent",
+              "primaries",
+              "white_point",
+              "transfer",
+              "alpha"
+            ],
+            "type": "object"
+          },
+          "Stage": {
+            "enum": [
+              "sensor",
+              "sensor_recovery",
+              "optics",
+              "light",
+              "detail",
+              "projection",
+              "geometry",
+              "output"
+            ],
+            "type": "string"
+          },
+          "Transfer": {
+            "enum": [
+              "srgb",
+              "linear"
+            ],
+            "type": "string"
+          },
+          "WhitePoint": {
+            "enum": [
+              "D65"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "recipes": {
+            "items": {
+              "$ref": "#/$defs/IntentRecipe"
+            },
+            "type": "array"
+          },
+          "renderer_version": {
+            "type": "string"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "renderer_version",
+          "recipes"
+        ],
+        "title": "DiscoverResult",
         "type": "object"
       }
     },
@@ -5666,6 +6411,13 @@
               }
             ]
           },
+          "GridSpace": {
+            "enum": [
+              "source",
+              "canvas"
+            ],
+            "type": "string"
+          },
           "InferenceRecord": {
             "properties": {
               "mask_ids": {
@@ -6255,6 +7007,12 @@
                 },
                 "type": "array"
               },
+              "signal_contracts": {
+                "items": {
+                  "$ref": "#/$defs/OperationSignalContract"
+                },
+                "type": "array"
+              },
               "stage": {
                 "$ref": "#/$defs/Stage"
               },
@@ -6279,6 +7037,30 @@
               "supports_mask",
               "neighborhood",
               "parameters"
+            ],
+            "type": "object"
+          },
+          "OperationSignalContract": {
+            "description": "Accepted state and resulting state for one source interpretation on the default sRGB route.",
+            "properties": {
+              "grid": {
+                "$ref": "#/$defs/GridSpace"
+              },
+              "input": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "output": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "source_domain": {
+                "$ref": "#/$defs/InputDomain"
+              }
+            },
+            "required": [
+              "source_domain",
+              "input",
+              "output",
+              "grid"
             ],
             "type": "object"
           },
@@ -6340,7 +7122,152 @@
               "enum",
               "point",
               "curve",
+              "rgb_matrix",
+              "rgb_gains",
               "text"
+            ],
+            "type": "string"
+          },
+          "PlanGrid": {
+            "description": "Full-resolution pixel grid, with continuous coordinates measured from its top-left edge.",
+            "properties": {
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "space": {
+                "$ref": "#/$defs/GridSpace"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "space",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          },
+          "PlanStep": {
+            "oneOf": [
+              {
+                "properties": {
+                  "node": {
+                    "$ref": "#/$defs/Node"
+                  },
+                  "stage": {
+                    "$ref": "#/$defs/Stage"
+                  },
+                  "type": {
+                    "const": "operation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "node",
+                  "stage"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "conversion": {
+                    "$ref": "#/$defs/SignalConversion"
+                  },
+                  "type": {
+                    "const": "conversion",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "conversion"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "orientation": {
+                    "format": "uint8",
+                    "maximum": 255,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "orient",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "orientation"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "transform": {
+                    "$ref": "#/$defs/ViewTransform"
+                  },
+                  "type": {
+                    "const": "view",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "transform"
+                ],
+                "type": "object"
+              }
+            ],
+            "properties": {
+              "dependencies": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "geometry": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/GeometryStep"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "input": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "input_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              },
+              "output": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "output_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              }
+            },
+            "required": [
+              "input",
+              "output",
+              "input_grid",
+              "output_grid"
+            ],
+            "type": "object"
+          },
+          "Primaries": {
+            "enum": [
+              "srgb"
             ],
             "type": "string"
           },
@@ -6379,6 +7306,63 @@
             ],
             "type": "object"
           },
+          "ResolvedPlan": {
+            "description": "Validated recipe execution at full resolution with the default sRGB delivery route.\nRender requests may apply a viewport or select working or linear output instead.",
+            "properties": {
+              "dependencies": {
+                "description": "Recipe-wide pins include color profiles and retained mask and revision data.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "output": {
+                "$ref": "#/$defs/SignalState"
+              },
+              "output_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              },
+              "renderer_version": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/SignalState",
+                "description": "State of the samples supplied by the decoder after any embedded ICC conversion."
+              },
+              "source_grid": {
+                "$ref": "#/$defs/PlanGrid"
+              },
+              "steps": {
+                "items": {
+                  "$ref": "#/$defs/PlanStep"
+                },
+                "type": "array"
+              },
+              "view": {
+                "$ref": "#/$defs/ViewTransform"
+              },
+              "view_description": {
+                "type": "string"
+              },
+              "working": {
+                "$ref": "#/$defs/SignalState"
+              }
+            },
+            "required": [
+              "renderer_version",
+              "source",
+              "working",
+              "output",
+              "source_grid",
+              "output_grid",
+              "view",
+              "view_description",
+              "steps",
+              "dependencies"
+            ],
+            "type": "object"
+          },
           "Revision": {
             "properties": {
               "id": {
@@ -6402,6 +7386,83 @@
               "parent",
               "recipe",
               "recipe_digest"
+            ],
+            "type": "object"
+          },
+          "SignalConversion": {
+            "oneOf": [
+              {
+                "enum": [
+                  "srgb_encode",
+                  "srgb_decode"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "raster_to_working",
+                "description": "Unassociate alpha and supply opaque alpha when the raster has no alpha channel.",
+                "type": "string"
+              },
+              {
+                "const": "sensor_to_camera",
+                "description": "Normalize the selected RAW active area and demosaic if the source is Bayer.",
+                "type": "string"
+              },
+              {
+                "const": "camera_to_working",
+                "description": "Convert calibrated camera RGB through the pinned camera matrix into scene-linear sRGB.",
+                "type": "string"
+              }
+            ]
+          },
+          "SignalIntent": {
+            "description": "Intent survives a change of transfer function. Display-linear RGB remains display-referred.",
+            "enum": [
+              "sensor",
+              "scene",
+              "display"
+            ],
+            "type": "string"
+          },
+          "SignalState": {
+            "properties": {
+              "alpha": {
+                "$ref": "#/$defs/Alpha"
+              },
+              "intent": {
+                "$ref": "#/$defs/SignalIntent"
+              },
+              "primaries": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Primaries"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Camera samples have no standard RGB primaries or reference white."
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              },
+              "white_point": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WhitePoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "intent",
+              "primaries",
+              "white_point",
+              "transfer",
+              "alpha"
             ],
             "type": "object"
           },
@@ -6465,6 +7526,21 @@
             "enum": [
               "srgb",
               "linear"
+            ],
+            "type": "string"
+          },
+          "ViewTransform": {
+            "enum": [
+              "srgb",
+              "scene-clip-v1",
+              "raw-clip-v1",
+              "raw-sdr-v1"
+            ],
+            "type": "string"
+          },
+          "WhitePoint": {
+            "enum": [
+              "D65"
             ],
             "type": "string"
           }
@@ -6538,6 +7614,17 @@
           },
           "renderer_version": {
             "type": "string"
+          },
+          "resolved_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ResolvedPlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Full-resolution plan for revisions supported by a built-in renderer."
           },
           "revision": {
             "$ref": "#/$defs/Revision"
@@ -7603,6 +8690,242 @@
     "title": "ErrorEnvelope",
     "type": "object"
   },
+  "intent_recipes": [
+    {
+      "description": "Raise red and lower blue in bright areas with a linear RGB matrix and a feathered luminance mask from the base revision. Adjust the luminance range for the photograph and compare before saving.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$warm_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "highlight_warmth",
+                "params": {
+                  "matrix": [
+                    [
+                      1.03,
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      0.0,
+                      1.0,
+                      0.0
+                    ],
+                    [
+                      0.0,
+                      0.0,
+                      0.97
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          "captures": {
+            "half_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$half_revision",
+            "revision": "$warm_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch and sample luminance",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step"
+      },
+      "intent": "warm_highlights",
+      "mask_type": "luminance_range",
+      "operation": {
+        "description": "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "point",
+        "parameters": [
+          {
+            "default": [
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "name": "matrix",
+            "required": false,
+            "type": "rgb_matrix",
+            "units": "3 rows of 3 finite coefficients in RGB order, one row per output channel"
+          },
+          {
+            "name": "gains",
+            "required": false,
+            "type": "rgb_gains",
+            "units": "3 finite diagonal multipliers [red, green, blue] stored as a matrix"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "rgb_matrix",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "frame": "/frame/id"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "geometry": {
+              "feather": 0.1,
+              "max": 4.0,
+              "min": 0.55,
+              "type": "luminance_range",
+              "upstream_revision": "$base_revision"
+            }
+          },
+          "captures": {
+            "mask": "/mask/id"
+          },
+          "command": "mask"
+        },
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "highlight_warmth",
+                  "mask": "$mask",
+                  "params": {
+                    "gains": [
+                      1.06,
+                      1.0,
+                      0.94
+                    ]
+                  },
+                  "type": "rgb_matrix",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "warm_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$warm_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Warm the highlights"
+    }
+  ],
   "operations": [
     {
       "description": "Remap black and white levels to zero and one in working RGB without clipping.",
@@ -7630,6 +8953,62 @@
           "required": false,
           "type": "number",
           "units": "working RGB"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "light",
@@ -7697,6 +9076,62 @@
           "units": "blend fraction"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "detail",
       "supports_mask": true,
       "type": "clone",
@@ -7728,6 +9163,62 @@
           "required": false,
           "type": "number",
           "units": "working RGB"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "light",
@@ -7779,6 +9270,62 @@
           "units": "pixels"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "geometry",
       "supports_mask": false,
       "type": "crop",
@@ -7822,13 +9369,69 @@
           "units": "blend fraction"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "detail",
       "supports_mask": true,
       "type": "denoise",
       "version": 1
     },
     {
-      "description": "Scale RGB by 2 raised to EV in the working domain, then blend by mask coverage.",
+      "description": "Scale linear working RGB by 2 raised to EV and blend by mask coverage.",
       "domains": [
         "display_referred",
         "scene_linear",
@@ -7844,6 +9447,62 @@
           "required": false,
           "type": "number",
           "units": "EV"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "light",
@@ -7870,6 +9529,62 @@
             "horizontal",
             "vertical"
           ]
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "geometry",
@@ -7937,6 +9652,62 @@
           "units": "blend fraction"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "detail",
       "supports_mask": true,
       "type": "heal",
@@ -7978,6 +9749,26 @@
           "units": "blend fraction"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "output": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "sensor_recovery",
       "supports_mask": false,
       "type": "highlight_reconstruction",
@@ -8000,6 +9791,62 @@
           "required": false,
           "type": "number",
           "units": "degrees"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "light",
@@ -8035,6 +9882,62 @@
           "units": "correction fraction"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "optics",
       "supports_mask": false,
       "type": "lens_chromatic_aberration",
@@ -8068,6 +9971,62 @@
           "units": "correction fraction"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "projection",
       "supports_mask": false,
       "type": "lens_distortion",
@@ -8098,6 +10057,44 @@
           "required": false,
           "type": "number",
           "units": "correction fraction"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "optics",
@@ -8140,6 +10137,62 @@
           "required": false,
           "type": "number",
           "units": "channel weight"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "light",
@@ -8247,9 +10300,165 @@
           "units": "output pixels, 0 keeps incoming height"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "geometry",
       "supports_mask": false,
       "type": "perspective",
+      "version": 1
+    },
+    {
+      "description": "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "point",
+      "parameters": [
+        {
+          "default": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "name": "matrix",
+          "required": false,
+          "type": "rgb_matrix",
+          "units": "3 rows of 3 finite coefficients in RGB order, one row per output channel"
+        },
+        {
+          "name": "gains",
+          "required": false,
+          "type": "rgb_gains",
+          "units": "3 finite diagonal multipliers [red, green, blue] stored as a matrix"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "light",
+      "supports_mask": true,
+      "type": "rgb_matrix",
       "version": 1
     },
     {
@@ -8270,6 +10479,62 @@
           "required": false,
           "type": "integer",
           "units": "clockwise degrees"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "geometry",
@@ -8307,6 +10572,62 @@
           ]
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "geometry",
       "supports_mask": false,
       "type": "rotate",
@@ -8331,13 +10652,69 @@
           "units": "multiplier"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "light",
       "supports_mask": true,
       "type": "saturation",
       "version": 1
     },
     {
-      "description": "Sharpen the resized output using an unsharp mask.",
+      "description": "Apply an unsharp mask to the resized display-linear RGB image before delivery encoding.",
       "domains": [
         "display_referred",
         "scene_linear",
@@ -8364,6 +10741,62 @@
           "units": "full-resolution pixels"
         }
       ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
       "stage": "output",
       "supports_mask": false,
       "type": "sharpen",
@@ -8386,6 +10819,62 @@
           "required": false,
           "type": "number",
           "units": "clockwise degrees"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "geometry",
@@ -8417,6 +10906,62 @@
           "required": false,
           "type": "curve",
           "units": "2 to 64 [input, output] pairs, each in [0, 1], ordered by input, with inputs 0 and 1 at the endpoints"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "light",
@@ -8457,6 +11002,26 @@
           "required": false,
           "type": "number",
           "units": "multiplier"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "output": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "source_domain": "raw"
         }
       ],
       "stage": "sensor",

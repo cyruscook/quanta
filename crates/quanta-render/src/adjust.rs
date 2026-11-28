@@ -58,6 +58,7 @@ enum PointAdjustment {
     Saturation(f64),
     Hue { sine: f64, cosine: f64 },
     Monochrome([f64; 3]),
+    RgbMatrix([[f64; 3]; 3]),
 }
 
 impl PointAdjustment {
@@ -119,6 +120,13 @@ impl PointAdjustment {
             "monochrome" => {
                 Self::Monochrome([parameter("red")?, parameter("green")?, parameter("blue")?])
             }
+            "rgb_matrix" => {
+                let matrix: [[f64; 3]; 3] = parameter_value(node, "matrix")?;
+                if matrix == [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+                    return Ok(None);
+                }
+                Self::RgbMatrix(matrix)
+            }
             _ => return Ok(None),
         };
         Ok(Some(adjustment))
@@ -143,6 +151,7 @@ impl PointAdjustment {
                 [red, green, blue]
             }
             Self::Monochrome(weights) => [dot(input, *weights); 3],
+            Self::RgbMatrix(matrix) => matrix.map(|row| dot(input, row)),
         }
     }
 }

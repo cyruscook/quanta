@@ -12,8 +12,10 @@ The rawspeed.rs decoder entry point at `c3ff3a9af8777a61294585dcf6f6dcf8d7b5bedc
 
 For a GitHub release, create a draft for the version, then push its matching `v` tag. The tag workflow runs the optimized acceptance suite and builds the vendored archive from that tag. It attaches the source and Linux archives with their checksums to the draft. The Apple Silicon runner builds from the same source download and attaches the macOS archive and checksum. Clean runners on both platforms download their draft assets, test the installed CLI and MCP server, rebuild offline and exercise library replacement. Publish after all tag workflow jobs succeed.
 
-## Version 1 binary distributions
+## Native binary distributions
 
 Each platform archive carries both executables, the complete corresponding vendored source archive, a dependency-license inventory, the rawler license and relinking instructions. The release runner builds both executables from that offline source tree. The supplementary alloc-stdlib BSD notice is copied from upstream revision ae42d22078b98549e987d2f03d12df7b984fde47. [Binary terms and relinking](BINARY-NOTICE.md)
+
+The clean-install check replays archived recipes from Quanta 1.0.1 and the prior `main` with the built-in `1.0.0` renderer. It also exercises the separately installed `0.0.1` renderer and verifies migration to `2.0.0`. [Historical replay](../docs/compatibility.md)
 
 The release gate runs cargo-audit against the locked dependency graph. The baseline review found one informational advisory for chrono 0.4.45, a dependency of rawler 0.8.0. It reports that chrono is unmaintained. Track the decoder's dependency update and rerun the RAW corpus when upgrading. The release audit records the advisory database revision and fails on known vulnerabilities. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)

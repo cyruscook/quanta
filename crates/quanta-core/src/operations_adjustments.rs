@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
@@ -14,6 +15,7 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "saturation",
     "hue",
     "monochrome",
+    "rgb_matrix",
     "denoise",
     "clone",
     "heal",
@@ -88,6 +90,28 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
                     number(name, "channel weight", -2.0, 2.0, Some(json!(weight)))
                 })
                 .collect(),
+        ),
+        "rgb_matrix" => (
+            "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",
+            Stage::Light,
+            "point",
+            vec![
+                structured(
+                    "matrix",
+                    "3 rows of 3 finite coefficients in RGB order, one row per output channel",
+                    ParameterType::RgbMatrix,
+                    Some(json!([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])),
+                ),
+                ParameterSchema {
+                    required: false,
+                    ..structured(
+                        "gains",
+                        "3 finite diagonal multipliers [red, green, blue] stored as a matrix",
+                        ParameterType::RgbGains,
+                        None,
+                    )
+                },
+            ],
         ),
         "denoise" => (
             "Blend with an alpha-weighted box average in working RGB. Exclude samples outside the source.",
@@ -176,6 +200,7 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
         supports_mask: !raw,
         neighborhood: neighborhood.into(),
         parameters,
+        signal_contracts: Vec::new(),
     })
 }
 
@@ -243,6 +268,42 @@ pub(super) fn normalize_curve(value: &Value) -> std::result::Result<Value, Strin
         return Err("Curve inputs must increase strictly".into());
     }
     Ok(Value::Array(normalized))
+}
+
+pub(super) fn normalize_adjustment(node: &mut Node) -> Result<()> {
+    if node.kind == "rgb_matrix"
+        && let Some(gains) = node.params.get("gains")
+    {
+        if node.params.contains_key("matrix") {
+            return Err(parameter_error(
+                &node.id,
+                "gains",
+                "Supply either matrix or gains",
+            ));
+        }
+        let [r, g, b] = <[f64; 3]>::deserialize(gains)
+            .ok()
+            .filter(|gains| gains.iter().all(|gain| gain.is_finite()))
+            .ok_or_else(|| parameter_error(&node.id, "gains", "Expected 3 finite RGB gains"))?;
+        node.params.remove("gains");
+        node.params.insert(
+            "matrix".into(),
+            json!([[r, 0.0, 0.0], [0.0, g, 0.0], [0.0, 0.0, b]]),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn normalize_rgb_matrix(value: &Value) -> std::result::Result<Value, String> {
+    let matrix = <[[f64; 3]; 3]>::deserialize(value)
+        .ok()
+        .filter(|matrix| matrix.iter().flatten().all(|value| value.is_finite()))
+        .ok_or("Expected a 3 by 3 matrix of finite RGB coefficients")?;
+    Ok(json!(matrix.map(|row| row.map(|value| if value == 0.0 {
+        0.0
+    } else {
+        value
+    }))))
 }
 
 pub(super) fn validate_adjustment(node: &Node) -> Result<()> {

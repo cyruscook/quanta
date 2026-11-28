@@ -37,20 +37,28 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
-## Install Quanta 1.0.1
+## Install Quanta 2.0.0
 
 Download the archive and its SHA-256 sidecar for your platform.
 
 | Platform | Archive |
 | --- | --- |
-| macOS on Apple Silicon | `quanta-1.0.1-macos-arm64.tar.gz` |
-| Linux x86-64 | `quanta-1.0.1-linux-x86_64.tar.gz` |
+| macOS on Apple Silicon | `quanta-2.0.0-macos-arm64.tar.gz` |
+| Linux x86-64 | `quanta-2.0.0-linux-x86_64.tar.gz` |
 
-Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v1.0.1) · [Distribution and relinking](packaging/DISTRIBUTION.md)
+Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v2.0.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
 For releases that include the [Quanta Agent Skill](skills/quanta/SKILL.md), copy the extracted `skills/quanta` directory into your agent client's skills directory.
 
 Run `quanta --schemas` to discover the versioned command contracts. Run `describe` on an open document to see operation versions, supported parameters, renderer availability, model IDs and codec capabilities. [Schema catalog](schemas/README.md)
+
+## Editing from a brief
+
+Run `echo '{}' | quanta discover --json -` for photographic workflows. The `warm_highlights` recipe shows how to create a feathered luminance mask, apply a named RGB matrix, compare a branch and save it. Reducing the gains toward identity changes the strength on the same mask. The CLI and MCP expose the same requests. [Agent skill](skills/quanta/SKILL.md)
+
+New documents use renderer 2.0.0. The resolved plan in `describe` shows the signal, conversions, operation order, mask dependencies and pixel grid at native resolution for sRGB delivery. Exposure and channel mixing work in linear light. RAW uses a versioned highlight shoulder and gamut mapping. Existing 1.x documents retain renderer 1.0.0 until you migrate a revision. [Color and delivery](docs/color.md) · [Compatibility](docs/compatibility.md)
+
+The manual product benchmark includes the five supplied photographs, original editing briefs and reference JPEGs. Fifteen additional photographic briefs exercise selective editing and follow-up requests on different sources, including RAW captures. [Manual benchmark](benchmarks/agentic-drive/README.md)
 
 ## Editing and delivery
 

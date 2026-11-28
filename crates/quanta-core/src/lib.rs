@@ -5,21 +5,27 @@ mod frame;
 mod geometry;
 mod operation;
 mod operations_geometry;
+mod plan;
 mod recipe;
 
 pub use error::{Error, QResult, Result};
 pub use frame::{Frame, Mask, MaskKind, MaskOperation, Rect};
 pub use geometry::{Affine, CanvasGeometry, GeometryMap, GeometryStep, GeometryTransform};
 pub use operation::{
-    OperationSchema, ParameterSchema, ParameterType, Stage, available_operations, operation_schema,
-    retouch_sample_revision,
+    OperationSchema, OperationSignalContract, ParameterSchema, ParameterType, Stage,
+    available_operations, available_operations_for_renderer, operation_schema,
+    operation_schema_for_renderer, retouch_sample_revision,
 };
 pub use operations_geometry::{
     LensCalibration, available_lens_calibrations, lens_calibration, lens_calibration_for,
 };
+pub use plan::{
+    GridSpace, MAX_IMAGE_PIXELS, PlanGrid, PlanStep, PlanStepKind, Primaries, ResolvedPlan,
+    SignalConversion, SignalIntent, SignalState, ViewTransform, WhitePoint,
+};
 pub use recipe::{
-    Alpha, Baseline, Edit, InputDomain, Interpretation, Node, Parameters, RENDERER_VERSION, Recipe,
-    Revision, Source, SourceIdentity, Transfer,
+    Alpha, Baseline, Edit, InputDomain, Interpretation, LEGACY_RENDERER_VERSION, Node, Parameters,
+    RENDERER_VERSION, Recipe, Revision, Source, SourceIdentity, Transfer,
 };
 
 use serde::Serialize;

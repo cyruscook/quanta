@@ -12,7 +12,7 @@ The optimized acceptance command is `scripts/check-release`. It fetches checksum
 
 | Owner | Capability | Evidence and acceptance |
 | --- | --- | --- |
-| Core and store | Historical replay, identity, branches and migration | Released 0.0.1 CLI and archived portrait document. Match full, region and branch SHA-256 across both transports. Compare historical and migrated pixels before saving. See `tests/fixtures/historical`. |
+| Core and store | Historical replay, identity, branches and migration | Archived portrait documents from Quanta 0.0.1, Quanta 1.0.1 and prior `main`. Verify full, region and branch SHA-256 across both transports. The 0.0.1 case requires the released renderer. Compare historical and migrated pixels before saving. See `tests/fixtures/historical`. |
 | IO | JPEG, still PNG, stripped TIFF and color management | Pillow, Little CMS and TIFF readers independently verify samples, metadata, alpha, orientation, bit depth and compression. Pinned ICC patches have explicit ΔE00 limits. See `tests/fixtures/icc`, `pngsuite`, `orientation` and `linear-tiff`. |
 | IO | Real Bayer CR2, mosaiced and linear DNG | Hash complete planes and compare calibration to independent decoder output. Reject unsupported recording modes. Open, edit, save and export the two real DNGs through the installed CLI. Rights and digests accompany the [RAW manifest](../../tests/fixtures/raw/manifest.json). |
 | Render | Geometry, lens optics and source-space masks | Asymmetric chart in all eight orientations. Independently generated marker and coverage expectations, calibrated displacements and vignette gain. Lensfun license and coefficient provenance accompany the profile. [Geometry fixtures](../../tests/fixtures/geometry/README.md) |

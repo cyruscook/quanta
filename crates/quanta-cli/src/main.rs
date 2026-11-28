@@ -15,7 +15,7 @@ fn main() -> ExitCode {
     if args == ["--help"] || args == ["-h"] {
         println!("{USAGE}\n");
         println!("Read one command request as JSON from standard input.");
-        println!("Use --schemas to print the versioned command and operation catalog.");
+        println!("Use --schemas to print the command, operation, and intent recipe catalog.");
         for command in Command::ALL {
             println!("  {}", command.name());
         }

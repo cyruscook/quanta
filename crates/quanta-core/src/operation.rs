@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    Error, InputDomain, Node, Result,
+    Error, GridSpace, InputDomain, LEGACY_RENDERER_VERSION, Node, Parameters, RENDERER_VERSION,
+    Result, SignalState, Transfer,
     operations_geometry::{GEOMETRY_OPERATIONS, geometry_schema},
+    recipe::{renderer_available, unavailable_renderer},
 };
 
 #[path = "operations_adjustments.rs"]
@@ -12,7 +14,9 @@ mod adjustments;
 
 pub use adjustments::retouch_sample_revision;
 pub(crate) use adjustments::validate_retouch_coordinates;
-use adjustments::{ADJUSTMENT_OPERATIONS, adjustment_schema, validate_adjustment};
+use adjustments::{
+    ADJUSTMENT_OPERATIONS, adjustment_schema, normalize_adjustment, validate_adjustment,
+};
 
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
@@ -37,6 +41,8 @@ pub enum ParameterType {
     Enum,
     Point,
     Curve,
+    RgbMatrix,
+    RgbGains,
     Text,
 }
 
@@ -70,6 +76,17 @@ pub struct OperationSchema {
     pub supports_mask: bool,
     pub neighborhood: String,
     pub parameters: Vec<ParameterSchema>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signal_contracts: Vec<OperationSignalContract>,
+}
+
+/// Accepted state and resulting state for one source interpretation on the default sRGB route.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+pub struct OperationSignalContract {
+    pub source_domain: InputDomain,
+    pub input: SignalState,
+    pub output: SignalState,
+    pub grid: GridSpace,
 }
 
 const DOMAINS: [InputDomain; 3] = [
@@ -80,17 +97,140 @@ const DOMAINS: [InputDomain; 3] = [
 const OPERATIONS: &[&str] = &["white_balance", "exposure", "sharpen"];
 
 pub fn available_operations(domain: InputDomain) -> Vec<OperationSchema> {
-    OPERATIONS
+    available_operations_for_renderer(domain, RENDERER_VERSION)
+        .expect("active renderer has an operation registry")
+}
+
+pub fn available_operations_for_renderer(
+    domain: InputDomain,
+    renderer_version: &str,
+) -> Result<Vec<OperationSchema>> {
+    if !renderer_available(renderer_version) {
+        return Err(unavailable_renderer(renderer_version));
+    }
+    Ok(OPERATIONS
         .iter()
         .chain(ADJUSTMENT_OPERATIONS)
         .chain(GEOMETRY_OPERATIONS)
-        .filter_map(|kind| operation_schema(kind, 1).ok())
-        .chain(operation_schema("rotate", 2).ok())
+        .filter_map(|kind| operation_schema_for_renderer(kind, 1, renderer_version).ok())
+        .chain(operation_schema_for_renderer("rotate", 2, renderer_version).ok())
         .filter(|schema| schema.domains.contains(&domain))
-        .collect()
+        .collect())
 }
 
 pub fn operation_schema(kind: &str, version: u32) -> Result<OperationSchema> {
+    operation_schema_for_renderer(kind, version, RENDERER_VERSION)
+}
+
+pub fn operation_schema_for_renderer(
+    kind: &str,
+    version: u32,
+    renderer_version: &str,
+) -> Result<OperationSchema> {
+    if !renderer_available(renderer_version) {
+        return Err(unavailable_renderer(renderer_version));
+    }
+    let legacy = renderer_version == LEGACY_RENDERER_VERSION;
+    if legacy && kind == "rgb_matrix" {
+        return Err(Error::new(
+            "unsupported_operation",
+            "RGB matrix requires the 2.0.0 renderer",
+        )
+        .field("type")
+        .detail("type", kind)
+        .detail("version", version));
+    }
+    let mut schema = schema_definition(kind, version)?;
+    let requirement = match schema.kind.as_str() {
+        "white_balance" | "highlight_reconstruction" => SignalRequirement::Camera,
+        "lens_vignette"
+        | "lens_chromatic_aberration"
+        | "exposure"
+        | "black_white_points"
+        | "tone_curve"
+        | "contrast"
+        | "saturation"
+        | "hue"
+        | "monochrome"
+        | "denoise"
+        | "clone"
+        | "heal" => SignalRequirement::WorkingRgb,
+        "rgb_matrix" => SignalRequirement::LinearWorkingRgb,
+        "lens_distortion" | "crop" | "rotate" | "flip" | "straighten" | "perspective" => {
+            SignalRequirement::GeometryRgb
+        }
+        "sharpen" => SignalRequirement::DisplayRgb,
+        _ => {
+            return Err(
+                Error::new("unsupported_operation", "Operation has no signal contract")
+                    .field("type")
+                    .detail("type", kind),
+            );
+        }
+    };
+    schema.signal_contracts = schema
+        .domains
+        .iter()
+        .map(|&domain| requirement.contract(domain, legacy))
+        .collect();
+    schema.description = match (kind, legacy) {
+        ("exposure", true) => "Scale working RGB by 2 raised to EV and blend by mask coverage. Display-referred sources use sRGB-encoded values and scene and RAW sources use linear light.",
+        ("exposure", false) => "Scale linear working RGB by 2 raised to EV and blend by mask coverage.",
+        ("sharpen", true) => "Apply an unsharp mask to the resized image in its delivery transfer.",
+        ("sharpen", false) => "Apply an unsharp mask to the resized display-linear RGB image before delivery encoding.",
+        _ => return Ok(schema),
+    }.into();
+    Ok(schema)
+}
+
+#[derive(Clone, Copy)]
+enum SignalRequirement {
+    Camera,
+    WorkingRgb,
+    LinearWorkingRgb,
+    GeometryRgb,
+    DisplayRgb,
+}
+
+impl SignalRequirement {
+    fn contract(self, source_domain: InputDomain, legacy: bool) -> OperationSignalContract {
+        let display_transfer = if legacy {
+            Transfer::Srgb
+        } else {
+            Transfer::Linear
+        };
+        let (input, grid) = match self {
+            Self::Camera => (SignalState::camera(), GridSpace::Source),
+            Self::WorkingRgb => (
+                SignalState::working(source_domain, legacy),
+                GridSpace::Source,
+            ),
+            Self::LinearWorkingRgb => (
+                SignalState {
+                    transfer: Transfer::Linear,
+                    ..SignalState::working(source_domain, legacy)
+                },
+                GridSpace::Source,
+            ),
+            Self::GeometryRgb if legacy => {
+                (SignalState::display(display_transfer), GridSpace::Canvas)
+            }
+            Self::GeometryRgb => (
+                SignalState::working(source_domain, legacy),
+                GridSpace::Canvas,
+            ),
+            Self::DisplayRgb => (SignalState::display(display_transfer), GridSpace::Canvas),
+        };
+        OperationSignalContract {
+            source_domain,
+            input,
+            output: input,
+            grid,
+        }
+    }
+}
+
+fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
     let unsupported = || {
         Error::new(
             "unsupported_operation",
@@ -161,6 +301,7 @@ pub fn operation_schema(kind: &str, version: u32) -> Result<OperationSchema> {
         supports_mask,
         neighborhood: neighborhood.into(),
         parameters,
+        signal_contracts: Vec::new(),
     })
 }
 
@@ -215,18 +356,26 @@ pub(crate) fn choice(
     }
 }
 
-pub(crate) fn normalize(node: &mut Node, domain: InputDomain) -> Result<Stage> {
-    let schema =
-        operation_schema(&node.kind, node.version).map_err(|error| error.node(&node.id))?;
-    if !schema.domains.contains(&domain) {
-        return Err(Error::new(
-            "unsupported_operation",
-            format!("{} does not support the input domain", node.kind),
-        )
-        .field("type")
-        .node(&node.id)
-        .detail("input_domain", json!(domain)));
-    }
+pub(crate) fn normalize(
+    node: &mut Node,
+    domain: InputDomain,
+    renderer_version: &str,
+) -> Result<(Stage, OperationSignalContract)> {
+    let schema = operation_schema_for_renderer(&node.kind, node.version, renderer_version)
+        .map_err(|error| error.node(&node.id))?;
+    let signal_contract = schema
+        .signal_contracts
+        .iter()
+        .find(|contract| contract.source_domain == domain)
+        .ok_or_else(|| {
+            Error::new(
+                "unsupported_operation",
+                format!("{} does not support the input domain", node.kind),
+            )
+            .field("type")
+            .node(&node.id)
+            .detail("input_domain", json!(domain))
+        })?;
     if node.mask.is_some() && !schema.supports_mask {
         return Err(Error::new(
             "unsupported_operation",
@@ -248,19 +397,28 @@ pub(crate) fn normalize(node: &mut Node, domain: InputDomain) -> Result<Stage> {
             ));
         }
     }
+    normalize_adjustment(node)?;
     for parameter in &schema.parameters {
         let key = &parameter.name;
-        let value = node
-            .params
-            .get(key)
-            .or(parameter.default.as_ref())
-            .ok_or_else(|| parameter_error(&node.id, key, "Parameter is required"))?;
+        let Some(value) = node.params.get(key).or(parameter.default.as_ref()) else {
+            if parameter.required {
+                return Err(parameter_error(&node.id, key, "Parameter is required"));
+            }
+            continue;
+        };
         let value = normalize_value(parameter, value)
             .map_err(|message| parameter_error(&node.id, key, message))?;
         node.params.insert(key.clone(), value);
     }
     validate_adjustment(node)?;
-    Ok(schema.stage)
+    Ok((schema.stage, *signal_contract))
+}
+
+pub(crate) fn set_parameters(node: &mut Node, params: &Parameters) {
+    if node.kind == "rgb_matrix" && params.contains_key("gains") {
+        node.params.remove("matrix");
+    }
+    node.params.extend(params.clone());
 }
 
 pub(crate) fn parameter_error(node: &str, key: &str, message: impl Into<String>) -> Error {
@@ -285,6 +443,8 @@ fn normalize_value(
             return adjustments::normalize_point(value, 0.0, f64::from(u32::MAX));
         }
         ParameterType::Curve => return adjustments::normalize_curve(value),
+        ParameterType::RgbMatrix => return adjustments::normalize_rgb_matrix(value),
+        ParameterType::RgbGains => unreachable!("RGB gains canonicalize to a matrix"),
         ParameterType::Text => {
             return value
                 .as_str()

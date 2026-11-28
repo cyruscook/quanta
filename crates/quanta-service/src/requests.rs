@@ -26,6 +26,23 @@ pub struct DescribeRequest {
     pub version: Option<u32>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhotographicIntent {
+    WarmHighlights,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoverRequest {
+    /// Optionally limit discovery to the renderer of a retained document revision.
+    pub document: Option<PathBuf>,
+    /// Defaults to the document head. Requires a document.
+    pub revision: Option<String>,
+    /// Defaults to all available intent recipes.
+    pub intent: Option<PhotographicIntent>,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplyRequest {

@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+"""Stage brief-only Quanta sessions and prepare blinded review pairs."""
+
+import argparse
+import fcntl
+import hashlib
+import io
+import json
+import os
+import platform
+from pathlib import Path
+import random
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+SUITE = ROOT / "benchmarks/agentic-drive/manifest.json"
+PHASES = ("initial", "follow-up")
+OUTPUT = {"initial": "initial.jpg", "follow-up": "follow-up.jpg"}
+
+
+def read_json(path):
+    return json.loads(path.read_text())
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2) + "\n")
+
+
+def digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def suite_cases(path):
+    manifest = read_json(path)
+    if manifest.get("version") != 1:
+        raise RuntimeError("Expected suite manifest version 1")
+    cases = {}
+    for case in manifest["cases"]:
+        case_id = case["id"]
+        if not case_id or not case_id.isascii() or not case_id.replace("-", "").isalnum():
+            raise RuntimeError(f"Invalid case ID: {case_id}")
+        if case_id in cases:
+            raise RuntimeError(f"Duplicate case ID: {case_id}")
+        cases[case_id] = case
+    return cases
+
+
+def packet_paths(directory, case_id):
+    directory = directory.resolve()
+    return directory / "editor" / case_id, directory / "record" / case_id
+
+
+def prepare(args):
+    if args.methods_only and args.recipes:
+        raise RuntimeError("Recipe guidance conflicts with methods-only mode")
+    suite = args.suite.resolve()
+    cases = suite_cases(suite)
+    requested = args.case or list(cases)
+    if unknown := set(requested) - cases.keys():
+        raise RuntimeError(f"Unknown case IDs: {sorted(unknown)}")
+    binary = args.binary.resolve(strict=True)
+    binary_version = subprocess.check_output([binary, "--version"], text=True).strip()
+    binary_hash = digest(binary)
+    working_root = args.directory.resolve()
+    if working_root == ROOT or ROOT in working_root.parents:
+        raise RuntimeError("Stage sessions outside the checkout")
+    for case_id in requested:
+        case = cases[case_id]
+        packet, record = packet_paths(working_root, case_id)
+        if packet.exists() or record.exists():
+            raise RuntimeError(f"Session already exists: {case_id}")
+        source = suite.parent / case["source"]
+        reconstruction = args.track == "reconstruction"
+        if reconstruction and not case.get("reconstruction_notes"):
+            raise RuntimeError(f"No reconstruction brief for {case_id}")
+        source_name = source.name if reconstruction else "source" + source.suffix.lower()
+        brief = case["reconstruction_notes"] if reconstruction else case["brief"]
+        expected = case.get("sha256", {}).get(source.name)
+        source_hash = digest(source)
+        if expected and source_hash != expected:
+            raise RuntimeError(f"Source checksum mismatch: {case_id}")
+        packet.mkdir(parents=True)
+        record.mkdir(parents=True)
+        shutil.copyfile(source, packet / source_name)
+        shutil.copyfile(suite.parent / brief, packet / "brief.md")
+        if args.skill:
+            skill = args.skill.read_text()
+            if args.methods_only:
+                sections = skill.split("\n## ")
+                skill = "\n## ".join(part for part in sections if not part.startswith("Warm the highlights\n"))
+            (packet / "quanta-skill.md").write_text(skill)
+        if args.recipes:
+            shutil.copyfile(args.recipes, packet / "recipes.md")
+        shutil.copyfile(Path(__file__).resolve(), packet / "quanta")
+        (packet / "quanta").chmod(0o755)
+        write_json(packet / ".meter.json", {
+            "binary": str(binary),
+            "budgets": {
+                "initial": {"calls": args.initial_calls, "seconds": args.initial_seconds},
+                "follow-up": {"calls": args.follow_up_calls, "seconds": args.follow_up_seconds},
+            },
+            "phase": None,
+            "methods_only": args.methods_only,
+        })
+        write_json(record / "session.json", {
+            "suite": str(suite),
+            "case": case_id,
+            "arm": args.arm,
+            "editor": args.editor,
+            "track": args.track,
+            "binary_version": binary_version,
+            "binary_sha256": binary_hash,
+            "platform": platform.platform(),
+            "source_sha256": source_hash,
+            "brief_sha256": digest(packet / "brief.md"),
+            "follow_up_sha256": digest(suite.parent / case["follow_up"]) if not reconstruction else None,
+            "skill_sha256": digest(packet / "quanta-skill.md") if args.skill else None,
+            "recipes_sha256": digest(args.recipes) if args.recipes else None,
+            "methods_only": args.methods_only,
+        })
+        (packet / "instructions.md").write_text(
+            "# Editing session\n\n"
+            f"Read brief.md and edit {source_name} with ./quanta. Use the current directory as "
+            "your entire workspace. Use Quanta for all image changes and use ordinary file or "
+            "image viewers only to inspect the supplied source and Quanta previews. "
+            "Use document.quanta as your document path and save your chosen edit to its head. "
+            "Quanta schemas and commands are metered, including unsuccessful calls. "
+            "Batch related recipe edits in one apply if helpful. "
+            "If present, quanta-skill.md and recipes.md are the help supplied for your arm. "
+            "Keep the source, the meter and the logs intact. When you finish, report the saved "
+            "revision and any unresolved parts of the brief.\n"
+        )
+        print(packet)
+
+
+def state_paths(packet):
+    return packet / ".meter.json", packet / ".calls.jsonl", packet / ".meter.lock"
+
+
+def session_calls(log_path, phase):
+    if not log_path.exists():
+        return []
+    with log_path.open() as log:
+        return [call for line in log if (call := json.loads(line))["phase"] == phase]
+
+
+def start(directory, case_id, phase):
+    packet, record = packet_paths(directory, case_id)
+    session = read_json(record / "session.json")
+    meter_path, logs_path, lock_path = state_paths(packet)
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = read_json(meter_path)
+        if digest(Path(state["binary"])) != session["binary_sha256"]:
+            raise RuntimeError("Quanta binary changed since staging")
+        if digest(packet / "brief.md") != session["brief_sha256"]:
+            raise RuntimeError("Brief changed since staging")
+        existing = state["phase"]
+        if existing and not (record / f"{existing}.json").exists():
+            raise RuntimeError(f"Current phase is still in progress: {existing}")
+        if (record / f"{phase}.json").exists():
+            raise RuntimeError(f"Phase already completed: {phase}")
+        if phase == "follow-up":
+            if session["track"] == "reconstruction":
+                raise RuntimeError("Reconstruction has only an initial phase")
+            if not (record / "initial.json").exists():
+                raise RuntimeError("Complete the initial edit before releasing the follow-up")
+            initial = read_json(record / "initial.json")
+            if not initial["eligible"]:
+                raise RuntimeError("Initial edit needs a saved, eligible candidate")
+            suite = Path(session["suite"])
+            case = suite_cases(suite)[case_id]
+            follow_up = suite.parent / case["follow_up"]
+            if digest(follow_up) != session["follow_up_sha256"]:
+                raise RuntimeError("Follow-up changed since staging")
+            shutil.copyfile(follow_up, packet / "follow-up.md")
+            shutil.copyfile(record / OUTPUT["initial"], packet / "initial.jpg")
+        state["phase"] = phase
+        state["start_monotonic"] = time.monotonic()
+        write_json(meter_path, state)
+    return packet
+
+
+def quanta_meter(packet):
+    meter_path, logs_path, lock_path = state_paths(packet)
+    command = sys.argv[1:]
+    data = sys.stdin.buffer.read() if command[-2:] == ["--json", "-"] else None
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = read_json(meter_path)
+        phase = state["phase"]
+        if phase is None:
+            print("This editing phase is inactive", file=sys.stderr)
+            return 2
+        budget = state["budgets"][phase]
+        remaining = budget["seconds"] - (time.monotonic() - state["start_monotonic"])
+        calls = session_calls(logs_path, phase)
+        begin = time.monotonic()
+        request = None
+        if data is not None:
+            try:
+                request = json.loads(data)
+            except ValueError:
+                pass
+        if remaining <= 0 or len(calls) >= budget["calls"]:
+            code = 2
+            stdout = b'{"error":{"code":"budget_exhausted","message":"Phase budget exhausted"}}\n'
+            stderr = b""
+        elif state["methods_only"] and command[:1] == ["discover"]:
+            code = 2
+            stdout = b'{"error":{"code":"unavailable","message":"Command unavailable"}}\n'
+            stderr = b""
+        else:
+            try:
+                result = subprocess.run([state["binary"], *command], cwd=packet, input=data,
+                                        capture_output=True, timeout=remaining)
+                code, stdout, stderr = result.returncode, result.stdout, result.stderr
+                if not code and state["methods_only"]:
+                    if command == ["--schemas"]:
+                        schema = json.loads(stdout)
+                        schema.get("commands", {}).pop("discover", None)
+                        schema.pop("intent_recipes", None)
+                        stdout = (json.dumps(schema) + "\n").encode()
+                    elif command in (["--help"], ["-h"]):
+                        stdout = b"".join(line for line in stdout.splitlines(keepends=True)
+                                          if line.strip() != b"discover")
+            except subprocess.TimeoutExpired as error:
+                code = 124
+                stdout = b'{"error":{"code":"budget_timeout","message":"Call timed out"}}\n'
+                stderr = error.stderr or b""
+        error_code = None
+        response = {}
+        try:
+            value = json.loads(stdout)
+            if isinstance(value, dict):
+                response = value
+            if code:
+                error_code = response.get("error", {}).get("code")
+        except ValueError:
+            pass
+        revision = response.get("revision")
+        if isinstance(revision, dict):
+            revision = revision.get("id")
+        with logs_path.open("a") as log:
+            log.write(json.dumps({
+                "phase": phase, "command": command, "request": request,
+                "seconds": round(time.monotonic() - begin, 6),
+                "elapsed": round(time.monotonic() - state["start_monotonic"], 6),
+                "exit_code": code, "error_code": error_code,
+                "head": response.get("head"), "revision": revision,
+            }, separators=(",", ":")) + "\n")
+    sys.stdout.buffer.write(stdout)
+    sys.stderr.buffer.write(stderr)
+    return code
+
+
+def call(binary, packet, command, **request):
+    result = subprocess.run(
+        [binary, command, "--json", "-"], cwd=packet,
+        input=json.dumps({"document": "document.quanta", **request}),
+        capture_output=True, text=True, timeout=120,
+    )
+    if result.returncode:
+        raise RuntimeError(f"{command} failed: {result.stdout or result.stderr}")
+    return json.loads(result.stdout)
+
+
+def deliver(binary, packet, output, revision):
+    return call(binary, packet, "export", revision=revision, destination=str(output),
+                format="jpeg", jpeg_quality=95, metadata="strip")
+
+
+def complete(directory, case_id, driver_error=None):
+    packet, record = packet_paths(directory, case_id)
+    meter_path, logs_path, lock_path = state_paths(packet)
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = read_json(meter_path)
+        phase = state["phase"]
+        if phase is None or (record / f"{phase}.json").exists():
+            raise RuntimeError("No active phase to complete")
+        age = time.monotonic() - state["start_monotonic"]
+        calls = session_calls(logs_path, phase)
+        generated = {
+            "phase": phase, "wall_seconds": round(age, 6), "budget": state["budgets"][phase],
+            "calls": len(calls), "failed_calls": sum(call["exit_code"] != 0 for call in calls),
+            "quanta_seconds": round(sum(call["seconds"] for call in calls), 6),
+            "eligible": False,
+        }
+        if driver_error:
+            generated["driver_error"] = driver_error
+        try:
+            output_opens = [c for c in calls if c["command"][:1] == ["open"] and c["exit_code"] == 0]
+            saves = [c for c in calls if c["command"][:1] == ["save"] and c["exit_code"] == 0]
+            if not saves:
+                raise RuntimeError("No successful metered save")
+            final_save = saves[-1]
+            if len(calls) > state["budgets"][phase]["calls"]:
+                raise RuntimeError("Call budget exceeded")
+            if final_save["elapsed"] > state["budgets"][phase]["seconds"]:
+                raise RuntimeError("Save did not finish inside the phase budget")
+            binary = state["binary"]
+            session = read_json(record / "session.json")
+            if digest(Path(binary)) != session["binary_sha256"]:
+                raise RuntimeError("Quanta binary changed since staging")
+            document = call(binary, packet, "describe")
+            if document["source"]["identity"]["digest"] != session["source_sha256"]:
+                raise RuntimeError("Document uses a different source")
+            head = document["head"]
+            if head != final_save["request"].get("revision"):
+                raise RuntimeError("Saved head differs from the metered save")
+            previous = None
+            if phase == "follow-up":
+                initial = read_json(record / "initial.json")
+                previous = initial["head"]
+                revisions = document["revisions"]
+                cursor = head
+                while cursor and cursor != previous:
+                    cursor = revisions.get(cursor, {}).get("parent")
+                if head == previous or cursor != previous:
+                    raise RuntimeError("Follow-up must descend from the saved initial edit")
+                with tempfile.TemporaryDirectory(dir=record) as temporary:
+                    check = deliver(binary, packet, Path(temporary) / "initial.jpg", previous)
+                if check["digest"] != initial["receipt"]["digest"]:
+                    raise RuntimeError("Initial revision no longer replays identically")
+            elif not output_opens or head == output_opens[0]["head"]:
+                raise RuntimeError("Initial edit must save a candidate distinct from the opened source")
+            receipt = deliver(binary, packet, record / OUTPUT[phase], head)
+            generated.update({
+                "eligible": True, "head": head, "previous_head": previous,
+                "save_elapsed_seconds": final_save["elapsed"], "receipt": receipt,
+            })
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            generated["error"] = str(error)
+        write_json(record / f"{phase}.json", generated)
+        state["phase"] = None
+        write_json(meter_path, state)
+        if logs_path.exists():
+            shutil.copyfile(logs_path, record / "calls.jsonl")
+        print(json.dumps({"case": case_id, **generated}))
+        return generated["eligible"]
+
+
+def isolate(command, packet, binary):
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        raise RuntimeError("Isolated editing requires Bubblewrap")
+    mounts = [bwrap, "--die-with-parent", "--unshare-pid", "--proc", "/proc", "--dev", "/dev",
+              "--tmpfs", "/tmp", "--setenv", "HOME", "/tmp", "--chdir", str(packet)]
+    for directory in ("/usr", "/etc", "/opt", "/bin", "/sbin", "/lib", "/lib64"):
+        if Path(directory).exists():
+            mounts += ["--ro-bind", directory, directory]
+    return [*mounts, "--bind", str(packet), str(packet),
+            "--ro-bind", binary, binary, "--", *command]
+
+
+def run(args):
+    command = args.command
+    if command and command[0] == "--":
+        command = command[1:]
+    if not command:
+        raise RuntimeError("Pass the editor command after --")
+    packet, record = packet_paths(args.directory, args.case)
+    track = read_json(record / "session.json")["track"]
+    if args.isolated:
+        binary = read_json(packet / ".meter.json")["binary"]
+        command = isolate(command, packet, binary)
+    phases = ("initial",) if track == "reconstruction" else PHASES
+    for phase in phases:
+        start(args.directory, args.case, phase)
+        state = read_json(packet / ".meter.json")
+        prompt = (packet / "instructions.md").read_text()
+        active = "brief.md" if phase == "initial" else "follow-up.md"
+        if phase == "follow-up":
+            prompt += ("\nThe saved initial document and initial.jpg are now available for reference. "
+                       "Make a child revision of the saved head, and save the follow-up edit. "
+                       "Read the new instruction in follow-up.md.\n")
+        prompt += "\n" + (packet / active).read_text()
+        problem = None
+        try:
+            with (record / f"{phase}-editor.log").open("wb") as log:
+                editor = subprocess.Popen(
+                    command, cwd=packet, stdin=subprocess.PIPE, stdout=log,
+                    stderr=subprocess.STDOUT, start_new_session=True,
+                    env={**os.environ, "QUANTA_BENCH_PHASE": phase},
+                )
+                try:
+                    editor.communicate(prompt.encode(), timeout=state["budgets"][phase]["seconds"])
+                    if editor.returncode:
+                        problem = f"Editor exit status {editor.returncode}"
+                except subprocess.TimeoutExpired:
+                    if editor.poll() is None:
+                        os.killpg(editor.pid, signal.SIGKILL)
+                        editor.wait()
+                    problem = "Editor process exceeded the phase time limit"
+        except OSError as error:
+            problem = str(error)
+        if not complete(args.directory, args.case, problem):
+            return 1
+    return 0
+
+
+def blind(args):
+    destinations = [side.resolve() for side in (args.left, args.right)]
+    sources = [side / "record" for side in destinations]
+    case_ids = args.case or sorted(path.name for path in sources[0].iterdir() if path.is_dir())
+    args.directory.mkdir(parents=True)
+    args.key.parent.mkdir(parents=True, exist_ok=True)
+    review = args.directory.resolve()
+    key = args.key.resolve()
+    if key == review or review in key.parents:
+        raise RuntimeError("Keep the answer key outside the reviewer directory")
+    mapping = {}
+    score_rows = []
+    exclusions = {}
+    labels = random.Random(args.seed)
+    for case_id in case_ids:
+        records = [side / case_id for side in sources]
+        sessions = [read_json(side / "session.json") for side in records]
+        if any(session["track"] != "qualitative" for session in sessions):
+            raise RuntimeError("Blind review accepts only qualitative sessions")
+        if len({session["source_sha256"] for session in sessions}) != 1:
+            raise RuntimeError(f"Sources differ between arms: {case_id}")
+        for field in ("brief_sha256", "follow_up_sha256"):
+            if len({session[field] for session in sessions}) != 1:
+                raise RuntimeError(f"Instructions differ between arms: {case_id}")
+        failed = []
+        paired_phases = set(PHASES)
+        for index, side in enumerate(records):
+            for phase in PHASES:
+                status = side / f"{phase}.json"
+                if not status.exists() or not read_json(status)["eligible"]:
+                    failed.append({"arm": sessions[index]["arm"], "phase": phase})
+                    paired_phases.discard(phase)
+        if failed:
+            exclusions[case_id] = failed
+        if "initial" not in paired_phases:
+            continue
+        suite = Path(sessions[0]["suite"])
+        case = suite_cases(suite)[case_id]
+        pair = review / case_id
+        pair.mkdir()
+        original = suite.parent / case["source"]
+        shutil.copyfile(original, pair / ("source" + original.suffix.lower()))
+        shutil.copyfile(suite.parent / case["brief"], pair / "brief.md")
+        if "follow-up" in paired_phases:
+            shutil.copyfile(suite.parent / case["follow_up"], pair / "follow-up.md")
+        index = [0, 1]
+        labels.shuffle(index)
+        mapping[case_id] = {}
+        for label, side in zip(("A", "B"), index):
+            for phase, image in OUTPUT.items():
+                if phase in paired_phases:
+                    shutil.copyfile(records[side] / image, pair / f"{label}-{image}")
+            mapping[case_id][label] = sessions[side]["arm"]
+        score_rows.append({
+            "case": case_id,
+            "initial": {"preference": None, "A": {}, "B": {}, "reason": ""},
+            "follow_up": ({"preference": None, "A": {}, "B": {}, "reason": ""}
+                          if "follow-up" in paired_phases else None),
+        })
+    with key.open("x") as file:
+        json.dump({"seed": args.seed, "pair_labels": mapping, "incomplete": exclusions}, file, indent=2)
+        file.write("\n")
+    (review / "instructions.md").write_text(
+        "# Blind review\n\n"
+        "Review A and B against the supplied initial brief and source. Look at the whole image "
+        "and inspect relevant areas at 100%. Rate each arm on brief adherence, detail preservation "
+        "and artifacts. Then compare each follow-up to its own initial image and the new instruction "
+        "for targeted change, preservation and artifacts. Each criterion uses 2 for met, 1 for "
+        "partly met and 0 for missed. Record the values in scores.json using brief, details and "
+        "artifacts for the initial edit, and change, preservation and artifacts for the follow-up. "
+        "For each phase choose A, B, tie or neither and give a concrete visual reason. "
+        "A missing follow-up pair appears as null in scores.json.\n"
+    )
+    write_json(review / "scores.json", score_rows)
+    follow_ups = sum(row["follow_up"] is not None for row in score_rows)
+    print(f"{len(mapping)} initial and {follow_ups} follow-up pairs ready for review. "
+          f"{len(exclusions)} cases have incomplete arms.")
+
+
+def summarize(args):
+    root = args.directory / "record"
+    summaries = []
+    for case in sorted(root.iterdir()):
+        if not case.is_dir():
+            continue
+        session = read_json(case / "session.json")
+        phases = ("initial",) if session["track"] == "reconstruction" else PHASES
+        summary = {"case": case.name, "session": session, "phases": {}}
+        for phase in phases:
+            if (record := case / f"{phase}.json").exists():
+                phase_result = read_json(record)
+                if "receipt" in phase_result:
+                    phase_result["dimensions"] = [phase_result["receipt"][key] for key in ("width", "height")]
+                    phase_result["output_sha256"] = phase_result.pop("receipt")["digest"]
+                summary["phases"][phase] = phase_result
+            else:
+                summary["phases"][phase] = None
+        if (record := case / "reconstruction.json").exists():
+            summary["reconstruction"] = read_json(record)
+        summaries.append(summary)
+    totals = {}
+    for phase in PHASES:
+        expected = [item["phases"][phase] for item in summaries if phase in item["phases"]]
+        measured = [result for result in expected if result is not None]
+        totals[phase] = {"staged": len(expected), "attempted": len(measured),
+                         "eligible": sum(result["eligible"] for result in measured)}
+        for field in ("calls", "failed_calls", "wall_seconds", "quanta_seconds", "save_elapsed_seconds"):
+            values = [result[field] for result in measured if field in result]
+            totals[phase][f"median_{field}"] = statistics.median(values) if values else None
+    print(json.dumps({"phases": totals, "cases": summaries}, indent=2))
+
+
+def reconstruct(args):
+    from PIL import Image, ImageChops, ImageCms
+
+    _, record = packet_paths(args.directory, args.case)
+    session = read_json(record / "session.json")
+    if session["track"] != "reconstruction":
+        raise RuntimeError("Reference error is only recorded for reconstruction sessions")
+    suite = Path(session["suite"])
+    case = suite_cases(suite)[args.case]
+    reference = suite.parent / case["reference"]
+    target_hash = digest(reference)
+    if (expected := case.get("sha256", {}).get(reference.name)) and target_hash != expected:
+        raise RuntimeError(f"Reference checksum mismatch: {args.case}")
+    output = record / OUTPUT["initial"]
+    def to_srgb(image):
+        profile = image.info.get("icc_profile")
+        rgb = image.convert("RGB")
+        if not profile:
+            return rgb
+        return ImageCms.profileToProfile(rgb, io.BytesIO(profile), ImageCms.createProfile("sRGB"),
+                                         outputMode="RGB")
+
+    with Image.open(output) as generated, Image.open(reference) as target:
+        result = {"case": args.case, "arm": session["arm"], "reference_sha256": target_hash,
+                  "output_size": generated.size, "reference_size": target.size,
+                  "comparison_space": "sRGB8", "mae_rgb8": None}
+        if generated.size == target.size:
+            samples = ImageChops.difference(to_srgb(generated), to_srgb(target)).histogram()
+            result["mae_rgb8"] = sum((i % 256) * count for i, count in enumerate(samples)) / sum(samples)
+    write_json(record / "reconstruction.json", result)
+    print(json.dumps(result))
+
+
+def positive_int(value):
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("Expected a positive integer")
+    return number
+
+
+def main():
+    if Path(sys.argv[0]).name == "quanta":
+        return quanta_meter(Path(sys.argv[0]).resolve().parent)
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    stage = commands.add_parser("prepare", help="stage editor packets and private arm metadata")
+    stage.add_argument("directory", type=Path)
+    stage.add_argument("--suite", type=Path, default=SUITE)
+    stage.add_argument("--binary", type=Path, required=True)
+    stage.add_argument("--arm", required=True)
+    stage.add_argument("--editor", required=True, help="editor identity or model and reasoning effort")
+    stage.add_argument("--track", choices=("qualitative", "reconstruction"), default="qualitative")
+    stage.add_argument("--case", action="append", help="case ID, repeatable, defaults to every case")
+    stage.add_argument("--skill", type=Path, help="common implementation instructions")
+    stage.add_argument("--recipes", type=Path, help="photographic recipe guidance, supplied only to that arm")
+    stage.add_argument("--methods-only", action="store_true", help="hide intent recipes and discovery")
+    stage.add_argument("--initial-calls", type=positive_int, default=36)
+    stage.add_argument("--initial-seconds", type=positive_int, default=360)
+    stage.add_argument("--follow-up-calls", type=positive_int, default=14)
+    stage.add_argument("--follow-up-seconds", type=positive_int, default=180)
+    phase = commands.add_parser("start", help="start the clock and release the follow-up when eligible")
+    phase.add_argument("directory", type=Path)
+    phase.add_argument("case")
+    phase.add_argument("phase", choices=PHASES)
+    finish = commands.add_parser("complete", help="verify the saved revision and export the review image")
+    finish.add_argument("directory", type=Path)
+    finish.add_argument("case")
+    auto = commands.add_parser("run", help="run both phases with an editor command taking a prompt on stdin")
+    auto.add_argument("--isolated", action="store_true",
+                      help="hide the host filesystem from the editor using Linux Bubblewrap")
+    auto.add_argument("directory", type=Path)
+    auto.add_argument("case")
+    auto.add_argument("command", nargs=argparse.REMAINDER)
+    pairs = commands.add_parser("blind", help="package completed qualitative runs for blind review")
+    pairs.add_argument("directory", type=Path)
+    pairs.add_argument("--left", type=Path, required=True)
+    pairs.add_argument("--right", type=Path, required=True)
+    pairs.add_argument("--key", type=Path, required=True)
+    pairs.add_argument("--seed", type=int, required=True)
+    pairs.add_argument("--case", action="append")
+    summary = commands.add_parser("summarize", help="summarize completion and performance for one arm")
+    summary.add_argument("directory", type=Path)
+    score = commands.add_parser("reconstruct", help="measure same-size reconstruction RGB code-value error")
+    score.add_argument("directory", type=Path)
+    score.add_argument("case")
+    args = parser.parse_args()
+    if args.action == "prepare":
+        prepare(args)
+    elif args.action == "start":
+        print(start(args.directory, args.case, args.phase))
+    elif args.action == "complete":
+        return int(not complete(args.directory, args.case))
+    elif args.action == "run":
+        return run(args)
+    elif args.action == "blind":
+        blind(args)
+    elif args.action == "summarize":
+        summarize(args)
+    elif args.action == "reconstruct":
+        reconstruct(args)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as error:
+        sys.exit(f"agentic-benchmark: {error}")

@@ -249,5 +249,6 @@ pub(crate) fn geometry_schema(kind: &str, version: u32) -> Option<OperationSchem
         supports_mask: false,
         neighborhood: neighborhood.into(),
         parameters,
+        signal_contracts: Vec::new(),
     })
 }

@@ -8,7 +8,10 @@ use std::{
     process::{Command, Stdio},
 };
 
-use quanta_core::{Error, Frame, MaskKind, OperationSchema, Recipe, Result, sha256};
+use quanta_core::{
+    Error, Frame, LEGACY_RENDERER_VERSION, MaskKind, OperationSchema, RENDERER_VERSION, Recipe,
+    Result, sha256,
+};
 use quanta_render::{PIXEL_FORMAT, RenderSettings, RenderSpec, Rendered};
 use quanta_store::{Manifest, Store};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -44,10 +47,12 @@ pub(crate) fn available(recipe: &Recipe) -> bool {
 }
 
 pub(crate) fn supports_operation(recipe: &Recipe, operation: &OperationSchema) -> bool {
-    recipe.renderer_available()
-        || (recipe.renderer_version == VERSION
-            && operation.version == 1
-            && OPERATIONS.contains(&operation.kind.as_str()))
+    match recipe.renderer_version.as_str() {
+        RENDERER_VERSION => true,
+        LEGACY_RENDERER_VERSION => operation.kind != "rgb_matrix",
+        VERSION => operation.version == 1 && OPERATIONS.contains(&operation.kind.as_str()),
+        _ => false,
+    }
 }
 
 pub(crate) fn render_revision(

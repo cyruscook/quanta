@@ -6,13 +6,17 @@ mod masks;
 mod measure;
 mod optics;
 mod pixels;
+mod view;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, BufWriter, Write},
 };
 
-use quanta_core::{Affine, CanvasGeometry, Error, Frame, InputDomain, QResult, Recipe, Rect};
+use quanta_core::{
+    Affine, CanvasGeometry, Error, Frame, LEGACY_RENDERER_VERSION, MAX_IMAGE_PIXELS, PlanStepKind,
+    QResult, Recipe, Rect, ResolvedPlan, Stage, Transfer,
+};
 use quanta_io::DecodedImage;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -20,18 +24,18 @@ use sha2::{Digest, Sha256};
 
 use geometry::append_affine;
 use masks::{MaskEvaluator, mask_dependencies};
-use pixels::{build_working_pixels, convert_output, resize, sharpen};
+use pixels::{build_working_pixels, convert_legacy_output, resize, sharpen};
+use view::{apply_view, encode_srgb};
 
 pub use geometry::{point_from_source, point_to_source};
 pub use masks::{MaskResources, create_mask};
 pub use measure::{
     ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage, Measurement,
-    compare, measure,
+    compare, compare_display_outputs, measure,
 };
 
 pub const PIXEL_FORMAT: &str = "rgba-f32-le";
 const BACKEND: &str = "scalar-cpu-v1";
-const MAX_PIXELS: u64 = 64_000_000;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -149,10 +153,12 @@ pub fn render(
     spec: &RenderSpec,
     resources: MaskResources<'_>,
 ) -> QResult<Rendered> {
-    let mut pipeline = Pipeline::new(decoded, recipe, resources)?;
+    let plan = verify_recipe(decoded, recipe)?;
+    let mut pipeline = Pipeline::with_source(decoded, recipe.source.fingerprint(), resources);
     let interpretation = &recipe.source.interpretation;
-    let geometry = geometry_for(recipe)?;
-    let (full_width, full_height) = output_dimensions(spec, &geometry)?;
+    let legacy = recipe.renderer_version == LEGACY_RENDERER_VERSION;
+    let geometry = &plan.geometry;
+    let (full_width, full_height) = output_dimensions(spec, geometry)?;
     pixel_count(full_width, full_height)?;
     let full_rect = Rect {
         x: 0,
@@ -210,10 +216,15 @@ pub fn render(
     let sharpening = if spec.profile == OutputProfile::Working || spec.coverage.is_some() {
         Vec::new()
     } else {
-        recipe
-            .operations
+        plan.steps
             .iter()
-            .filter(|node| node.kind == "sharpen")
+            .filter_map(|step| match &step.kind {
+                PlanStepKind::Operation {
+                    node,
+                    stage: Stage::Output,
+                } if node.kind == "sharpen" => Some(node),
+                _ => None,
+            })
             .map(|node| {
                 let radius = number(node, "radius")?;
                 Ok(SharpenSettings {
@@ -232,8 +243,9 @@ pub fn render(
         view: match (spec.profile, spec.coverage.is_some()) {
             (_, true) => "mask-coverage".into(),
             (OutputProfile::Working, _) => "working-identity".into(),
-            (OutputProfile::LinearSrgb, _) => "linear-srgb-sdr".into(),
-            (OutputProfile::Srgb, _) => recipe.baseline.view.clone(),
+            (OutputProfile::LinearSrgb, _) if legacy => "linear-srgb-sdr".into(),
+            _ if legacy => recipe.baseline.view.clone(),
+            _ => plan.view.as_str().into(),
         },
         full_width,
         full_height,
@@ -282,8 +294,10 @@ pub fn render(
     let mut full = if spec.coverage.is_some() {
         pixels::allocate_pixels(pixel_count(full_width, full_height)?)?
     } else {
-        let mut working = pipeline.develop(recipe)?;
-        convert_output(&mut working, interpretation.domain, spec.profile);
+        let mut working = pipeline.develop(&plan)?;
+        if legacy {
+            convert_legacy_output(&mut working, interpretation.domain, spec.profile);
+        }
         let mut output = if let Some(map) = &full_map {
             pixels::resize_mapped(working, map)?
         } else if to_full == Affine::IDENTITY
@@ -295,12 +309,15 @@ pub fn render(
             resize(
                 &working,
                 interpretation.width,
-                &geometry,
+                geometry,
                 full_width,
                 full_height,
                 to_full,
             )?
         };
+        if !legacy && spec.profile != OutputProfile::Working {
+            apply_view(&mut output, plan.view);
+        }
         for sharpen_settings in &settings.sharpening {
             sharpen(&mut output, full_width, full_height, sharpen_settings)?;
         }
@@ -329,6 +346,9 @@ pub fn render(
             }
         }
     }
+    if !legacy && spec.profile == OutputProfile::Srgb && spec.coverage.is_none() {
+        encode_srgb(&mut full);
+    }
     let pixels = if region == full_rect {
         full
     } else {
@@ -343,27 +363,7 @@ pub fn render(
 }
 
 pub fn validate_geometry(recipe: &Recipe) -> QResult<()> {
-    geometry_for(recipe).map(|_| ())
-}
-
-fn geometry_for(recipe: &Recipe) -> QResult<CanvasGeometry> {
-    let input = &recipe.source.interpretation;
-    pixel_count(input.width, input.height)?;
-    let mut geometry = CanvasGeometry::oriented(input.width, input.height, input.orientation)?;
-    for node in &recipe.operations {
-        geometry.apply(node)?;
-        pixel_count(geometry.width, geometry.height).map_err(|error| error.node(&node.id))?;
-    }
-    if !geometry
-        .map
-        .is_valid(Some([geometry.width, geometry.height]))
-    {
-        return Err(
-            Error::new("frame_mismatch", "The resolved geometry map is invalid")
-                .field("operations"),
-        );
-    }
-    Ok(geometry)
+    recipe.resolve_plan().map(|_| ())
 }
 
 fn output_dimensions(spec: &RenderSpec, geometry: &CanvasGeometry) -> QResult<(u32, u32)> {
@@ -418,13 +418,13 @@ pub(crate) fn number(node: &quanta_core::Node, parameter: &str) -> QResult<f64> 
 
 pub(crate) fn pixel_count(width: u32, height: u32) -> QResult<usize> {
     let count = u64::from(width) * u64::from(height);
-    if !(1..=MAX_PIXELS).contains(&count) || count > isize::MAX as u64 / 32 {
+    if !(1..=MAX_IMAGE_PIXELS).contains(&count) || count > isize::MAX as u64 / 32 {
         return Err(Error::new(
             "unsupported_dimensions",
             "Pixel grid lies outside the supported dimensions",
         )
         .field("resolution")
-        .detail("max_pixels", MAX_PIXELS));
+        .detail("max_pixels", MAX_IMAGE_PIXELS));
     }
     Ok(count as usize)
 }
@@ -450,24 +450,11 @@ pub(crate) struct Pipeline<'a> {
     resources: MaskResources<'a>,
     fingerprint: String,
     luminance: BTreeMap<String, Vec<f32>>,
-    retouch_samples: BTreeMap<String, Vec<[f32; 4]>>,
+    retouch_samples: BTreeMap<(String, Transfer), Vec<[f32; 4]>>,
     active_revisions: BTreeSet<String>,
 }
 
 impl<'a> Pipeline<'a> {
-    fn new(
-        decoded: &'a DecodedImage,
-        recipe: &Recipe,
-        resources: MaskResources<'a>,
-    ) -> QResult<Self> {
-        verify_recipe(decoded, recipe)?;
-        Ok(Self::with_source(
-            decoded,
-            recipe.source.fingerprint(),
-            resources,
-        ))
-    }
-
     fn for_frame(decoded: &'a DecodedImage, frame: &Frame, resources: MaskResources<'a>) -> Self {
         Self::with_source(decoded, frame.source_fingerprint.clone(), resources)
     }
@@ -532,15 +519,14 @@ impl<'a> Pipeline<'a> {
                 .detail("mask", mask.as_str())
                 .detail("revision", revision));
             }
-            verify_recipe(self.decoded, recipe)
+            let plan = verify_recipe(self.decoded, recipe)
                 .map_err(|error| error.detail("mask", mask.as_str()))?;
-            let domain = recipe.source.interpretation.domain;
-            let pixels = self.develop(recipe)?;
+            let pixels = self.develop(&plan)?;
             let values = pixels
                 .into_iter()
                 .map(|p| {
                     let [r, g, b] = [p[0], p[1], p[2]].map(|channel| {
-                        if domain == InputDomain::DisplayReferred {
+                        if plan.working.transfer == Transfer::Srgb {
                             pixels::srgb_to_linear(channel.clamp(0.0, 1.0))
                         } else {
                             channel
@@ -570,23 +556,35 @@ impl<'a> Pipeline<'a> {
         }
     }
 
-    fn develop(&mut self, recipe: &Recipe) -> QResult<Vec<[f32; 4]>> {
+    fn develop(&mut self, plan: &ResolvedPlan) -> QResult<Vec<[f32; 4]>> {
+        let recipe = &plan.recipe;
         self.prepare_masks(
             recipe
                 .operations
                 .iter()
                 .filter_map(|node| node.mask.as_deref()),
         )?;
-        let mut pixels = build_working_pixels(self.decoded, recipe)?;
-        crate::optics::apply_optics(&mut pixels, recipe)?;
+        let mut pixels = build_working_pixels(self.decoded, recipe, plan.working.transfer)?;
         let (width, height) = (
             recipe.source.interpretation.width,
             recipe.source.interpretation.height,
         );
-        for node in &recipe.operations {
+        for step in &plan.steps {
+            let PlanStepKind::Operation { node, stage } = &step.kind else {
+                continue;
+            };
+            if *stage == Stage::Optics {
+                optics::apply_optics(&mut pixels, node, &recipe.source.interpretation)?;
+                continue;
+            }
+            if !matches!(stage, Stage::Light | Stage::Detail) {
+                continue;
+            }
             let sampling_revision = quanta_core::retouch_sample_revision(node);
-            if let Some(revision) = sampling_revision {
-                self.prepare_retouch_sample(node, revision)?;
+            let sampling_key =
+                sampling_revision.map(|revision| (revision.to_owned(), plan.working.transfer));
+            if let Some(key) = &sampling_key {
+                self.prepare_retouch_sample(node, key)?;
             }
             let evaluator = self.evaluator();
             let coverage = |index| {
@@ -594,17 +592,23 @@ impl<'a> Pipeline<'a> {
                     evaluator.coverage(mask, pixel_center(index, width))
                 })
             };
-            let sample =
-                sampling_revision.and_then(|id| self.retouch_samples.get(id).map(Vec::as_slice));
+            let sample = sampling_key
+                .as_ref()
+                .and_then(|key| self.retouch_samples.get(key).map(Vec::as_slice));
             adjust::apply(node, &mut pixels, width, height, sample, coverage)?;
         }
         Ok(pixels)
     }
 
-    fn prepare_retouch_sample(&mut self, node: &quanta_core::Node, revision: &str) -> QResult<()> {
-        if self.retouch_samples.contains_key(revision) {
+    fn prepare_retouch_sample(
+        &mut self,
+        node: &quanta_core::Node,
+        key: &(String, Transfer),
+    ) -> QResult<()> {
+        if self.retouch_samples.contains_key(key) {
             return Ok(());
         }
+        let (revision, transfer) = (key.0.as_str(), key.1);
         let error = |code, message| {
             Error::new(code, message)
                 .field("params.sample_revision")
@@ -629,20 +633,38 @@ impl<'a> Pipeline<'a> {
                 "The named working revision belongs to a different source",
             ));
         }
-        verify_recipe(self.decoded, recipe).map_err(|error| {
+        let plan = verify_recipe(self.decoded, recipe).map_err(|error| {
             error
                 .field("params.sample_revision")
                 .node(&node.id)
                 .detail("revision", revision)
         })?;
-        let sample = self.develop(recipe)?;
+        let mut sample = self.develop(&plan)?;
+        if transfer != plan.working.transfer {
+            let convert = if transfer == Transfer::Linear {
+                pixels::srgb_to_linear
+            } else {
+                pixels::linear_to_srgb
+            };
+            for pixel in &mut sample {
+                for channel in &mut pixel[..3] {
+                    *channel = convert(*channel);
+                    if !channel.is_finite() {
+                        return Err(error(
+                            "render_error",
+                            "Retouch sample conversion produced a nonfinite value",
+                        ));
+                    }
+                }
+            }
+        }
         self.active_revisions.remove(revision);
-        self.retouch_samples.insert(revision.to_owned(), sample);
+        self.retouch_samples.insert(key.clone(), sample);
         Ok(())
     }
 }
 
-fn verify_recipe(decoded: &DecodedImage, recipe: &Recipe) -> QResult<()> {
+fn verify_recipe(decoded: &DecodedImage, recipe: &Recipe) -> QResult<ResolvedPlan> {
     recipe.require_renderer()?;
     if decoded.info.interpretation != recipe.source.interpretation
         || decoded.info.plane != recipe.source.plane
@@ -653,44 +675,5 @@ fn verify_recipe(decoded: &DecodedImage, recipe: &Recipe) -> QResult<()> {
         )
         .field("source"));
     }
-    if recipe.baseline != quanta_core::Baseline::for_domain(recipe.source.interpretation.domain) {
-        return Err(Error::new(
-            "renderer_unavailable",
-            "The baseline working space or view is unavailable",
-        )
-        .field("baseline"));
-    }
-    for node in &recipe.operations {
-        let schema = quanta_core::operation_schema(&node.kind, node.version)
-            .map_err(|error| error.node(&node.id))?;
-        if matches!(
-            node.kind.as_str(),
-            "lens_distortion" | "lens_vignette" | "lens_chromatic_aberration"
-        ) {
-            let source = &recipe.source.interpretation;
-            let calibration = quanta_core::lens_calibration_for(node, source.width, source.height)?;
-            if !recipe.dependencies.contains(&calibration.digest) {
-                return Err(Error::new(
-                    "calibration_mismatch",
-                    "The installed lens calibration does not match the pinned recipe",
-                )
-                .field("params.profile")
-                .node(&node.id)
-                .detail("profile", calibration.id)
-                .detail("installed_digest", calibration.digest));
-            }
-        }
-        if !schema
-            .domains
-            .contains(&recipe.source.interpretation.domain)
-            || (node.mask.is_some() && !schema.supports_mask)
-        {
-            return Err(Error::new(
-                "unsupported_operation",
-                "Operation does not support this source or mask",
-            )
-            .node(&node.id));
-        }
-    }
-    Ok(())
+    recipe.resolve_plan()
 }

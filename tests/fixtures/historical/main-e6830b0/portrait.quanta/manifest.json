@@ -1,0 +1,576 @@
+{
+  "version": 1,
+  "source": {
+    "identity": {
+      "digest": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+      "plane": 0,
+      "interpretation": {
+        "domain": "raw",
+        "width": 256,
+        "height": 320,
+        "orientation": 1,
+        "bit_depth": 16,
+        "profile": "raw-d65-matrix-v1:641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+        "transfer": "linear",
+        "alpha": "none",
+        "decoder": "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7"
+      }
+    },
+    "locator": "/tmp/quanta-historical-main-e6830b0-v4keusqd/original-portrait.dng",
+    "metadata": {
+      "format": "dng",
+      "interpretation": {
+        "alpha": "none",
+        "bit_depth": 16,
+        "decoder": "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7",
+        "domain": "raw",
+        "height": 320,
+        "orientation": 1,
+        "profile": "raw-d65-matrix-v1:641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+        "transfer": "linear",
+        "width": 256
+      },
+      "interpretation_basis": "verified-raw-mode-v1",
+      "plane": 0,
+      "raw": {
+        "active_area": [
+          1,
+          1,
+          257,
+          321
+        ],
+        "as_shot_wb": [
+          2.0,
+          1.0,
+          1.5
+        ],
+        "bayer_black_levels": [
+          67.0,
+          66.0,
+          65.0,
+          64.0
+        ],
+        "bayer_white_levels": [
+          16383.0,
+          16383.0,
+          16383.0,
+          16383.0
+        ],
+        "black_levels": [
+          64.0,
+          65.5,
+          67.0
+        ],
+        "calibration_applied": false,
+        "camera_to_xyz": [
+          [
+            0.4124564528465271,
+            0.35757607221603394,
+            0.18043747544288635
+          ],
+          [
+            0.2126728594303131,
+            0.7151522040367126,
+            0.07217500358819962
+          ],
+          [
+            0.01933390647172928,
+            0.11919203400611877,
+            0.9503039717674255
+          ]
+        ],
+        "height": 322,
+        "layout": {
+          "bayer": [
+            2,
+            1,
+            1,
+            0
+          ]
+        },
+        "make": "Quanta",
+        "mode": "uncompressed-16bit-bayer-v1",
+        "model": "Quanta Reference Camera",
+        "profile_digest": "641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+        "supported_development": [
+          "bilinear-demosaic-v1",
+          "white_balance",
+          "exposure"
+        ],
+        "white_levels": [
+          16383.0,
+          16383.0,
+          16383.0
+        ],
+        "width": 258
+      }
+    }
+  },
+  "head": "2d53a542362adb6fc2667bf1e6157aff73a306da0b426bce47991ed11c75659f",
+  "revisions": {
+    "028508e1cc3c6b849734fd2a8ec8c019006f2ae297a0dd85f2b3262a2bf521b2": {
+      "id": "028508e1cc3c6b849734fd2a8ec8c019006f2ae297a0dd85f2b3262a2bf521b2",
+      "parent": "67bda03afbdae1fcf585ab76179631298463e35991c5ddd5c326341d12036c4b",
+      "recipe": {
+        "source": {
+          "digest": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+          "plane": 0,
+          "interpretation": {
+            "domain": "raw",
+            "width": 256,
+            "height": 320,
+            "orientation": 1,
+            "bit_depth": 16,
+            "profile": "raw-d65-matrix-v1:641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+            "transfer": "linear",
+            "alpha": "none",
+            "decoder": "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb",
+          "view": "srgb"
+        },
+        "renderer_version": "1.0.0",
+        "operations": [
+          {
+            "id": "face_light",
+            "type": "exposure",
+            "version": 1,
+            "params": {
+              "ev": 0.35
+            },
+            "mask": "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440"
+          },
+          {
+            "id": "edge-light",
+            "type": "exposure",
+            "version": 1,
+            "params": {
+              "ev": 0.5
+            },
+            "mask": "eb214b60b626deaebf37dff4c83388d76784560962af68f8afc1b32aaa0fc3f7"
+          }
+        ],
+        "dependencies": [
+          "641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+          "786ab72057999d3b413bcd24fc1e80ab25161e59e33ce015b9b4e4db5cf17766",
+          "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440",
+          "eb214b60b626deaebf37dff4c83388d76784560962af68f8afc1b32aaa0fc3f7"
+        ]
+      },
+      "recipe_digest": "f7906a350c8b4f21f0ac9b52bf998b6407fb3181404771bf43d2ccff37c136f1"
+    },
+    "2d53a542362adb6fc2667bf1e6157aff73a306da0b426bce47991ed11c75659f": {
+      "id": "2d53a542362adb6fc2667bf1e6157aff73a306da0b426bce47991ed11c75659f",
+      "parent": "67bda03afbdae1fcf585ab76179631298463e35991c5ddd5c326341d12036c4b",
+      "recipe": {
+        "source": {
+          "digest": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+          "plane": 0,
+          "interpretation": {
+            "domain": "raw",
+            "width": 256,
+            "height": 320,
+            "orientation": 1,
+            "bit_depth": 16,
+            "profile": "raw-d65-matrix-v1:641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+            "transfer": "linear",
+            "alpha": "none",
+            "decoder": "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb",
+          "view": "srgb"
+        },
+        "renderer_version": "1.0.0",
+        "operations": [
+          {
+            "id": "face_light",
+            "type": "exposure",
+            "version": 1,
+            "params": {
+              "ev": 0.25
+            },
+            "mask": "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440"
+          }
+        ],
+        "dependencies": [
+          "641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+          "786ab72057999d3b413bcd24fc1e80ab25161e59e33ce015b9b4e4db5cf17766",
+          "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440"
+        ]
+      },
+      "recipe_digest": "19cd864f3ca80a52c690f0e5c9a9907e0369ce435e43430a338b0017ea3ceded"
+    },
+    "67bda03afbdae1fcf585ab76179631298463e35991c5ddd5c326341d12036c4b": {
+      "id": "67bda03afbdae1fcf585ab76179631298463e35991c5ddd5c326341d12036c4b",
+      "parent": "98c8ff5ab6f53f25e95bddd28f5e3d5fcb051a9d11f9395fdf2a8e9cf938deb5",
+      "recipe": {
+        "source": {
+          "digest": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+          "plane": 0,
+          "interpretation": {
+            "domain": "raw",
+            "width": 256,
+            "height": 320,
+            "orientation": 1,
+            "bit_depth": 16,
+            "profile": "raw-d65-matrix-v1:641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+            "transfer": "linear",
+            "alpha": "none",
+            "decoder": "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb",
+          "view": "srgb"
+        },
+        "renderer_version": "1.0.0",
+        "operations": [
+          {
+            "id": "face_light",
+            "type": "exposure",
+            "version": 1,
+            "params": {
+              "ev": 0.35
+            },
+            "mask": "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440"
+          }
+        ],
+        "dependencies": [
+          "641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+          "786ab72057999d3b413bcd24fc1e80ab25161e59e33ce015b9b4e4db5cf17766",
+          "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440"
+        ]
+      },
+      "recipe_digest": "b1d758a6af6ce8776c21bc0702ea7f74f747adfd9a678e9940ff97cc8ff1e0cf"
+    },
+    "98c8ff5ab6f53f25e95bddd28f5e3d5fcb051a9d11f9395fdf2a8e9cf938deb5": {
+      "id": "98c8ff5ab6f53f25e95bddd28f5e3d5fcb051a9d11f9395fdf2a8e9cf938deb5",
+      "parent": null,
+      "recipe": {
+        "source": {
+          "digest": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+          "plane": 0,
+          "interpretation": {
+            "domain": "raw",
+            "width": 256,
+            "height": 320,
+            "orientation": 1,
+            "bit_depth": 16,
+            "profile": "raw-d65-matrix-v1:641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3",
+            "transfer": "linear",
+            "alpha": "none",
+            "decoder": "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb",
+          "view": "srgb"
+        },
+        "renderer_version": "1.0.0",
+        "operations": [],
+        "dependencies": [
+          "641509b7855d29284dfb012840e449318bb558ddcd77ceb5094c423bd247baa3"
+        ]
+      },
+      "recipe_digest": "d6ac3399dc58311326a3e99a6b74c09646e4439e3bf95b35ac064d2662241d15"
+    }
+  },
+  "masks": {
+    "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440": {
+      "id": "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440",
+      "source_fingerprint": "95cca4fdddb13227382c3a19a144b6d800612de62a646266270b591a82ba56cb",
+      "frame": "d97233fe6dd1f086f5f6a888153649d4971e472315a8b2eb3ae90e5c24d136f8",
+      "source_to_frame": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "kind": {
+        "type": "raster",
+        "digest": "786ab72057999d3b413bcd24fc1e80ab25161e59e33ce015b9b4e4db5cf17766",
+        "width": 256,
+        "height": 320
+      }
+    },
+    "eb214b60b626deaebf37dff4c83388d76784560962af68f8afc1b32aaa0fc3f7": {
+      "id": "eb214b60b626deaebf37dff4c83388d76784560962af68f8afc1b32aaa0fc3f7",
+      "source_fingerprint": "95cca4fdddb13227382c3a19a144b6d800612de62a646266270b591a82ba56cb",
+      "frame": "d97233fe6dd1f086f5f6a888153649d4971e472315a8b2eb3ae90e5c24d136f8",
+      "source_to_frame": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          128.0,
+          320.0
+        ],
+        "end": [
+          128.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "frames": {
+    "3b9ca2df80028ce0cd0f91c8a4a5af0909802fc3b04d589b0fcaf4de72eed9ea": {
+      "id": "3b9ca2df80028ce0cd0f91c8a4a5af0909802fc3b04d589b0fcaf4de72eed9ea",
+      "source_fingerprint": "95cca4fdddb13227382c3a19a144b6d800612de62a646266270b591a82ba56cb",
+      "revision": "2d53a542362adb6fc2667bf1e6157aff73a306da0b426bce47991ed11c75659f",
+      "width": 92,
+      "height": 86,
+      "region": {
+        "x": 73,
+        "y": 47,
+        "width": 92,
+        "height": 86
+      },
+      "full_width": 256,
+      "full_height": 320,
+      "source_to_frame": [
+        1.0,
+        0.0,
+        -73.0,
+        0.0,
+        1.0,
+        -47.0
+      ]
+    },
+    "50a7e4cd84c6afd9995c908a5afec0d057bead262fc7dd68891ca85f3fbebfad": {
+      "id": "50a7e4cd84c6afd9995c908a5afec0d057bead262fc7dd68891ca85f3fbebfad",
+      "source_fingerprint": "95cca4fdddb13227382c3a19a144b6d800612de62a646266270b591a82ba56cb",
+      "revision": "2d53a542362adb6fc2667bf1e6157aff73a306da0b426bce47991ed11c75659f",
+      "width": 256,
+      "height": 320,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 256,
+        "height": 320
+      },
+      "full_width": 256,
+      "full_height": 320,
+      "source_to_frame": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a83b5285acdb4f7f4be1559607031f1dcb899589917bcee52e86be1720160aec": {
+      "id": "a83b5285acdb4f7f4be1559607031f1dcb899589917bcee52e86be1720160aec",
+      "source_fingerprint": "95cca4fdddb13227382c3a19a144b6d800612de62a646266270b591a82ba56cb",
+      "revision": "028508e1cc3c6b849734fd2a8ec8c019006f2ae297a0dd85f2b3262a2bf521b2",
+      "width": 256,
+      "height": 320,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 256,
+        "height": 320
+      },
+      "full_width": 256,
+      "full_height": 320,
+      "source_to_frame": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d97233fe6dd1f086f5f6a888153649d4971e472315a8b2eb3ae90e5c24d136f8": {
+      "id": "d97233fe6dd1f086f5f6a888153649d4971e472315a8b2eb3ae90e5c24d136f8",
+      "source_fingerprint": "95cca4fdddb13227382c3a19a144b6d800612de62a646266270b591a82ba56cb",
+      "revision": "98c8ff5ab6f53f25e95bddd28f5e3d5fcb051a9d11f9395fdf2a8e9cf938deb5",
+      "width": 256,
+      "height": 320,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 256,
+        "height": 320
+      },
+      "full_width": 256,
+      "full_height": 320,
+      "source_to_frame": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  },
+  "frame_settings": {
+    "3b9ca2df80028ce0cd0f91c8a4a5af0909802fc3b04d589b0fcaf4de72eed9ea": {
+      "coverage": null,
+      "height": null,
+      "long_edge": null,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": {
+        "height": 86,
+        "width": 92,
+        "x": 73,
+        "y": 47
+      },
+      "width": null
+    },
+    "50a7e4cd84c6afd9995c908a5afec0d057bead262fc7dd68891ca85f3fbebfad": {
+      "coverage": null,
+      "height": null,
+      "long_edge": null,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    },
+    "a83b5285acdb4f7f4be1559607031f1dcb899589917bcee52e86be1720160aec": {
+      "coverage": null,
+      "height": null,
+      "long_edge": null,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    },
+    "d97233fe6dd1f086f5f6a888153649d4971e472315a8b2eb3ae90e5c24d136f8": {
+      "coverage": null,
+      "height": null,
+      "long_edge": null,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    }
+  },
+  "inferences": {
+    "face-1": {
+      "request_digest": "9c3b2b196386420ce28bde58c3d52f2c8377b75fe93a04dd7d00b5eebd367b60",
+      "mask_ids": [
+        "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440"
+      ],
+      "metadata": {
+        "idempotency_key": "face-1",
+        "input_pixel_digest": "a9230e0d84ebe8a17955f8f3fa25686428ad474c2cde587448955d7f3e30bd87",
+        "mapping": {
+          "raster_height": 320,
+          "raster_width": 256,
+          "source_to_frame": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "model": {
+          "id": "cpu-point-v1",
+          "model_revision": "1",
+          "weights_sha256": "ee09def4e3938c0a582359435a141d006ff46da2085e945d74f812b38a999607",
+          "worker_sha256": "a63d33f35776039e5d1aed57de190146c5f1cfbdeb1cd1dee65abd47fb76204c"
+        },
+        "preprocessing": {
+          "engine": {
+            "alpha": "composite-over-white",
+            "input": "srgb-rgb8",
+            "quantization": "nearest-u8"
+          },
+          "worker": {
+            "channels": [
+              "luma",
+              "red minus green",
+              "blue minus green"
+            ],
+            "grid": {
+              "filter": "triangle",
+              "height": 320,
+              "width": 256
+            },
+            "input": {
+              "format": "RGB8",
+              "height": 320,
+              "width": 256
+            },
+            "output_mapping": {
+              "filter": "nearest",
+              "frame": "input raster",
+              "samples": "pixel centers"
+            }
+          }
+        },
+        "prompt": {
+          "negative_points": [
+            [
+              157.5,
+              82.5
+            ],
+            [
+              103.5,
+              47.5
+            ],
+            [
+              125.5,
+              116.5
+            ]
+          ],
+          "positive_points": [
+            [
+              107.5,
+              82.5
+            ],
+            [
+              107.5,
+              65.5
+            ],
+            [
+              109.5,
+              97.5
+            ],
+            [
+              126.5,
+              87.5
+            ]
+          ]
+        },
+        "raster_digest": "786ab72057999d3b413bcd24fc1e80ab25161e59e33ce015b9b4e4db5cf17766",
+        "raster_format": "coverage-u8",
+        "seed": 0,
+        "settings": {
+          "border_components": 8,
+          "fitted_components_sha256": "091b5fea1cb53644a1e937e1ea7ff866c0c967d9a90a5c957aae173011e13916",
+          "maximum_hole_area": 64,
+          "model_weights": "versioned prior parameters",
+          "prompt_patch_radius": 5,
+          "seed": 0,
+          "selection": "positive-connected four-neighbor graph cut",
+          "training_rounds": 8
+        },
+        "source_frame": "d97233fe6dd1f086f5f6a888153649d4971e472315a8b2eb3ae90e5c24d136f8",
+        "source_revision": "98c8ff5ab6f53f25e95bddd28f5e3d5fcb051a9d11f9395fdf2a8e9cf938deb5"
+      }
+    }
+  }
+}

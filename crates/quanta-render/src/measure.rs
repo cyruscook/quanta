@@ -410,6 +410,26 @@ pub fn compare(
     common_frame: Option<&Frame>,
     difference_scale: f32,
 ) -> QResult<Comparison> {
+    compare_in_frame(left, right, common_frame, difference_scale, false)
+}
+
+/// Compare two renderer versions in the same display profile, including view changes.
+pub fn compare_display_outputs(
+    left: &Rendered,
+    right: &Rendered,
+    common_frame: Option<&Frame>,
+    difference_scale: f32,
+) -> QResult<Comparison> {
+    compare_in_frame(left, right, common_frame, difference_scale, true)
+}
+
+fn compare_in_frame(
+    left: &Rendered,
+    right: &Rendered,
+    common_frame: Option<&Frame>,
+    difference_scale: f32,
+    allow_different_views: bool,
+) -> QResult<Comparison> {
     let mismatch = |message| Error::new("frame_mismatch", message).field("frame");
     if !difference_scale.is_finite() || difference_scale <= 0.0 {
         return Err(Error::new(
@@ -423,10 +443,15 @@ pub fn compare(
             "Comparison requires two revisions of the same source",
         ));
     }
-    if left.settings.profile != right.settings.profile
-        || left.settings.view != right.settings.view
-        || left.settings.working_domain != right.settings.working_domain
-    {
+    let same_view = left.settings.view == right.settings.view
+        && left.settings.working_domain == right.settings.working_domain;
+    let display_comparison = allow_different_views
+        && [left, right].iter().all(|render| {
+            render.settings.profile != OutputProfile::Working
+                && render.settings.overlay.is_none()
+                && render.settings.coverage.is_none()
+        });
+    if left.settings.profile != right.settings.profile || (!same_view && !display_comparison) {
         return Err(Error::new(
             "invalid_parameter",
             "Comparison requires the same numeric domain and view",

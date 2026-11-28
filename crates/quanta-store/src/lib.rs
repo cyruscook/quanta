@@ -9,7 +9,8 @@ use std::{
 
 pub use quanta_core::Source;
 use quanta_core::{
-    Edit, Error, Frame, Mask, MaskKind, RENDERER_VERSION, Recipe, Result, Revision, sha256,
+    Baseline, Edit, Error, Frame, Mask, MaskKind, Node, PlanStepKind, RENDERER_VERSION, Recipe,
+    ResolvedPlan, Result, Revision, sha256,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -63,45 +64,68 @@ impl Manifest {
         })
     }
 
+    /// Resolve the execution plan against this document's retained masks and revisions.
+    pub fn resolve_plan(&self, recipe: &Recipe) -> Result<ResolvedPlan> {
+        let mut plan = recipe.resolve_plan()?;
+        for step in &mut plan.steps {
+            if let PlanStepKind::Operation { node, .. } = &step.kind {
+                let deps = self.node_dependencies(recipe, node)?;
+                step.dependencies.extend(deps.pins);
+                step.dependencies.extend(deps.revisions);
+            }
+        }
+        Ok(plan)
+    }
+
     fn operation_dependencies(&self, recipe: &Recipe) -> Result<BTreeSet<String>> {
         let mut dependencies = BTreeSet::new();
-        let fingerprint = self.source.identity.fingerprint();
         for node in &recipe.operations {
-            if let Some(mask) = &node.mask {
-                self.add_mask_dependencies(mask, &fingerprint, &mut dependencies)
-                    .map_err(|error| error.node(&node.id))?;
-            }
-            if let Some(id) = quanta_core::retouch_sample_revision(node) {
-                let dependency = self
-                    .revision(id)
-                    .map_err(|error| error.field("params.sample_revision").node(&node.id))?;
-                if dependency.recipe.source != recipe.source {
-                    return Err(Error::new(
-                        "source_mismatch",
-                        "The sampling revision belongs to a different source",
-                    )
-                    .field("params.sample_revision")
-                    .node(&node.id)
-                    .detail("revision", id));
-                }
-                dependency.recipe.require_renderer().map_err(|error| {
-                    error
-                        .field("params.sample_revision")
-                        .node(&node.id)
-                        .detail("revision", id)
-                })?;
-                dependencies.insert(dependency.recipe_digest.clone());
-            }
+            dependencies.extend(self.node_dependencies(recipe, node)?.pins);
         }
         Ok(dependencies)
     }
 
+    fn node_dependencies(&self, recipe: &Recipe, node: &Node) -> Result<NodeDependencies> {
+        let mut dependencies = NodeDependencies::default();
+        if let Some(mask) = &node.mask {
+            self.add_mask_dependencies(recipe, mask, &mut dependencies)
+                .map_err(|error| error.node(&node.id))?;
+        }
+        if let Some(id) = quanta_core::retouch_sample_revision(node) {
+            let field = "params.sample_revision";
+            let dependency = self
+                .retained_dependency(recipe, id, field)
+                .map_err(|error| error.node(&node.id))?;
+            dependencies.pins.insert(dependency.recipe_digest.clone());
+            dependencies.revisions.insert(id.into());
+        }
+        Ok(dependencies)
+    }
+
+    fn retained_dependency(&self, recipe: &Recipe, id: &str, field: &str) -> Result<&Revision> {
+        let dependency = self.revision(id).map_err(|error| error.field(field))?;
+        if dependency.recipe.source != recipe.source {
+            return Err(Error::new(
+                "source_mismatch",
+                "The retained revision belongs to a different source",
+            )
+            .field(field)
+            .detail("revision", id));
+        }
+        dependency
+            .recipe
+            .require_renderer()
+            .map_err(|error| error.field(field).detail("revision", id))?;
+        Ok(dependency)
+    }
+
     fn add_mask_dependencies(
         &self,
+        recipe: &Recipe,
         id: &str,
-        fingerprint: &str,
-        dependencies: &mut BTreeSet<String>,
+        dependencies: &mut NodeDependencies,
     ) -> Result<()> {
+        let fingerprint = recipe.source.fingerprint();
         let mut pending = vec![id];
         let mut visited = BTreeSet::new();
         while let Some(id) = pending.pop() {
@@ -116,19 +140,36 @@ impl Manifest {
                         .detail("mask", id),
                 );
             }
-            dependencies.insert(id.into());
+            dependencies.pins.insert(id.into());
             match &mask.kind {
                 MaskKind::Combine { left, right, .. } => {
                     pending.extend([left.as_str(), right.as_str()]);
                 }
                 MaskKind::Raster { digest, .. } => {
-                    dependencies.insert(digest.clone());
+                    dependencies.pins.insert(digest.clone());
+                }
+                MaskKind::LuminanceRange {
+                    upstream_revision, ..
+                } => {
+                    let revision = self
+                        .retained_dependency(recipe, upstream_revision, "mask")
+                        .map_err(|error| error.detail("mask", id))?;
+                    dependencies.revisions.insert(upstream_revision.clone());
+                    if recipe.renderer_version == RENDERER_VERSION {
+                        dependencies.pins.insert(revision.recipe_digest.clone());
+                    }
                 }
                 _ => {}
             }
         }
         Ok(())
     }
+}
+
+#[derive(Default)]
+struct NodeDependencies {
+    pins: BTreeSet<String>,
+    revisions: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
@@ -315,7 +356,10 @@ impl Store {
         self.transact(|manifest| {
             let base = manifest.revision(base)?;
             let mut recipe = base.recipe.clone();
-            recipe.renderer_version = RENDERER_VERSION.into();
+            if recipe.renderer_version != RENDERER_VERSION {
+                recipe.renderer_version = RENDERER_VERSION.into();
+                recipe.baseline = Baseline::for_domain(recipe.source.interpretation.domain);
+            }
             recipe.normalize()?;
             let masks = manifest.operation_dependencies(&recipe)?;
             for mask in manifest

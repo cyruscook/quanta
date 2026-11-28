@@ -46,7 +46,12 @@ impl Service {
                 legacy::render_revision(&store, &manifest, revisions[1], &request.settings, None)?,
             )
         };
-        let comparison = quanta_render::compare(&left, &right, frame, request.difference_scale)?;
+        let compare = if left.settings.renderer_version == right.settings.renderer_version {
+            quanta_render::compare
+        } else {
+            quanta_render::compare_display_outputs
+        };
+        let comparison = compare(&left, &right, frame, request.difference_scale)?;
         let document = store.root().to_path_buf();
         let (preview, aligned_previews) = match request.mode {
             CompareMode::Difference => (

@@ -116,6 +116,24 @@ def main():
         expected=bytes(int(min(1,max(0,v[0]))*255+0.5) for v in struct.iter_unpack("<f",raw))
         assert (w,h)==(256,320) and pixels==expected
         assert receipt["digest"]==hashlib.sha256(output.read_bytes()).hexdigest()
+
+        for recording in ("v1.0.1", "main-e6830b0"):
+            archive = fixture.parent / "historical" / recording
+            case = json.loads((archive / "cases.json").read_text())
+            historical = work / recording
+            shutil.copytree(archive / case["document"], historical)
+            relinked = cli(binary, historical, "open", source=str(fixture / "portrait.dng"), relink=True)
+            assert relinked["renderer_available"] and relinked["renderer_version"] == case["renderer_version"]
+            expected = case["expected"]
+            assert relinked["head"] == expected["head"]
+            replayed = mcp_render(args.bindir.resolve() / "quanta-mcp", historical, expected["head"])
+            assert replayed["pixel_digest"] == expected["pixel_digest"]
+            branch = cli(binary, historical, "render", revision=expected["branch"])
+            assert branch["pixel_digest"] == expected["branch_pixel_digest"]
+            migrated = cli(binary, historical, "migrate", base_revision=expected["head"])
+            assert migrated["report"]["baseline_pixel_digest"] == expected["pixel_digest"]
+            assert migrated["report"]["candidate_renderer_version"] == before["settings"]["renderer_version"]
+
         legacy=os.environ.get("QUANTA_RENDERER_0_0_1")
         if legacy:
             historical=work/"old.quanta"
