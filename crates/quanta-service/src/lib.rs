@@ -2,8 +2,11 @@ mod artifacts;
 mod command;
 mod compare;
 mod export;
+mod legacy;
+mod migration;
 mod requests;
 mod results;
+mod retouch;
 mod segment;
 
 pub use command::Command;
@@ -146,20 +149,41 @@ impl Service {
     pub fn apply(&self, request: ApplyRequest) -> Result<RevisionResult> {
         let store = Store::open(&request.document)?;
         store.verify_source()?;
+        let manifest = store.read()?;
+        let recipe = &manifest.revision(&request.base_revision)?.recipe;
+        if !recipe.renderer_available() && legacy::available(recipe) {
+            return Err(Error::new(
+                "migration_required",
+                "Create a candidate with the active renderer before editing this historical revision",
+            )
+            .field("base_revision")
+            .detail("revision", request.base_revision)
+            .detail("required_renderer_version", recipe.renderer_version.as_str()));
+        }
+        recipe.require_renderer()?;
+        let mut edits = request.edits;
+        retouch::resolve_edit_frames(&manifest, &request.base_revision, &mut edits)?;
         let revision = store.apply_checked(
             &request.base_revision,
-            &request.edits,
+            &edits,
             quanta_render::validate_geometry,
         )?;
         Ok(revision_result(&store, revision))
     }
 
-    pub fn migrate(&self, request: MigrateRequest) -> Result<RevisionResult> {
+    pub fn migrate(&self, request: MigrateRequest) -> Result<MigrateResult> {
         let store = Store::open(&request.document)?;
         store.verify_source()?;
-        let revision =
-            store.migrate_checked(&request.base_revision, quanta_render::validate_geometry)?;
-        Ok(revision_result(&store, revision))
+        let (revision, report) =
+            store.with_migration(&request.base_revision, |manifest, candidate| {
+                quanta_render::validate_geometry(&candidate.recipe)?;
+                migration::report(&store, manifest, &request.base_revision, candidate)
+            })?;
+        Ok(MigrateResult {
+            document: store.root().to_path_buf(),
+            revision,
+            report,
+        })
     }
 
     pub fn save(&self, request: SaveRequest) -> Result<RevisionResult> {
@@ -186,14 +210,13 @@ impl Service {
         let store = Store::open(&request.document)?;
         let document = store.root().to_path_buf();
         let manifest = store.read()?;
-        let context = RenderContext::load(
+        let rendered = legacy::render_revision(
             &store,
             &manifest,
-            &[&request.revision],
+            &request.revision,
             &request.settings,
             None,
         )?;
-        let rendered = context.render(&manifest, &request.revision, &request.settings)?;
         let pixels = artifacts::pixels(&document, &rendered)?;
         let preview = artifacts::output_preview(
             &document,
@@ -228,6 +251,15 @@ impl Service {
         let store = Store::open(&request.document)?;
         let document = store.root().to_path_buf();
         let manifest = store.read()?;
+        if !manifest
+            .revision(&request.revision)?
+            .recipe
+            .renderer_available()
+        {
+            let result = legacy::measure(&store, &manifest, &request)?;
+            persist_frame(&store, &result.frame, &request.settings)?;
+            return Ok(result);
+        }
         let context = RenderContext::load(
             &store,
             &manifest,
@@ -349,12 +381,31 @@ fn describe_store(
     let revision = manifest
         .revision(revision.unwrap_or(&manifest.head))?
         .clone();
+    let operations = available_operations(manifest.source.identity.interpretation.domain)
+        .into_iter()
+        .filter(|schema| legacy::supports_operation(&revision.recipe, schema))
+        .collect();
+    if let Some(schema) = &operation
+        && !legacy::supports_operation(&revision.recipe, schema)
+    {
+        return Err(Error::new(
+            "unsupported_operation",
+            "Operation is unavailable in the recorded renderer",
+        )
+        .field("operation")
+        .detail("type", schema.kind.as_str())
+        .detail(
+            "required_renderer_version",
+            revision.recipe.renderer_version.as_str(),
+        ));
+    }
     let (models, model_discovery_error) = segment::discover_models();
     Ok(DescribeResult {
         document: store.root().to_path_buf(),
-        operations: available_operations(manifest.source.identity.interpretation.domain),
+        manifest_version: manifest.version,
+        operations,
         renderer_version: revision.recipe.renderer_version.clone(),
-        renderer_available: revision.recipe.renderer_available(),
+        renderer_available: legacy::available(&revision.recipe),
         revision,
         source: manifest.source,
         head: manifest.head,
@@ -365,6 +416,7 @@ fn describe_store(
         models,
         model_discovery_error,
         codec_support: quanta_io::codec_support(),
+        lens_calibrations: quanta_core::available_lens_calibrations(),
     })
 }
 
@@ -513,6 +565,14 @@ impl RenderDependencies<'_> {
         for node in &revision.recipe.operations {
             if let Some(mask) = &node.mask {
                 self.add_mask(mask)?;
+            }
+            if let Some(sample) = quanta_core::retouch_sample_revision(node) {
+                self.add_revision(sample).map_err(|error| {
+                    error
+                        .field("params.sample_revision")
+                        .node(&node.id)
+                        .detail("revision", sample)
+                })?;
             }
         }
         Ok(())

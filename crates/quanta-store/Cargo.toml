@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 quanta-core = { path = "../quanta-core" }
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

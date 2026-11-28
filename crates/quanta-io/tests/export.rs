@@ -158,3 +158,76 @@ fn jpeg_export_has_deterministic_metadata_and_composites_transparency() {
             .all(|&sample| (sample - 1.0).abs() < 0.01)
     );
 }
+
+#[test]
+fn tiff_deflate_rgba16_preserves_linear_quantization_and_profile() {
+    use quanta_core::{InputDomain, Transfer};
+    use quanta_io::{ExportCompression, export_with_transfer};
+    use tiff::{decoder::Decoder, tags::Tag};
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source");
+    fs::write(&source, b"original").unwrap();
+    let destination = directory.path().join("output.tiff");
+    let options = ExportOptions {
+        format: ExportFormat::Tiff,
+        bit_depth: 16,
+        compression: ExportCompression::Deflate,
+        ..Default::default()
+    };
+    let receipt = export_with_transfer(
+        &source,
+        &destination,
+        2,
+        1,
+        &PIXELS,
+        &options,
+        Transfer::Linear,
+    )
+    .unwrap();
+    assert_eq!(receipt.compression, "tiff_deflate_balanced");
+    let bytes = fs::read(destination).unwrap();
+    let mut tiff = Decoder::new(std::io::Cursor::new(&bytes)).unwrap();
+    assert_eq!(tiff.get_tag_u16_vec(Tag::ExtraSamples).unwrap(), vec![2]);
+    assert_eq!(tiff.get_tag_u32(Tag::Compression).unwrap(), 8);
+    assert_eq!(tiff.get_tag_u32(Tag::Orientation).unwrap(), 1);
+    let decoded = decode(&bytes, None, None).unwrap();
+    assert_eq!(receipt.profile_digest, decoded.info.icc_digest);
+    assert_eq!(decoded.info.interpretation.domain, InputDomain::SceneLinear);
+    assert_eq!(decoded.info.interpretation.alpha, Alpha::Straight);
+    let DecodedPixels::Raster(samples) = decoded.pixels else {
+        panic!("Expected TIFF pixels")
+    };
+    assert_eq!((samples[0][1] * 65535.).round(), 8090.);
+    assert_eq!((samples[0][3] * 65535.).round(), 32768.);
+    assert_eq!(samples[1][3], 0.);
+}
+
+#[test]
+fn tiff_strip_rgb8_composites_white_and_requires_explicit_color() {
+    use quanta_io::{AlphaHandling, MetadataPolicy};
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source");
+    fs::write(&source, b"original").unwrap();
+    let destination = directory.path().join("output.tif");
+    let options = ExportOptions {
+        format: ExportFormat::Tiff,
+        alpha_handling: AlphaHandling::CompositeWhite,
+        metadata: MetadataPolicy::Strip,
+        ..Default::default()
+    };
+    let receipt = export(&source, &destination, 2, 1, &PIXELS, &options).unwrap();
+    assert_eq!(receipt.metadata, "strip_v1");
+    assert_eq!(receipt.alpha, Alpha::None);
+    let bytes = fs::read(destination).unwrap();
+    assert_eq!(
+        decode(&bytes, None, None).unwrap_err().code,
+        "unsupported_interpretation"
+    );
+    let decoded = decode(&bytes, None, Some("srgb-v1")).unwrap();
+    assert_eq!(decoded.info.icc_digest, None);
+    let DecodedPixels::Raster(samples) = decoded.pixels else {
+        panic!("Expected TIFF pixels")
+    };
+    assert_eq!(samples[1], [1.; 4]);
+}

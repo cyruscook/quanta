@@ -1,9 +1,9 @@
-use quanta_core::{Error, Frame, QResult, Rect};
+use quanta_core::{Affine, Error, Frame, QResult, Rect};
 use quanta_io::{DecodedImage, DecodedPixels, RawLayout};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::{Affine, IDENTITY, contains};
+use crate::geometry::{Mapping, contains, frame_mapping_error};
 use crate::pixels::{PixelBounds, allocate_pixels, raw_site, sample_bilinear, validate_raw};
 use crate::{
     MaskResources, OutputProfile, Pipeline, Rendered, pixel_center, pixel_count, pixel_digest,
@@ -49,7 +49,7 @@ impl Default for MeasureSpec {
     }
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub struct Measurement {
     pub stage: MeasureStage,
     pub units: String,
@@ -63,9 +63,9 @@ pub struct Measurement {
     pub channels: [ChannelMeasurement; 3],
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub struct ChannelMeasurement {
-    pub channel: &'static str,
+    pub channel: String,
     pub sample_count: u64,
     pub weight: f64,
     pub minimum: Option<f32>,
@@ -79,7 +79,7 @@ pub struct ChannelMeasurement {
     pub clipped_fraction: Option<f64>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub struct Percentile {
     pub quantile: f64,
     pub value: Option<f32>,
@@ -155,7 +155,7 @@ impl Samples {
             })
             .collect();
         ChannelMeasurement {
-            channel,
+            channel: channel.into(),
             sample_count: self.count,
             weight: self.weight,
             minimum,
@@ -253,7 +253,15 @@ pub fn measure(
             .as_ref()
             .map_or(1.0, |id| mask.coverage(id, source))
     };
-    let to_source = Affine(frame.source_to_frame).inverse()?;
+    let mapping = Mapping::frame(frame)?;
+    let source_point = spec
+        .point
+        .map(|point| {
+            mapping
+                .to_source(point)
+                .ok_or_else(|| frame_mapping_error(&frame.id).field("measurement.point"))
+        })
+        .transpose()?;
     let mut samples = [Samples::default(), Samples::default(), Samples::default()];
     let mut count = 0;
     let mut weight = 0.0;
@@ -269,8 +277,7 @@ pub fn measure(
             let input = &decoded.info.interpretation;
             validate_raw(plane, input.width, input.height)?;
             let [left, top, right, bottom] = plane.active_area;
-            let site = spec.point.map(|point| {
-                let [x, y] = to_source.point(point);
+            let site = source_point.map(|[x, y]| {
                 [
                     left + (x.floor() as u32).min(input.width - 1),
                     top + (y.floor() as u32).min(input.height - 1),
@@ -281,15 +288,16 @@ pub fn measure(
                 for x in xs.clone() {
                     let local_site = [x - left, y - top];
                     let source = local_site.map(|v| f64::from(v) + 0.5);
-                    let mapped = Affine(frame.source_to_frame).point(source);
-                    let in_region = contains(
-                        region.width,
-                        region.height,
-                        [
-                            mapped[0] - f64::from(region.x),
-                            mapped[1] - f64::from(region.y),
-                        ],
-                    );
+                    let in_region = mapping.map_from_source(source).is_some_and(|mapped| {
+                        contains(
+                            region.width,
+                            region.height,
+                            [
+                                mapped[0] - f64::from(region.x),
+                                mapped[1] - f64::from(region.y),
+                            ],
+                        )
+                    });
                     if site.is_none() && !in_region {
                         continue;
                     }
@@ -328,9 +336,13 @@ pub fn measure(
             let threshold = (spec.stage == MeasureStage::Output).then_some(spec.threshold);
             for y in selection.y..selection.y + selection.height {
                 for x in selection.x..selection.x + selection.width {
-                    let source = to_source.point([f64::from(x) + 0.5, f64::from(y) + 0.5]);
                     let pixel = rendered.pixels[y as usize * frame.width as usize + x as usize];
-                    let local_weight = pixel[3] * coverage(source);
+                    let local_weight = if spec.mask.is_some() {
+                        let point = [f64::from(x) + 0.5, f64::from(y) + 0.5];
+                        pixel[3] * mapping.to_source(point).map_or(0.0, coverage)
+                    } else {
+                        pixel[3]
+                    };
                     for (channel, samples) in samples.iter_mut().enumerate() {
                         samples.record(pixel[channel], local_weight, threshold);
                     }
@@ -364,7 +376,7 @@ pub fn measure(
     })
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Comparison {
     pub frame: Frame,
     pub left_revision: String,
@@ -384,9 +396,9 @@ pub struct Comparison {
     pub right: Vec<[f32; 4]>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub struct ComparisonChannel {
-    pub channel: &'static str,
+    pub channel: String,
     pub mean_signed_difference: Option<f64>,
     pub mean_absolute_difference: Option<f64>,
     pub maximum_absolute_difference: Option<f64>,
@@ -423,13 +435,15 @@ pub fn compare(
     }
     let same_geometry = left.frame.width == right.frame.width
         && left.frame.height == right.frame.height
-        && left.frame.source_to_frame == right.frame.source_to_frame;
+        && left.frame.source_to_frame == right.frame.source_to_frame
+        && left.frame.geometry == right.frame.geometry;
     let frame = match common_frame {
         Some(frame) if frame.source_fingerprint == left.frame.source_fingerprint => frame,
-        Some(_) => {
-            return Err(mismatch(
-                "Common frame belongs to a different source interpretation",
-            ));
+        Some(frame) => {
+            return Err(
+                mismatch("Common frame belongs to a different source interpretation")
+                    .detail("frame", frame.id.as_str()),
+            );
         }
         None if same_geometry => &left.frame,
         None => {
@@ -439,16 +453,23 @@ pub fn compare(
         }
     };
     let count = pixel_count(frame.width, frame.height)?;
-    let to_source = Affine(frame.source_to_frame).inverse()?;
-    let mapping = |observed: &Frame| {
-        if observed.source_to_frame == frame.source_to_frame {
-            IDENTITY
+    let from_common = Mapping::frame(frame)?;
+    let to_left = Mapping::frame(&left.frame)?;
+    let to_right = Mapping::frame(&right.frame)?;
+    let mapper = |observed: &Frame| {
+        if observed.source_to_frame == frame.source_to_frame && observed.geometry == frame.geometry
+        {
+            Some(Affine::IDENTITY)
+        } else if let Some(from) = frame.source_to_frame
+            && let Some(to) = observed.source_to_frame
+        {
+            Affine(from).inverse().map(|from| from.then(Affine(to)))
         } else {
-            to_source.then(Affine(observed.source_to_frame))
+            None
         }
     };
-    let to_left = mapping(&left.frame);
-    let to_right = mapping(&right.frame);
+    let left_affine = mapper(&left.frame);
+    let right_affine = mapper(&right.frame);
     for render in [left, right] {
         if render.pixels.len() != pixel_count(render.frame.width, render.frame.height)? {
             return Err(Error::new(
@@ -483,8 +504,17 @@ pub fn compare(
     };
     for index in 0..count {
         let point = pixel_center(index, frame.width);
-        let lp = sample(left, to_left.point(point));
-        let rp = sample(right, to_right.point(point));
+        let source = from_common.to_source(point);
+        let align = |render, affine: Option<Affine>, map: Mapping<'_>| {
+            let mapped = if let Some(affine) = affine {
+                Some(affine.point(point))
+            } else {
+                source.and_then(|source| map.map_from_source(source))
+            };
+            mapped.and_then(|mapped| sample(render, mapped))
+        };
+        let lp = align(left, left_affine, to_left);
+        let rp = align(right, right_affine, to_right);
         aligned_left[index] = lp.unwrap_or([0.0; 4]);
         aligned_right[index] = rp.unwrap_or([0.0; 4]);
         if let (Some(lp), Some(rp)) = (lp, rp) {
@@ -505,7 +535,7 @@ pub fn compare(
         }
     }
     let channels = [0, 1, 2].map(|i| ComparisonChannel {
-        channel: CHANNELS[i],
+        channel: CHANNELS[i].into(),
         mean_signed_difference: (weight > 0.0).then(|| signed[i] / weight),
         mean_absolute_difference: (weight > 0.0).then(|| absolute[i] / weight),
         maximum_absolute_difference: (weight > 0.0).then_some(maximum[i]),

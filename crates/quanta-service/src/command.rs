@@ -1,9 +1,10 @@
-use std::{fmt, str::FromStr, sync::LazyLock};
+use std::{collections::BTreeMap, fmt, str::FromStr, sync::LazyLock};
 
-use quanta_core::{Error, Result};
-use serde_json::{Map, Value};
+use quanta_core::{Error, InputDomain, Result, available_operations};
+use schemars::{JsonSchema, generate::SchemaSettings};
+use serde_json::{Map, Value, json};
 
-use crate::requests::*;
+use crate::{requests::*, results::*};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Command {
@@ -73,6 +74,44 @@ impl Command {
         self.schema().clone()
     }
 
+    pub fn output_schema(self) -> Map<String, Value> {
+        static SCHEMAS: LazyLock<[Map<String, Value>; Command::ALL.len()]> =
+            LazyLock::new(|| Command::ALL.map(Command::build_output_schema));
+        SCHEMAS[self as usize].clone()
+    }
+
+    pub fn catalog() -> Value {
+        let commands = Self::ALL
+            .into_iter()
+            .map(|command| {
+                (
+                    command.name().to_owned(),
+                    json!({
+                        "mcp_tool": format!("quanta_{command}"),
+                        "description": command.description(),
+                        "input_schema": command.input_schema(),
+                        "output_schema": command.output_schema(),
+                    }),
+                )
+            })
+            .collect::<Map<_, _>>();
+        let operations = [
+            InputDomain::Raw,
+            InputDomain::SceneLinear,
+            InputDomain::DisplayReferred,
+        ]
+        .into_iter()
+        .flat_map(available_operations)
+        .map(|schema| ((schema.kind.clone(), schema.version), schema))
+        .collect::<BTreeMap<_, _>>();
+        json!({
+            "contract_version": 1,
+            "commands": commands,
+            "error_schema": serialized_schema::<ErrorEnvelope>(),
+            "operations": operations.into_values().collect::<Vec<_>>(),
+        })
+    }
+
     pub(crate) fn require_known_fields(self, request: &Value) -> Result<()> {
         if let Some(object) = request.as_object() {
             let fields = self.schema()["properties"]
@@ -97,6 +136,20 @@ impl Command {
         &SCHEMAS[self as usize]
     }
 
+    fn build_output_schema(self) -> Map<String, Value> {
+        match self {
+            Self::Open | Self::Describe => serialized_schema::<DescribeResult>(),
+            Self::Apply | Self::Save => serialized_schema::<RevisionResult>(),
+            Self::Migrate => serialized_schema::<MigrateResult>(),
+            Self::Mask => serialized_schema::<MaskResult>(),
+            Self::Segment => serialized_schema::<SegmentResult>(),
+            Self::Render => serialized_schema::<RenderResult>(),
+            Self::Measure => serialized_schema::<MeasureResult>(),
+            Self::Compare => serialized_schema::<CompareResult>(),
+            Self::Export => serialized_schema::<ExportResult>(),
+        }
+    }
+
     fn build_schema(self) -> Map<String, Value> {
         let schema = match self {
             Self::Open => schemars::schema_for!(OpenRequest),
@@ -117,6 +170,18 @@ impl Command {
         schema.insert("additionalProperties".to_owned(), Value::Bool(false));
         schema
     }
+}
+
+fn serialized_schema<T: JsonSchema>() -> Map<String, Value> {
+    let schema = SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value();
+    let Value::Object(schema) = schema else {
+        unreachable!("Every Quanta command has an object output schema");
+    };
+    schema
 }
 
 impl FromStr for Command {

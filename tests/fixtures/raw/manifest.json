@@ -76,6 +76,57 @@
       "credit": "raw.pixls.us Canon EOS 7D sample contributor",
       "sha256": "3789b1ba5d880613104637c40a06619cd9f3b54b0cf62d2d95b9f9e885edcf6e",
       "expected_error": {"code": "unsupported_recording_mode", "field": "source"}
+    },
+    {
+      "file": "raspberry-pi-hq-pydng.dng",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/4171/nice/RaspberryPi%20-%20RP_imx477%20-%2012bit%20%284:3%29.dng",
+      "source_revision": "raw.pixls.us record 4171, Raspberry Pi HQ camera raspistill capture converted via PyDNG",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Raspberry Pi HQ camera contributor",
+      "sha256": "840c21e7bed51328225d53a6917c1c4da0b82c45355e21ef7ea605676b3fcc7c",
+      "sample_sha256": "d38bc3af061301fa483cf0f32879cfa0a616c87ff5793b18cf2c63a3fb6cc1a3",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0. ExifTool 13.50 verifies DNG tags. Compute camera-to-XYZ profile independently from the D65 ForwardMatrix2 using Bradford D50 to D65 adaptation and neutral normalization.",
+      "expected": {
+        "mode": "pydng-full-size-12bit-bayer-v1",
+        "dimensions": [4056, 3040],
+        "active_area": [0, 0, 4056, 3040],
+        "orientation": 1,
+        "bayer": [2, 1, 1, 0],
+        "black_by_site": [256, 256, 256, 256],
+        "white_by_site": [4095, 4095, 4095, 4095],
+        "as_shot_gain": [2.5, 1, 2.5]
+      }
+    },
+    {
+      "file": "canon-5d3-adobe-linear.dng",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/1031/nice/Adobe%20DNG%20Converter%20-%20Canon%20EOS%205D%20Mark%20III%20-%20uncompressed%2C%20rgb%20%283:2%29.DNG",
+      "source_revision": "raw.pixls.us record 1031, Adobe DNG Converter representation of a Canon EOS 5D Mark III capture",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Canon EOS 5D Mark III camera contributor",
+      "sha256": "357e664b2a59da2bfa1e6d729be7314e5efdb4ea8610b9c4fa37546437540686",
+      "sample_sha256": "36d9c8c6ad5c5cc2a9c9e3d2388582586636f3809b3792b017d9d56f0b3752e4",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0, omitting the decoder's fourth padding channel. The raw RGB channels are in the file's sole full-resolution SubIFD. ExifTool 13.50 verifies DNG tags. Compute camera-to-XYZ profile from ForwardMatrix2 as for the Raspberry Pi reference.",
+      "expected": {
+        "mode": "adobe-uncompressed-16bit-linear-rgb-v1",
+        "dimensions": [3960, 2640],
+        "active_area": [0, 0, 3960, 2640],
+        "orientation": 1,
+        "black": [0, 0, 0],
+        "white": [13000, 13000, 13000],
+        "as_shot_gain": [1.16529814, 1, 0.82068798]
+      }
+    },
+    {
+      "file": "canon-5d3-adobe-linear-ljpeg.dng",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/1032/nice/Adobe%20DNG%20Converter%20-%20Canon%20EOS%205D%20Mark%20III%20-%20Lossless%20JPEG%20compression%2C%20rgb%20%283:2%29.DNG",
+      "source_revision": "raw.pixls.us record 1032, tiled lossless JPEG alternative of record 1031",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Canon EOS 5D Mark III camera contributor",
+      "sha256": "0608c9f277307b745530e61b589c465540611df22f9a1fe2d01237c5b2b4c13b",
+      "expected_error": {"code": "unsupported_recording_mode", "field": "source"}
     }
   ]
 }

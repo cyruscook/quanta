@@ -1,18 +1,24 @@
 use std::{
+    borrow::Cow,
     fs,
-    io::{self, Write},
+    io::{self, Cursor, Seek, Write},
     path::{Path, PathBuf},
 };
 
 use image::{ExtendedColorType, ImageEncoder, codecs::jpeg::JpegEncoder};
-use moxcms::ColorProfile;
-use quanta_core::{Alpha, Error, QResult, sha256};
+use quanta_core::{Alpha, Error, QResult, Transfer, sha256};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
+use tiff::{
+    encoder::{self, DeflateLevel, TiffEncoder, colortype},
+    tags::{ExtraSamples, Tag, Type},
+};
 
 use crate::{
-    DecodedPixels, SRGB, check_dimensions, decode,
+    DecodedPixels, LINEAR_SRGB, SRGB, check_dimensions,
+    color::output_icc,
+    decode,
     raster::{from_srgb, to_srgb},
 };
 
@@ -22,6 +28,7 @@ pub enum ExportFormat {
     Jpeg,
     #[default]
     Png,
+    Tiff,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -32,6 +39,38 @@ pub struct ExportOptions {
     #[serde(rename = "jpeg_quality")]
     pub quality: u8,
     pub replace: bool,
+    pub alpha_handling: AlphaHandling,
+    pub compression: ExportCompression,
+    pub metadata: MetadataPolicy,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AlphaHandling {
+    #[default]
+    Auto,
+    Straight,
+    CompositeWhite,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportCompression {
+    #[default]
+    Auto,
+    None,
+    Deflate,
+    Fast,
+    Balanced,
+    High,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MetadataPolicy {
+    #[default]
+    ColorOnly,
+    Strip,
 }
 
 impl Default for ExportOptions {
@@ -41,17 +80,22 @@ impl Default for ExportOptions {
             bit_depth: 8,
             quality: 90,
             replace: false,
+            alpha_handling: AlphaHandling::Auto,
+            compression: ExportCompression::Auto,
+            metadata: MetadataPolicy::ColorOnly,
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ExportReceipt {
     pub destination: PathBuf,
     pub digest: String,
     pub width: u32,
     pub height: u32,
     pub profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_digest: Option<String>,
     pub encoder_version: String,
     pub format: ExportFormat,
     pub bit_depth: u8,
@@ -66,6 +110,7 @@ pub fn encoder_version(format: ExportFormat) -> &'static str {
     match format {
         ExportFormat::Jpeg => "image-0.25.10/jpeg+moxcms-0.8.1/srgb-icc-v1",
         ExportFormat::Png => "png-0.18.1/srgb-v1",
+        ExportFormat::Tiff => "tiff-0.11.3/rgb-strip-v1",
     }
 }
 
@@ -76,9 +121,16 @@ pub fn encode(
     rgba: &[[f32; 4]],
     options: &ExportOptions,
 ) -> QResult<Vec<u8>> {
-    validate_options(width, height, rgba, options)?;
+    validate_options(width, height, rgba, options, Transfer::Srgb)?;
     let mut output = Vec::new();
-    encode_into(&mut output, width, height, rgba, options)?;
+    encode_into(
+        Cursor::new(&mut output),
+        width,
+        height,
+        rgba,
+        options,
+        Transfer::Srgb,
+    )?;
     Ok(output)
 }
 
@@ -91,7 +143,28 @@ pub fn export(
     rgba: &[[f32; 4]],
     options: &ExportOptions,
 ) -> QResult<ExportReceipt> {
-    validate_options(width, height, rgba, options)?;
+    export_with_transfer(
+        source,
+        destination,
+        width,
+        height,
+        rgba,
+        options,
+        Transfer::Srgb,
+    )
+}
+
+/// Encode the rendered pixel transfer and atomically publish the validated file.
+pub fn export_with_transfer(
+    source: &Path,
+    destination: &Path,
+    width: u32,
+    height: u32,
+    rgba: &[[f32; 4]],
+    options: &ExportOptions,
+    transfer: Transfer,
+) -> QResult<ExportReceipt> {
+    validate_options(width, height, rgba, options, transfer)?;
     let source = source.canonicalize().map_err(|error| {
         Error::new("source_unavailable", error.to_string())
             .field("source")
@@ -112,12 +185,12 @@ pub fn export(
     let mut temporary = NamedTempFile::new_in(&parent).map_err(export_io)?;
     {
         let mut writer = io::BufWriter::new(temporary.as_file_mut());
-        encode_into(&mut writer, width, height, rgba, options)?;
+        encode_into(&mut writer, width, height, rgba, options, transfer)?;
         writer.flush().map_err(export_io)?;
     }
     temporary.as_file().sync_all().map_err(export_io)?;
     let bytes = fs::read(temporary.path()).map_err(export_io)?;
-    let resolved = validate_encoded(&bytes, width, height, rgba, options)?;
+    let resolved = validate_encoded(&bytes, width, height, rgba, options, transfer)?;
     let digest = sha256(&bytes);
 
     check_destination(&source, &publication_path, options.replace)?;
@@ -148,25 +221,88 @@ pub fn export(
         width: resolved.width,
         height: resolved.height,
         profile: resolved.profile,
+        profile_digest: Some(sha256(&output_icc(transfer).map_err(encode_error)?)),
         encoder_version: encoder_version(options.format).into(),
         format: options.format,
         bit_depth: resolved.bit_depth,
         quality: jpeg.then_some(options.quality),
         alpha: resolved.alpha,
-        alpha_handling: if jpeg {
-            "composited_over_linear_white"
-        } else {
+        alpha_handling: if preserve_alpha(options) {
             "straight"
-        }
-        .into(),
-        compression: if jpeg {
-            "baseline_jpeg_4_4_4"
         } else {
-            "png_balanced"
+            "composited_over_linear_white"
         }
         .into(),
-        metadata: "output_color_only_v1".into(),
+        compression: compression_name(options).into(),
+        metadata: match options.metadata {
+            MetadataPolicy::ColorOnly => "output_color_only_v1",
+            MetadataPolicy::Strip => "strip_v1",
+        }
+        .into(),
     })
+}
+
+pub fn validate_encoding(options: &ExportOptions, transfer: Transfer) -> QResult<()> {
+    if transfer == Transfer::Linear && options.format != ExportFormat::Tiff {
+        return Err(
+            Error::new("unsupported_profile", "Linear sRGB export requires TIFF").field("profile"),
+        );
+    }
+    if !matches!(
+        (options.format, options.bit_depth, transfer),
+        (ExportFormat::Jpeg, 8, Transfer::Srgb)
+            | (
+                ExportFormat::Png | ExportFormat::Tiff,
+                8 | 16,
+                Transfer::Srgb
+            )
+            | (ExportFormat::Tiff, 16, Transfer::Linear)
+    ) {
+        return Err(Error::new(
+            "unsupported_export",
+            "Bit depth is unsupported for the requested format and profile",
+        )
+        .field("bit_depth"));
+    }
+    let supported_compression = match options.format {
+        ExportFormat::Jpeg => options.compression == ExportCompression::Auto,
+        ExportFormat::Png => matches!(
+            options.compression,
+            ExportCompression::Auto
+                | ExportCompression::None
+                | ExportCompression::Fast
+                | ExportCompression::Balanced
+                | ExportCompression::High
+        ),
+        ExportFormat::Tiff => matches!(
+            options.compression,
+            ExportCompression::Auto | ExportCompression::None | ExportCompression::Deflate
+        ),
+    };
+    if !supported_compression {
+        return Err(Error::new(
+            "unsupported_export",
+            "Compression is unsupported for the requested format",
+        )
+        .field("compression"));
+    }
+    if options.format == ExportFormat::Jpeg {
+        if options.alpha_handling == AlphaHandling::Straight {
+            return Err(Error::new(
+                "unsupported_export",
+                "JPEG output requires white alpha compositing",
+            )
+            .field("alpha_handling"));
+        }
+        if !(1..=100).contains(&options.quality) {
+            return Err(Error::new(
+                "invalid_parameter",
+                "JPEG quality must be between 1 and 100",
+            )
+            .field("jpeg_quality"));
+        }
+    }
+    Ok(())
 }
 
 fn validate_options(
@@ -174,7 +310,9 @@ fn validate_options(
     height: u32,
     rgba: &[[f32; 4]],
     options: &ExportOptions,
+    transfer: Transfer,
 ) -> QResult<()> {
+    validate_encoding(options, transfer)?;
     if check_dimensions(width, height)? != rgba.len()
         || rgba.iter().flatten().any(|value| !value.is_finite())
     {
@@ -184,105 +322,190 @@ fn validate_options(
         )
         .field("pixels"));
     }
-    if !matches!(
-        (options.format, options.bit_depth),
-        (ExportFormat::Jpeg, 8) | (ExportFormat::Png, 8 | 16)
-    ) {
+    if options.format == ExportFormat::Jpeg && (width > u16::MAX as u32 || height > u16::MAX as u32)
+    {
         return Err(Error::new(
-            "unsupported_export",
-            "JPEG supports 8 bits per sample and PNG supports 8 or 16",
+            "unsupported_dimensions",
+            "JPEG dimensions must fit in 16 bits",
         )
-        .field("bit_depth"));
-    }
-    if options.format == ExportFormat::Jpeg {
-        if !(1..=100).contains(&options.quality) {
-            return Err(Error::new(
-                "invalid_parameter",
-                "JPEG quality must be between 1 and 100",
-            )
-            .field("jpeg_quality"));
-        }
-        if width > u16::MAX as u32 || height > u16::MAX as u32 {
-            return Err(Error::new(
-                "unsupported_dimensions",
-                "JPEG dimensions must fit in 16 bits",
-            )
-            .field("dimensions"));
-        }
+        .field("dimensions"));
     }
     Ok(())
 }
 
-fn encode_into<W: Write>(
+fn preserve_alpha(options: &ExportOptions) -> bool {
+    options.format != ExportFormat::Jpeg && options.alpha_handling != AlphaHandling::CompositeWhite
+}
+
+fn encoded_samples(
+    rgba: &[[f32; 4]],
+    transfer: Transfer,
+    preserve_alpha: bool,
+    maximum: u16,
+) -> impl Iterator<Item = u16> + '_ {
+    let channels = if preserve_alpha { 4 } else { 3 };
+    rgba.iter().flat_map(move |pixel| {
+        let mut samples = pixel.map(|value| value.clamp(0.0, 1.0));
+        let alpha = samples[3];
+        if !preserve_alpha && alpha != 1.0 {
+            for sample in &mut samples[..3] {
+                *sample = match transfer {
+                    Transfer::Srgb => to_srgb(from_srgb(*sample) * alpha + (1.0 - alpha)),
+                    Transfer::Linear => *sample * alpha + (1.0 - alpha),
+                };
+            }
+        }
+        samples
+            .into_iter()
+            .take(channels)
+            .map(move |sample| quantize(sample, maximum))
+    })
+}
+
+fn encode_into<W: Write + Seek>(
     writer: W,
     width: u32,
     height: u32,
     rgba: &[[f32; 4]],
     options: &ExportOptions,
+    transfer: Transfer,
 ) -> QResult<()> {
+    let straight = preserve_alpha(options);
+    let color_only = options.metadata == MetadataPolicy::ColorOnly;
+    let eight_bit = options.bit_depth == 8;
+    let maximum = if eight_bit { 255 } else { 65535 };
+    let samples = encoded_samples(rgba, transfer, straight, maximum);
     match options.format {
         ExportFormat::Jpeg => {
             let mut encoder = JpegEncoder::new_with_quality(writer, options.quality);
+            if color_only {
+                encoder
+                    .set_icc_profile(output_icc(transfer).map_err(encode_error)?)
+                    .map_err(encode_error)?;
+            }
+            let packed: Vec<u8> = samples.map(|sample| sample as u8).collect();
             encoder
-                .set_icc_profile(output_icc()?)
-                .map_err(encode_error)?;
-            let samples: Vec<u8> = rgba
-                .iter()
-                .flat_map(|pixel| {
-                    let alpha = pixel[3].clamp(0.0, 1.0);
-                    std::array::from_fn::<_, 3, _>(|channel| {
-                        let encoded = pixel[channel].clamp(0.0, 1.0);
-                        let composite = if alpha == 1.0 {
-                            encoded
-                        } else {
-                            to_srgb(from_srgb(encoded) * alpha + (1.0 - alpha))
-                        };
-                        quantize(composite, 255) as u8
-                    })
-                })
-                .collect();
-            encoder
-                .encode(&samples, width, height, ExtendedColorType::Rgb8)
+                .encode(&packed, width, height, ExtendedColorType::Rgb8)
                 .map_err(encode_error)
         }
         ExportFormat::Png => {
             let mut encoder = png::Encoder::new(writer, width, height);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_depth(if options.bit_depth == 8 {
+            encoder.set_color(if straight {
+                png::ColorType::Rgba
+            } else {
+                png::ColorType::Rgb
+            });
+            encoder.set_depth(if eight_bit {
                 png::BitDepth::Eight
             } else {
                 png::BitDepth::Sixteen
             });
-            encoder.set_compression(png::Compression::Balanced);
-            encoder.set_source_srgb(png::SrgbRenderingIntent::RelativeColorimetric);
-            let packed: Vec<u8> = if options.bit_depth == 8 {
-                rgba.iter()
-                    .flatten()
-                    .map(|&sample| quantize(sample, 255) as u8)
-                    .collect()
+            encoder.set_compression(match options.compression {
+                ExportCompression::None => png::Compression::NoCompression,
+                ExportCompression::Fast => png::Compression::Fast,
+                ExportCompression::High => png::Compression::High,
+                _ => png::Compression::Balanced,
+            });
+            if color_only {
+                encoder.set_source_srgb(png::SrgbRenderingIntent::RelativeColorimetric);
+            }
+            let packed: Vec<u8> = if eight_bit {
+                samples.map(|sample| sample as u8).collect()
             } else {
-                rgba.iter()
-                    .flatten()
-                    .flat_map(|&sample| quantize(sample, 65535).to_be_bytes())
-                    .collect()
+                samples.flat_map(u16::to_be_bytes).collect()
             };
             let mut writer = encoder.write_header().map_err(encode_error)?;
             writer.write_image_data(&packed).map_err(encode_error)?;
             writer.finish().map_err(encode_error)
         }
+        ExportFormat::Tiff => {
+            let compression = if options.compression == ExportCompression::Deflate {
+                encoder::Compression::Deflate(DeflateLevel::Balanced)
+            } else {
+                encoder::Compression::Uncompressed
+            };
+            let profile = color_only
+                .then(|| output_icc(transfer))
+                .transpose()
+                .map_err(encode_error)?;
+            let mut encoder = TiffEncoder::new(writer)
+                .map_err(encode_error)?
+                .with_compression(compression);
+            if eight_bit {
+                let image = encoder
+                    .new_image::<colortype::RGB8>(width, height)
+                    .map_err(encode_error)?;
+                let packed: Vec<u8> = samples.map(|sample| sample as u8).collect();
+                encode_tiff(image, &packed, straight, profile)
+            } else {
+                let image = encoder
+                    .new_image::<colortype::RGB16>(width, height)
+                    .map_err(encode_error)?;
+                let packed: Vec<u16> = samples.collect();
+                encode_tiff(image, &packed, straight, profile)
+            }
+        }
+    }
+}
+
+fn encode_tiff<W, C>(
+    mut image: encoder::ImageEncoder<'_, W, C, encoder::TiffKindStandard>,
+    samples: &[C::Inner],
+    straight: bool,
+    profile: Option<Vec<u8>>,
+) -> QResult<()>
+where
+    W: Write + Seek,
+    C: encoder::colortype::ColorType,
+    [C::Inner]: encoder::TiffValue,
+{
+    if straight {
+        image
+            .extra_samples(&[ExtraSamples::UnassociatedAlpha])
+            .map_err(encode_error)?;
+    }
+    image
+        .encoder()
+        .write_tag(Tag::Orientation, 1_u16)
+        .map_err(encode_error)?;
+    if let Some(profile) = profile {
+        image
+            .encoder()
+            .write_tag(Tag::IccProfile, IccBytes(&profile))
+            .map_err(encode_error)?;
+    }
+    image.write_data(samples).map_err(encode_error)
+}
+
+struct IccBytes<'a>(&'a [u8]);
+
+impl encoder::TiffValue for IccBytes<'_> {
+    const BYTE_LEN: u8 = 1;
+    const FIELD_TYPE: Type = Type::UNDEFINED;
+
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    fn data(&self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(self.0)
+    }
+}
+
+fn compression_name(options: &ExportOptions) -> &'static str {
+    match (options.format, options.compression) {
+        (ExportFormat::Jpeg, _) => "baseline_jpeg_4_4_4",
+        (ExportFormat::Tiff, ExportCompression::Deflate) => "tiff_deflate_balanced",
+        (ExportFormat::Tiff, _) => "tiff_uncompressed",
+        (ExportFormat::Png, ExportCompression::None) => "png_uncompressed_deflate",
+        (ExportFormat::Png, ExportCompression::Fast) => "png_fast",
+        (ExportFormat::Png, ExportCompression::High) => "png_high",
+        (ExportFormat::Png, _) => "png_balanced",
     }
 }
 
 fn quantize(sample: f32, max_value: u16) -> u16 {
     (sample.clamp(0.0, 1.0) * f32::from(max_value)).round() as u16
-}
-
-fn output_icc() -> QResult<Vec<u8>> {
-    let mut profile = ColorProfile::new_srgb().encode().map_err(encode_error)?;
-    // moxcms 0.8.1 writes the current time at ICC header bytes 24 through 35.
-    // The generated profile has an unset profile ID, so normalizing this date is sufficient.
-    profile[24..36].copy_from_slice(&[0x07, 0xd0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
-    Ok(profile)
 }
 
 fn validate_encoded(
@@ -291,6 +514,7 @@ fn validate_encoded(
     height: u32,
     rgba: &[[f32; 4]],
     options: &ExportOptions,
+    transfer: Transfer,
 ) -> QResult<quanta_core::Interpretation> {
     let failure = || {
         Error::new(
@@ -299,38 +523,65 @@ fn validate_encoded(
         )
         .field("destination")
     };
-    let image = decode(bytes, Some(0), None)
+    let profile = if transfer == Transfer::Srgb {
+        SRGB
+    } else {
+        LINEAR_SRGB
+    };
+    let stripped = options.metadata == MetadataPolicy::Strip;
+    let selector = (options.format == ExportFormat::Tiff && stripped).then_some(profile);
+    let image = decode(bytes, Some(0), selector)
         .map_err(|error| failure().detail("decoder_error", error.message))?;
     let info = image.info.interpretation;
-    let (format, alpha) = match options.format {
-        ExportFormat::Jpeg => ("jpeg", Alpha::None),
-        ExportFormat::Png => ("png", Alpha::Straight),
+    let format = match options.format {
+        ExportFormat::Jpeg => "jpeg",
+        ExportFormat::Png => "png",
+        ExportFormat::Tiff => "tiff",
+    };
+    let straight = preserve_alpha(options);
+    let alpha = if straight {
+        Alpha::Straight
+    } else {
+        Alpha::None
     };
     if image.info.format != format
         || info.width != width
         || info.height != height
         || info.bit_depth != options.bit_depth
-        || info.profile != SRGB
+        || info.profile != profile
+        || info.transfer != transfer
         || info.orientation != 1
         || info.alpha != alpha
     {
         return Err(failure());
     }
-    if options.format == ExportFormat::Jpeg {
-        if image.info.icc_digest != Some(sha256(&output_icc()?)) {
+    let expected_icc = if options.format != ExportFormat::Png && !stripped {
+        Some(sha256(&output_icc(transfer).map_err(encode_error)?))
+    } else {
+        None
+    };
+    let expected_basis = match (options.format, stripped, transfer) {
+        (ExportFormat::Tiff, true, _) => "caller-defined-v1",
+        (_, true, _) => "untagged-srgb-fallback-v1",
+        (ExportFormat::Png, false, _) => "embedded-srgb-v1",
+        (ExportFormat::Tiff, false, Transfer::Linear) => "embedded-linear-srgb-v1",
+        _ => "embedded-icc-v1",
+    };
+    if image.info.icc_digest != expected_icc || image.info.interpretation_basis != expected_basis {
+        return Err(failure());
+    }
+    if options.format != ExportFormat::Jpeg {
+        let DecodedPixels::Raster(actual) = image.pixels else {
             return Err(failure());
-        }
-    } else if let DecodedPixels::Raster(actual) = image.pixels {
-        let max_value = if options.bit_depth == 8 { 255 } else { 65535 };
-        let matches =
-            actual
+        };
+        let maximum = if options.bit_depth == 8 { 255 } else { 65535 };
+        let channels = if straight { 4 } else { 3 };
+        let quantized = actual.iter().flat_map(|pixel| {
+            pixel[..channels]
                 .iter()
-                .flatten()
-                .zip(rgba.iter().flatten())
-                .all(|(&actual, &expected)| {
-                    quantize(actual, max_value) == quantize(expected, max_value)
-                });
-        if !matches || image.info.interpretation_basis != "embedded-srgb-v1" {
+                .map(|&sample| quantize(sample, maximum))
+        });
+        if !quantized.eq(encoded_samples(rgba, transfer, straight, maximum)) {
             return Err(failure());
         }
     }
@@ -378,11 +629,36 @@ fn collision() -> Error {
 }
 
 fn export_io(error: io::Error) -> Error {
-    Error::new("export_io", error.to_string())
-        .field("destination")
-        .retryable(error.kind() == io::ErrorKind::Interrupted)
+    writer_io_error(&error)
 }
 
-fn encode_error(error: impl std::fmt::Display) -> Error {
+fn writer_io_error(error: &io::Error) -> Error {
+    let mut result = Error::new("export_io", error.to_string())
+        .field("destination")
+        .retryable(error.kind() == io::ErrorKind::Interrupted);
+    if let Some(number) = error.raw_os_error() {
+        result = result.detail("os_error", number);
+    }
+    result
+}
+
+fn encode_error(error: impl std::error::Error + 'static) -> Error {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+    while let Some(current) = source {
+        if let Some(error) = current.downcast_ref::<io::Error>() {
+            return writer_io_error(error);
+        }
+        // The image and png wrappers do not expose their IoError variant via source().
+        if let Some(image::ImageError::IoError(error)) = current.downcast_ref::<image::ImageError>()
+        {
+            return writer_io_error(error);
+        }
+        if let Some(png::EncodingError::IoError(error)) =
+            current.downcast_ref::<png::EncodingError>()
+        {
+            return writer_io_error(error);
+        }
+        source = current.source();
+    }
     Error::new("encode_failed", error.to_string()).field("destination")
 }

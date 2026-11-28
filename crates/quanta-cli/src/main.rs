@@ -5,7 +5,7 @@ use std::{
 };
 
 use quanta_core::Error;
-use quanta_service::{Command, Service};
+use quanta_service::{Command, ErrorEnvelope, Service};
 use serde_json::{Value, json};
 
 const USAGE: &str = "Usage: quanta <command> --json -";
@@ -15,6 +15,7 @@ fn main() -> ExitCode {
     if args == ["--help"] || args == ["-h"] {
         println!("{USAGE}\n");
         println!("Read one command request as JSON from standard input.");
+        println!("Use --schemas to print the versioned command and operation catalog.");
         for command in Command::ALL {
             println!("  {}", command.name());
         }
@@ -25,11 +26,15 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let (code, body) = match execute(&args) {
-        Ok(body) => (ExitCode::SUCCESS, body),
-        Err(error) => {
-            eprintln!("{error}");
-            (ExitCode::FAILURE, json!({"error": error}))
+    let (code, body) = if args == ["--schemas"] {
+        (ExitCode::SUCCESS, Command::catalog())
+    } else {
+        match execute(&args) {
+            Ok(body) => (ExitCode::SUCCESS, body),
+            Err(error) => {
+                eprintln!("{error}");
+                (ExitCode::FAILURE, json!(ErrorEnvelope { error }))
+            }
         }
     };
     let mut output = io::stdout().lock();

@@ -1,5 +1,7 @@
 use quanta_core::{Error, MaskKind, Result, digest_json};
-use quanta_ml::{CPU_MODEL_ID, CpuPoint, Inference, MODEL_ID, Model, Worker};
+use quanta_ml::{
+    CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2, Inference, MODEL_ID, Model, Worker,
+};
 use quanta_render::{OutputProfile, RenderSpec, create_mask, point_to_source};
 use quanta_store::{InferenceRecord, Store};
 use serde_json::json;
@@ -147,10 +149,10 @@ impl Service {
                         "worker": inference.preprocessing,
                     },
                     "seed": request.seed,
-                    "mapping": {
-                        "source_to_frame": frame.source_to_frame,
-                        "raster_width": frame.width,
-                        "raster_height": frame.height,
+                    "mapping": if let Some(map) = &frame.geometry {
+                        json!({"geometry": map, "raster_width": frame.width, "raster_height": frame.height})
+                    } else {
+                        json!({"source_to_frame": frame.source_to_frame, "raster_width": frame.width, "raster_height": frame.height})
                     },
                 }),
             };
@@ -200,7 +202,7 @@ pub(crate) fn discover_models() -> (Vec<Model>, Option<Error>) {
     if inference_disabled() {
         return (Vec::new(), None);
     }
-    let mut models = vec![CpuPoint::model()];
+    let mut models = vec![CpuPoint::model(), CpuPointV2::model()];
     match Worker::from_env() {
         Ok(Some(worker)) => {
             models.push(worker.model().clone());
@@ -212,7 +214,8 @@ pub(crate) fn discover_models() -> (Vec<Model>, Option<Error>) {
 }
 
 enum Predictor {
-    Cpu,
+    CpuV1,
+    CpuV2,
     Sam(Worker),
 }
 
@@ -225,7 +228,8 @@ impl Predictor {
                 .retryable(true));
         }
         match model {
-            CPU_MODEL_ID => Ok(Self::Cpu),
+            CPU_MODEL_ID => Ok(Self::CpuV1),
+            CPU_V2_MODEL_ID => Ok(Self::CpuV2),
             MODEL_ID => Worker::from_env()?.map(Self::Sam).ok_or_else(|| {
                 Error::new(
                     "model_unavailable",
@@ -254,7 +258,8 @@ impl Predictor {
         let negative = &request.negative_points;
         let seed = request.seed;
         match self {
-            Self::Cpu => CpuPoint::segment(width, height, rgb8, positive, negative, seed),
+            Self::CpuV1 => CpuPoint::segment(width, height, rgb8, positive, negative, seed),
+            Self::CpuV2 => CpuPointV2::segment(width, height, rgb8, positive, negative, seed),
             Self::Sam(worker) => worker.segment(width, height, rgb8, positive, negative, seed),
         }
     }

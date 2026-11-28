@@ -1,0 +1,20 @@
+# Quanta 1 public schemas
+
+Run `quanta --schemas` to print the public API catalog. The release snapshot is in [v1/commands.json](v1/commands.json).
+
+| Catalog field | Contents |
+| --- | --- |
+| `contract_version` | Major version of Quanta's command contract. The renderer and MCP protocol have their own versions. |
+| `commands` | Each CLI command's MCP tool name and Draft 2020-12 JSON Schemas for its request and successful reply. |
+| `error_schema` | The application error envelope, including its stable code and retryability indicator. |
+| `operations` | Versioned operation parameters, units, defaults, ranges, and supported stages and domains. |
+
+The CLI writes the reply or error envelope as JSON. MCP advertises the same command schemas through `tools/list` and returns the same application payload in `structuredContent`. For a failed command, MCP sets `isError`. A render or comparison tool can also include inline preview images. Use `describe` for the rules and dependencies of a particular document or revision.
+
+The snapshot conformance test compares both transports against the checked-in contract. After an intentional, reviewed API change, refresh the snapshot from the updated source under the locked toolchain.
+
+```sh
+cargo run --locked -p quanta-cli -- --schemas \
+  | python3 -m json.tool --indent 2 > schemas/v1/commands.json
+cargo test --locked -p quanta-conformance --test schema
+```

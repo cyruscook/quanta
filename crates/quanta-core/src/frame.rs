@@ -1,6 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::GeometryMap;
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Rect {
@@ -35,9 +37,13 @@ pub struct Frame {
     pub region: Rect,
     pub full_width: u32,
     pub full_height: u32,
-    /// Maps continuous source coordinates (before orientation) to this frame.
+    /// Orthogonal pipeline mapping in continuous source coordinates, before orientation.
     /// For [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.
-    pub source_to_frame: [f64; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_to_frame: Option<[f64; 6]>,
+    /// Viewport-aware map for warped canvases. Exactly one mapping representation is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<GeometryMap>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
@@ -45,8 +51,12 @@ pub struct Mask {
     pub id: String,
     pub source_fingerprint: String,
     pub frame: String,
-    /// Evaluates the stored shape in its original observation frame.
-    pub source_to_frame: [f64; 6],
+    /// Affine mapping to the original observation frame, where feather is evaluated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_to_frame: Option<[f64; 6]>,
+    /// Explicit mapping to the original warped observation frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<GeometryMap>,
     pub kind: MaskKind,
 }
 

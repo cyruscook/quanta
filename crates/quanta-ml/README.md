@@ -1,16 +1,36 @@
 # Point-guided segmentation
 
-## CPU model
+## CPU models
 
-`cpu-point-v1` fits regularized foreground and background color distributions to each frame. Positive and negative points supply local training samples and hard labels. A fitted model of the image border provides background evidence, and an edge-aware graph cut joins the useful color estimates into connected foreground. The model returns lossless binary coverage in the input frame and records its versioned prior digest, fitted parameters digest, inference settings, and coordinate mapping.
+Quanta 1.0 qualifies `cpu-point-v2` on the Linux x86-64 reference target. It fits regularized color and local texture distributions to the point neighborhoods, estimates foreground and background proximity along image edges, and combines those signals in a graph cut. The result contains only foreground connected to a positive point. Nearby pairs of positive and negative points reduce the boundary smoothing so a small object can retain its edges.
 
-The CPU model is built into Quanta. It runs without Python, GPUs, or external weights. Use `QUANTA_DISABLE_INFERENCE=1` to verify that an existing document replays from saved mask data alone.
+`cpu-point-v1` remains available with its original color-based algorithm. Both CPU models are built into Quanta and run without Python, GPUs, or external weights. Each inference records the model ID and revision, prior and worker digests, fitted parameters digest, input frame, preprocessing, and packed binary coverage digest. Use `QUANTA_DISABLE_INFERENCE=1` to verify that a saved edit renders from its materialized mask.
+
+Use positive points on different parts of the target and negative points on nearby confusable background. Prompts name pixel centers in a developed sRGB render frame. The model uses local appearance and boundaries, so targets with similar textures or occlusion may require additional points. The evaluation concerns binary foreground coverage. Fine strands and fractional alpha are outside that claim.
 
 ```sh
-cargo run --locked -p quanta-ml --example cpu_point_release
+cargo run --locked --release -p quanta-ml --example cpu_point_release
 ```
 
-The CPU model check measures foreground intersection over union against a labeled chart. The RAW portrait conformance test exercises segmentation during a saved local edit and verifies replay from fresh processes.
+The release check preserves the original chart threshold and exercises registered photographic conditions. The 0.0.1 RAW portrait remains a historical workflow with its pinned mask and pixels. Current CLI and MCP tests verify saved CPU coverage, including fresh-process replay after clearing caches and disabling inference.
+
+| Fixture | Model | Minimum IoU | Reference result |
+| --- | --- | ---: | ---: |
+| Historical orange-ball chart | `cpu-point-v1` | 0.95 | 1.000 |
+| Historical orange-ball chart | `cpu-point-v2` | 0.95 | 0.972 |
+| Lunar astronaut, low contrast | `cpu-point-v2` | 0.55 | 0.647 |
+| Espresso arrangement, similar colors | `cpu-point-v2` | 0.70 | 0.897 |
+| Camera operator's hair | `cpu-point-v2` | 0.60 | 0.812 |
+| Apollo 8 Earthrise, audited visible-subject label | `cpu-point-v2` | 0.80 | 0.956 |
+| Greek coin with a negative point on the neighboring coin | `cpu-point-v2` | 0.72 | 0.889 |
+| Lunar bootprint, repeated texture | `cpu-point-v2` | 0.65 | 0.784 |
+| Saturn polar vortex, low contrast | `cpu-point-v2` | 0.70 | 0.753 |
+| Mars parachute, 30-pixel label | `cpu-point-v2` | 0.55 | 0.581 |
+| Apollo 11 Earthrise, held back until the final model was frozen | `cpu-point-v2` | 0.80 | 0.920 |
+
+The neighboring Greek coin received 0% foreground coverage in its registered distractor region, within the 15% limit. The original Apollo 8 Earthrise trace gave 0.775 IoU against the same 0.80 threshold. The runner continues to report that result and saves a difference image. An image-coordinate audit found that the trace included black sky above Earth and omitted visibly illuminated pixels below it. The versioned replacement uses an image-only color rule inside an Earth-only rectangle and excludes the unlit part of the subject and the lunar horizon. [Primary corpus](../../tests/fixtures/segmentation-held-out/manifest.json) · [Annotation audit](../../tests/fixtures/segmentation-held-out/earthrise-visible-v2.json)
+
+Commits `65676e2`, `e5c1922`, and `1417fd6` record the registered sources, labels, prompt budgets, and thresholds before evaluation of their respective sets. The model was frozen at `0ae3b8e` before the final unseen frame. The first `cpu-point-v1` baseline scored 0.039 on the lunar astronaut, 0.768 on espresso, 0.001 on hair, 0.735 against the original Earthrise trace, and 0.001 on the coin. The first V2 iteration missed the Mars threshold at 0.467. The final model's close-prompt smoothing was checked on generated small-object development examples before its independent final evaluation. [Confirmation corpus](../../tests/fixtures/segmentation-confirmation/manifest.json) · [Final confirmation fixture](../../tests/fixtures/segmentation-final/manifest.json)
 
 ## Optional Meta SAM 3.1 worker
 

@@ -2,7 +2,17 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Error, InputDomain, Node, Result};
+use crate::{
+    Error, InputDomain, Node, Result,
+    operations_geometry::{GEOMETRY_OPERATIONS, geometry_schema},
+};
+
+#[path = "operations_adjustments.rs"]
+mod adjustments;
+
+pub use adjustments::retouch_sample_revision;
+pub(crate) use adjustments::validate_retouch_coordinates;
+use adjustments::{ADJUSTMENT_OPERATIONS, adjustment_schema, validate_adjustment};
 
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
@@ -10,7 +20,11 @@ use crate::{Error, InputDomain, Node, Result};
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
     Sensor,
+    SensorRecovery,
+    Optics,
     Light,
+    Detail,
+    Projection,
     Geometry,
     Output,
 }
@@ -21,6 +35,9 @@ pub enum ParameterType {
     Number,
     Integer,
     Enum,
+    Point,
+    Curve,
+    Text,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
@@ -60,20 +77,15 @@ const DOMAINS: [InputDomain; 3] = [
     InputDomain::SceneLinear,
     InputDomain::Raw,
 ];
-const MAX_DIMENSION: f64 = u32::MAX as f64;
-const OPERATIONS: [&str; 6] = [
-    "white_balance",
-    "exposure",
-    "crop",
-    "rotate",
-    "flip",
-    "sharpen",
-];
+const OPERATIONS: &[&str] = &["white_balance", "exposure", "sharpen"];
 
 pub fn available_operations(domain: InputDomain) -> Vec<OperationSchema> {
     OPERATIONS
         .iter()
+        .chain(ADJUSTMENT_OPERATIONS)
+        .chain(GEOMETRY_OPERATIONS)
         .filter_map(|kind| operation_schema(kind, 1).ok())
+        .chain(operation_schema("rotate", 2).ok())
         .filter(|schema| schema.domains.contains(&domain))
         .collect()
 }
@@ -84,16 +96,27 @@ pub fn operation_schema(kind: &str, version: u32) -> Result<OperationSchema> {
             "unsupported_operation",
             format!("Operation {kind} version {version} is unavailable"),
         )
-        .field(if OPERATIONS.contains(&kind) {
-            "version"
-        } else {
-            "type"
-        })
+        .field(
+            if OPERATIONS.contains(&kind)
+                || ADJUSTMENT_OPERATIONS.contains(&kind)
+                || GEOMETRY_OPERATIONS.contains(&kind)
+            {
+                "version"
+            } else {
+                "type"
+            },
+        )
         .detail("type", kind)
         .detail("version", version)
     };
+    if let Some(schema) = geometry_schema(kind, version) {
+        return Ok(schema);
+    }
     if version != 1 {
         return Err(unsupported());
+    }
+    if let Some(schema) = adjustment_schema(kind) {
+        return Ok(schema);
     }
     let (description, stage, supports_mask, neighborhood, parameters) = match kind {
         "white_balance" => (
@@ -111,46 +134,6 @@ pub fn operation_schema(kind: &str, version: u32) -> Result<OperationSchema> {
             true,
             "point",
             vec![number("ev", "EV", -16.0, 16.0, Some(json!(0.0)))],
-        ),
-        "crop" => (
-            "Select a rectangle on the incoming full-resolution pixel grid.",
-            Stage::Geometry,
-            false,
-            "point",
-            vec![
-                integer("x", "pixels", 0.0, MAX_DIMENSION, Some(0)),
-                integer("y", "pixels", 0.0, MAX_DIMENSION, Some(0)),
-                integer("width", "pixels", 1.0, MAX_DIMENSION, None),
-                integer("height", "pixels", 1.0, MAX_DIMENSION, None),
-            ],
-        ),
-        "rotate" => {
-            let mut degrees = integer("degrees", "clockwise degrees", -270.0, 270.0, Some(0));
-            degrees.multiple_of = Some(90);
-            (
-                "Rotate by a multiple of 90 degrees while expanding the canvas to fit.",
-                Stage::Geometry,
-                false,
-                "point",
-                vec![degrees],
-            )
-        }
-        "flip" => (
-            "Reflect the incoming canvas along the selected image direction.",
-            Stage::Geometry,
-            false,
-            "point",
-            vec![ParameterSchema {
-                name: "axis".into(),
-                kind: ParameterType::Enum,
-                units: "image direction".into(),
-                required: false,
-                minimum: None,
-                maximum: None,
-                multiple_of: None,
-                values: vec!["horizontal".into(), "vertical".into()],
-                default: Some(json!("horizontal")),
-            }],
         ),
         "sharpen" => (
             "Sharpen the resized output using an unsharp mask.",
@@ -181,7 +164,13 @@ pub fn operation_schema(kind: &str, version: u32) -> Result<OperationSchema> {
     })
 }
 
-fn number(name: &str, units: &str, min: f64, max: f64, default: Option<Value>) -> ParameterSchema {
+pub(crate) fn number(
+    name: &str,
+    units: &str,
+    min: f64,
+    max: f64,
+    default: Option<Value>,
+) -> ParameterSchema {
     ParameterSchema {
         name: name.into(),
         kind: ParameterType::Number,
@@ -195,10 +184,35 @@ fn number(name: &str, units: &str, min: f64, max: f64, default: Option<Value>) -
     }
 }
 
-fn integer(name: &str, units: &str, min: f64, max: f64, default: Option<i64>) -> ParameterSchema {
+pub(crate) fn integer(
+    name: &str,
+    units: &str,
+    min: f64,
+    max: f64,
+    default: Option<i64>,
+) -> ParameterSchema {
     let mut schema = number(name, units, min, max, default.map(Value::from));
     schema.kind = ParameterType::Integer;
     schema
+}
+
+pub(crate) fn choice(
+    name: &str,
+    units: &str,
+    choices: &[&str],
+    default: Option<&str>,
+) -> ParameterSchema {
+    ParameterSchema {
+        name: name.into(),
+        kind: ParameterType::Enum,
+        units: units.into(),
+        required: default.is_none(),
+        minimum: None,
+        maximum: None,
+        multiple_of: None,
+        values: choices.iter().map(|value| (*value).into()).collect(),
+        default: default.map(Value::from),
+    }
 }
 
 pub(crate) fn normalize(node: &mut Node, domain: InputDomain) -> Result<Stage> {
@@ -245,10 +259,11 @@ pub(crate) fn normalize(node: &mut Node, domain: InputDomain) -> Result<Stage> {
             .map_err(|message| parameter_error(&node.id, key, message))?;
         node.params.insert(key.clone(), value);
     }
+    validate_adjustment(node)?;
     Ok(schema.stage)
 }
 
-fn parameter_error(node: &str, key: &str, message: impl Into<String>) -> Error {
+pub(crate) fn parameter_error(node: &str, key: &str, message: impl Into<String>) -> Error {
     Error::new("invalid_parameter", message)
         .field(format!("params.{key}"))
         .node(node)
@@ -258,13 +273,26 @@ fn normalize_value(
     parameter: &ParameterSchema,
     value: &Value,
 ) -> std::result::Result<Value, String> {
-    if parameter.kind == ParameterType::Enum {
-        let choice = value
-            .as_str()
-            .filter(|choice| parameter.values.iter().any(|candidate| candidate == choice));
-        return choice
-            .map(Value::from)
-            .ok_or_else(|| format!("Expected one of {}", parameter.values.join(", ")));
+    match parameter.kind {
+        ParameterType::Enum => {
+            return value
+                .as_str()
+                .filter(|choice| parameter.values.iter().any(|candidate| candidate == choice))
+                .map(Value::from)
+                .ok_or_else(|| format!("Expected one of {}", parameter.values.join(", ")));
+        }
+        ParameterType::Point => {
+            return adjustments::normalize_point(value, 0.0, f64::from(u32::MAX));
+        }
+        ParameterType::Curve => return adjustments::normalize_curve(value),
+        ParameterType::Text => {
+            return value
+                .as_str()
+                .filter(|text| !text.trim().is_empty())
+                .map(Value::from)
+                .ok_or_else(|| "Expected a nonempty string".into());
+        }
+        ParameterType::Number | ParameterType::Integer => {}
     }
     let number = value.as_f64().ok_or("Expected a number")?;
     let min = parameter.minimum.expect("numeric range is declared");

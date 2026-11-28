@@ -17,8 +17,9 @@ use rawler::{
 };
 
 use crate::{
-    DecodedImage, DecodedPixels, ImageInfo, RawInfo, RawLayout, RawPlane, check_dimensions,
-    decode_error, unsupported,
+    DecodedImage, DecodedPixels, ImageInfo, RawInfo, RawLayout, RawPlane,
+    camera_dng::{self, CameraDng},
+    check_dimensions, decode_error, unsupported,
 };
 
 pub(crate) const DECODER: &str = "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7";
@@ -31,6 +32,7 @@ enum Mode {
     Canon7d,
     DngBayer,
     DngLinear,
+    CameraDng(CameraDng),
 }
 
 impl Mode {
@@ -39,6 +41,7 @@ impl Mode {
             Self::Canon7d => CANON_MODE,
             Self::DngBayer => DNG_BAYER,
             Self::DngLinear => DNG_LINEAR,
+            Self::CameraDng(camera) => camera.name(),
         }
     }
 }
@@ -70,8 +73,19 @@ fn decode_inner(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> 
     };
     let root =
         IFD::new(&mut Cursor::new(bytes), offset(4)?, 0, 0, endian, &[]).map_err(decode_error)?;
+    let mut forward = None;
     let mode = if root.has_entry(DngTag::DNGVersion) {
-        preflight_dng(&root, bytes)?
+        let cam = match make_model(&root) {
+            (Some("RaspberryPi"), Some("RP_imx477")) => Some(CameraDng::RaspberryPiHq),
+            (Some("Canon"), Some("Canon EOS 5D Mark III")) => Some(CameraDng::Canon5d3Adobe),
+            _ => None,
+        };
+        if let Some(camera) = cam {
+            forward = Some(camera.preflight(&root, bytes)?);
+            Mode::CameraDng(camera)
+        } else {
+            preflight_dng(&root, bytes)?
+        }
     } else if bytes.get(8..12) == Some(b"CR\x02\x00") {
         let raw = IFD::new(&mut Cursor::new(bytes), offset(12)?, 0, 0, endian, &[])
             .map_err(decode_error)?;
@@ -97,7 +111,7 @@ fn decode_inner(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> 
         .ok()
         .filter(|n| (1..=8).contains(n))
         .ok_or_else(|| decode_error("Invalid RAW orientation"))?;
-    adapt(raw, mode, orientation)
+    adapt(raw, mode, orientation, forward)
 }
 
 fn preflight_cr2(root: &IFD, raw: &IFD, bytes: &[u8]) -> QResult<()> {
@@ -220,11 +234,16 @@ fn make_model(root: &IFD) -> (Option<&str>, Option<&str>) {
     (string(TiffCommonTag::Make), string(TiffCommonTag::Model))
 }
 
-fn tag_u32(root: &IFD, tag: u16) -> Option<u32> {
+pub(crate) fn tag_u32(root: &IFD, tag: u16) -> Option<u32> {
     root.entries.get(&tag)?.value.get_u32(0).ok().flatten()
 }
 
-fn adapt(raw: RawImage, mode: Mode, orientation: u8) -> QResult<DecodedImage> {
+fn adapt(
+    raw: RawImage,
+    mode: Mode,
+    orientation: u8,
+    forward: Option<[[f32; 3]; 3]>,
+) -> QResult<DecodedImage> {
     let invalid =
         || unsupported_mode("Decoded RAW layout or calibration is outside the verified mode");
     let width = u32::try_from(raw.width).map_err(|_| invalid())?;
@@ -248,16 +267,24 @@ fn adapt(raw: RawImage, mode: Mode, orientation: u8) -> QResult<DecodedImage> {
         // Align the top boundary to the independently verified inclusive LibRaw sensor margin.
         active_area[1] = 52;
     }
+    if let Mode::CameraDng(camera) = mode
+        && ((width, height) != camera.dimensions() || active_area != [0, 0, width, height])
+    {
+        return Err(invalid());
+    }
     let [left, top, right, bottom] = active_area;
     if left >= right || top >= bottom || right > width || bottom > height {
         return Err(invalid());
     }
     let (layout, black_levels, white_levels, bayer_black_levels, bayer_white_levels) =
         match (&raw.photometric, raw.cpp, mode) {
-            (RawPhotometricInterpretation::Cfa(config), 1, Mode::Canon7d | Mode::DngBayer)
-                if (config.cfa.width, config.cfa.height) == (2, 2)
-                    && right - left >= 2
-                    && bottom - top >= 2 =>
+            (
+                RawPhotometricInterpretation::Cfa(config),
+                1,
+                Mode::Canon7d | Mode::DngBayer | Mode::CameraDng(CameraDng::RaspberryPiHq),
+            ) if (config.cfa.width, config.cfa.height) == (2, 2)
+                && right - left >= 2
+                && bottom - top >= 2 =>
             {
                 let pattern =
                     std::array::from_fn(|site| config.cfa.color_at(site / 2, site % 2) as u8);
@@ -267,7 +294,7 @@ fn adapt(raw: RawImage, mode: Mode, orientation: u8) -> QResult<DecodedImage> {
                 ) {
                     return Err(invalid());
                 }
-                let black = if mode == Mode::DngBayer {
+                let black = if mode != Mode::Canon7d {
                     raw.blacklevel.shift(left as usize, top as usize)
                 } else {
                     raw.blacklevel.clone()
@@ -296,7 +323,11 @@ fn adapt(raw: RawImage, mode: Mode, orientation: u8) -> QResult<DecodedImage> {
                     Some(white),
                 )
             }
-            (RawPhotometricInterpretation::LinearRaw, 3, Mode::DngLinear) => {
+            (
+                RawPhotometricInterpretation::LinearRaw,
+                3,
+                Mode::DngLinear | Mode::CameraDng(CameraDng::Canon5d3Adobe),
+            ) => {
                 let black: [f32; 3] = raw.blacklevel.as_vec().try_into().map_err(|_| invalid())?;
                 let white: [f32; 3] = raw.whitelevel.as_vec().try_into().map_err(|_| invalid())?;
                 if (
@@ -328,12 +359,19 @@ fn adapt(raw: RawImage, mode: Mode, orientation: u8) -> QResult<DecodedImage> {
     {
         return Err(invalid());
     }
-    let matrix = raw
-        .color_matrix
-        .get(&Illuminant::D65)
-        .and_then(|matrix| <&[f32; 9]>::try_from(matrix.as_slice()).ok())
-        .ok_or_else(invalid)?;
-    let camera_to_xyz = balanced_matrix(*matrix).ok_or_else(invalid)?;
+    let (profile_name, camera_to_xyz) = if let Some(forward) = forward {
+        (camera_dng::PROFILE, forward)
+    } else {
+        let matrix = raw
+            .color_matrix
+            .get(&Illuminant::D65)
+            .and_then(|matrix| <&[f32; 9]>::try_from(matrix.as_slice()).ok())
+            .ok_or_else(invalid)?;
+        (
+            "raw-d65-matrix-v1",
+            balanced_matrix(*matrix).ok_or_else(invalid)?,
+        )
+    };
     let RawImageData::Integer(samples) = raw.data else {
         return Err(invalid());
     };
@@ -342,20 +380,33 @@ fn adapt(raw: RawImage, mode: Mode, orientation: u8) -> QResult<DecodedImage> {
             "Decoded RAW sample count does not match the sensor dimensions",
         ));
     }
-    let (format, bit_depth) = if mode == Mode::Canon7d {
-        ("cr2", 14)
-    } else {
-        ("dng", 16)
+    let (format, bit_depth) = match mode {
+        Mode::Canon7d => ("cr2", 14),
+        Mode::CameraDng(camera) => ("dng", camera.bit_depth()),
+        _ => ("dng", 16),
     };
-    let profile_digest = digest_json(&(
-        "raw-d65-matrix-v1",
+    let profile_identity = (
+        profile_name,
         DECODER,
         &raw.make,
         &raw.model,
         mode.name(),
         layout,
         camera_to_xyz,
-    ));
+    );
+    let profile_digest = if forward.is_some() {
+        digest_json(&(
+            profile_identity,
+            active_area,
+            black_levels,
+            white_levels,
+            bayer_black_levels,
+            bayer_white_levels,
+            as_shot_wb,
+        ))
+    } else {
+        digest_json(&profile_identity)
+    };
     let supported_development = match layout {
         RawLayout::Bayer(_) => vec![
             "bilinear-demosaic-v1".into(),
@@ -394,7 +445,7 @@ fn adapt(raw: RawImage, mode: Mode, orientation: u8) -> QResult<DecodedImage> {
                 height: bottom - top,
                 orientation,
                 bit_depth,
-                profile: format!("raw-d65-matrix-v1:{profile_digest}"),
+                profile: format!("{profile_name}:{profile_digest}"),
                 transfer: Transfer::Linear,
                 alpha: Alpha::None,
                 decoder: DECODER.into(),
@@ -463,6 +514,6 @@ fn balanced_matrix([a, b, c, d, e, f, g, h, i]: [f32; 9]) -> Option<[[f32; 3]; 3
         .then_some(matrix)
 }
 
-fn unsupported_mode(message: &'static str) -> Error {
+pub(crate) fn unsupported_mode(message: &'static str) -> Error {
     Error::new("unsupported_recording_mode", message).field("source")
 }

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source": "raw/portrait.dng",
+  "source_url": "https://images-assets.nasa.gov/image/S99-00858/S99-00858~small.jpg",
+  "source_revision": "NASA S99-00858 small JPEG",
+  "license": "U.S. public domain (NASA photograph); fixture conversion CC0-1.0",
+  "credit": "NASA, official portrait of Eileen M. Collins; Quanta reference sensor conversion",
+  "source_sha256": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+  "renderer_version": "1.0.0",
+  "target": "Linux x86-64 baseline target features",
+  "stage": "sRGB output before quantization, packed row-major RGBA little-endian f32",
+  "frame": "256 by 320 oriented active area, scale 1, exact quality",
+  "segmentation_reference": "raw/portrait-face-reference.json",
+  "edit": {
+    "node": "face_light",
+    "type": "exposure",
+    "version": 1,
+    "insert_ev": 0.35,
+    "final_ev": 0.25
+  },
+  "exact_region": {"x": 73, "y": 47, "width": 92, "height": 86},
+  "expected_derivation": "Inspect the developed preview and coverage overlay from the worked example. Record SHA-256 digests from the reference run. Extract the exact region independently from the packed full-frame rows.",
+  "comparison": "Exact saved head, recipe and mask digests, full-frame digest, and region bytes across the face mask boundary after clearing the cache and disabling inference",
+  "expected": {
+    "head": "2d53a542362adb6fc2667bf1e6157aff73a306da0b426bce47991ed11c75659f",
+    "recipe_digest": "19cd864f3ca80a52c690f0e5c9a9907e0369ce435e43430a338b0017ea3ceded",
+    "mask_id": "aa8c06deafd4697b33cfe37f8465b027f7646fc22b6d298c6dee8b9644ff9440",
+    "mask_digest": "786ab72057999d3b413bcd24fc1e80ab25161e59e33ce015b9b4e4db5cf17766",
+    "pixel_digest": "3fc9ecc239ef6942d39a775c4a25b4d53e0898f3cdb61597dba46ac1f1b23f03"
+  }
+}

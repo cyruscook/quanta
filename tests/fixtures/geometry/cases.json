@@ -1,0 +1,594 @@
+{
+  "fixture": "linear RGB16 3:2 analytic chart with asymmetric marker and eight eXIf orientations",
+  "asset_license": "CC0-1.0",
+  "credit": "Quanta contributors",
+  "source_revision": 1,
+  "source": "generate.py",
+  "assets": [
+    {
+      "path": "chart-1.png",
+      "sha256": "2e09ef9baacdbeda2a9157aa1ea6a66027992a12aee93906c342fa3590509b6d"
+    },
+    {
+      "path": "chart-2.png",
+      "sha256": "c377d626520710d1dc20eeaf36d9ec6e813d930eafadbdcbed92d20d08c40883"
+    },
+    {
+      "path": "chart-3.png",
+      "sha256": "eb8e3a6ec9d4744a1d2e776e26678d47ca59a92be43481284b7f44f60ad22483"
+    },
+    {
+      "path": "chart-4.png",
+      "sha256": "63b7550e3d542ec1019ade65929dc66bb31c25c1a5c5e5c239b9bd0831358acc"
+    },
+    {
+      "path": "chart-5.png",
+      "sha256": "7a18cee1f66d59c2aeebb5423abdcb796b697b71196ad0e83cd2ae3e9f423d1d"
+    },
+    {
+      "path": "chart-6.png",
+      "sha256": "1cbaf2bce1bcd9cdcef79b9830a5efefaf99dcf31f03240f152f47f3dbfecc6d"
+    },
+    {
+      "path": "chart-7.png",
+      "sha256": "30e944c31bf4472d7784a7ae3c47a8cfa58d392875da5fe68badc8aa956fe46c"
+    },
+    {
+      "path": "chart-8.png",
+      "sha256": "bbe05c25b4a26638130fb9622a5448a14ba9bcf96f2f5433f10846f5f0e8a03d"
+    }
+  ],
+  "open_interpretation": "scene-linear-srgb-v1",
+  "calibration": {
+    "id": "canon-efs-17-55-17-f28-10m-v1",
+    "sha256": "79e98d5cc9427bd20b079a0f05921511df93695a4266d47f8dbf649eca6cb2cc",
+    "lensfun_git_revision": "37238fcef563196fb798f6151cb9023968b26c40",
+    "license": "CC-BY-SA-3.0"
+  },
+  "stage": "unclipped linear sRGB working RGB, after the named correction",
+  "frame": "continuous edge-origin canvas, with (0.5, 0.5) the first pixel center",
+  "comparison": {
+    "lens_sample_max_abs": 5e-06,
+    "coordinate_max_abs_px": 0.00015,
+    "coverage_max_abs": 0.0003
+  },
+  "lens_expected": [
+    {
+      "point": [
+        75,
+        15
+      ],
+      "baseline": [
+        0.5859311818112459,
+        0.11718928816662852,
+        0.3515678644998856
+      ],
+      "lens_distortion": [
+        0.5821896219577325,
+        0.11943423450970855,
+        0.3508195577446689
+      ],
+      "lens_chromatic_aberration": [
+        0.5859999666208896,
+        0.11718928816662852,
+        0.35156830409084844
+      ],
+      "lens_vignette": [
+        0.6976684994671013,
+        0.13953733367815147,
+        0.4186120010344544
+      ],
+      "distortion_source_center": [
+        75.02108764648438,
+        15.787348747253418
+      ]
+    },
+    {
+      "point": [
+        8,
+        48
+      ],
+      "baseline": [
+        0.06250095368886854,
+        0.37500572213321126,
+        0.2187533379110399
+      ],
+      "lens_distortion": [
+        0.07038177655546654,
+        0.37171373717288475,
+        0.22104775686417563
+      ],
+      "lens_chromatic_aberration": [
+        0.06240207925035286,
+        0.37500572213321126,
+        0.21875609839327267
+      ],
+      "lens_vignette": [
+        0.09276328965438316,
+        0.5565797379262989,
+        0.32467151379034104
+      ],
+      "distortion_source_center": [
+        9.508729934692383,
+        48.07863235473633
+      ]
+    },
+    {
+      "point": [
+        43,
+        31
+      ],
+      "baseline": [
+        0.33594262607766845,
+        0.2421911955443656,
+        0.28906691081101704
+      ],
+      "lens_distortion": [
+        0.3359307049668116,
+        0.2421898693207828,
+        0.28906028714379717
+      ],
+      "lens_chromatic_aberration": [
+        0.3359313904306859,
+        0.2421911955443656,
+        0.28906570379854274
+      ],
+      "lens_vignette": [
+        0.33672583467892875,
+        0.24275583430341374,
+        0.2897408344911712
+      ],
+      "distortion_source_center": [
+        43.49847412109375,
+        31.49983024597168
+      ]
+    },
+    {
+      "point": [
+        88,
+        55
+      ],
+      "baseline": [
+        0.6874952315556573,
+        0.42969405661097126,
+        0.5585870145723659
+      ],
+      "lens_distortion": [
+        0.6787603356031129,
+        0.42462567711909666,
+        0.5516853768501564
+      ],
+      "lens_chromatic_aberration": [
+        0.6875966802090486,
+        0.42969405661097126,
+        0.5585747209267948
+      ],
+      "lens_vignette": [
+        1.1555124543538453,
+        0.7222113131640059,
+        0.9388490604046436
+      ],
+      "distortion_source_center": [
+        87.38195037841797,
+        54.85125732421875
+      ]
+    }
+  ],
+  "source_marker_center": [
+    29.5,
+    22.5
+  ],
+  "corners": [
+    [
+      0.05,
+      0.1
+    ],
+    [
+      0.91,
+      0.05
+    ],
+    [
+      0.96,
+      0.92
+    ],
+    [
+      0.08,
+      0.86
+    ]
+  ],
+  "long_edge": 70,
+  "placement_expected": [
+    {
+      "orientation": 1,
+      "preview_size": [
+        70,
+        43
+      ],
+      "crop": [
+        4,
+        5,
+        88,
+        54
+      ],
+      "marker_preview_center": [
+        20.618116256141125,
+        13.246394463598616
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            29.5,
+            22.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            31.5,
+            22.5
+          ],
+          "coverage": 0.3584410678055862
+        },
+        {
+          "observed_pixel_center": [
+            29.5,
+            24.5
+          ],
+          "coverage": 0.32835222300703526
+        },
+        {
+          "observed_pixel_center": [
+            20.5,
+            16.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    },
+    {
+      "orientation": 2,
+      "preview_size": [
+        70,
+        43
+      ],
+      "crop": [
+        4,
+        5,
+        88,
+        54
+      ],
+      "marker_preview_center": [
+        54.62794768280951,
+        13.618947971802244
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            66.5,
+            22.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            64.5,
+            22.5
+          ],
+          "coverage": 0.43948264751463395
+        },
+        {
+          "observed_pixel_center": [
+            66.5,
+            24.5
+          ],
+          "coverage": 0.3735945426617842
+        },
+        {
+          "observed_pixel_center": [
+            75.5,
+            16.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    },
+    {
+      "orientation": 3,
+      "preview_size": [
+        70,
+        43
+      ],
+      "crop": [
+        4,
+        5,
+        88,
+        54
+      ],
+      "marker_preview_center": [
+        53.33473152862666,
+        31.77950671952868
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            66.5,
+            41.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            64.5,
+            41.5
+          ],
+          "coverage": 0.4411072286263749
+        },
+        {
+          "observed_pixel_center": [
+            66.5,
+            39.5
+          ],
+          "coverage": 0.37929413683984065
+        },
+        {
+          "observed_pixel_center": [
+            75.5,
+            47.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    },
+    {
+      "orientation": 4,
+      "preview_size": [
+        70,
+        43
+      ],
+      "crop": [
+        4,
+        5,
+        88,
+        54
+      ],
+      "marker_preview_center": [
+        19.38280615537492,
+        32.53313951728201
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            29.5,
+            41.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            31.5,
+            41.5
+          ],
+          "coverage": 0.3590322319760203
+        },
+        {
+          "observed_pixel_center": [
+            29.5,
+            39.5
+          ],
+          "coverage": 0.333403975840166
+        },
+        {
+          "observed_pixel_center": [
+            20.5,
+            47.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    },
+    {
+      "orientation": 5,
+      "preview_size": [
+        46,
+        70
+      ],
+      "crop": [
+        4,
+        5,
+        56,
+        86
+      ],
+      "marker_preview_center": [
+        16.063592551122245,
+        18.015286658919685
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            22.5,
+            29.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            22.5,
+            31.5
+          ],
+          "coverage": 0.3093459067896781
+        },
+        {
+          "observed_pixel_center": [
+            24.5,
+            29.5
+          ],
+          "coverage": 0.35193874627778976
+        },
+        {
+          "observed_pixel_center": [
+            16.5,
+            20.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    },
+    {
+      "orientation": 6,
+      "preview_size": [
+        46,
+        70
+      ],
+      "crop": [
+        4,
+        5,
+        56,
+        86
+      ],
+      "marker_preview_center": [
+        34.096260802932115,
+        18.655192968794292
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            41.5,
+            29.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            41.5,
+            31.5
+          ],
+          "coverage": 0.3459592120199131
+        },
+        {
+          "observed_pixel_center": [
+            39.5,
+            29.5
+          ],
+          "coverage": 0.41290626377856676
+        },
+        {
+          "observed_pixel_center": [
+            47.5,
+            20.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    },
+    {
+      "orientation": 7,
+      "preview_size": [
+        46,
+        70
+      ],
+      "crop": [
+        4,
+        5,
+        56,
+        86
+      ],
+      "marker_preview_center": [
+        32.9453704691607,
+        55.048877097426875
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            41.5,
+            66.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            41.5,
+            64.5
+          ],
+          "coverage": 0.3536124037424735
+        },
+        {
+          "observed_pixel_center": [
+            39.5,
+            66.5
+          ],
+          "coverage": 0.4138865454073666
+        },
+        {
+          "observed_pixel_center": [
+            47.5,
+            75.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    },
+    {
+      "orientation": 8,
+      "preview_size": [
+        46,
+        70
+      ],
+      "crop": [
+        4,
+        5,
+        56,
+        86
+      ],
+      "marker_preview_center": [
+        14.952483901604737,
+        56.135086924285474
+      ],
+      "radius_frame_pixels": 1.6,
+      "feather_frame_pixels": 1.3,
+      "coverage_checks": [
+        {
+          "observed_pixel_center": [
+            22.5,
+            66.5
+          ],
+          "coverage": 1.0
+        },
+        {
+          "observed_pixel_center": [
+            22.5,
+            64.5
+          ],
+          "coverage": 0.3168695655246926
+        },
+        {
+          "observed_pixel_center": [
+            24.5,
+            66.5
+          ],
+          "coverage": 0.35246743507443645
+        },
+        {
+          "observed_pixel_center": [
+            16.5,
+            75.5
+          ],
+          "coverage": 0.0
+        }
+      ]
+    }
+  ]
+}

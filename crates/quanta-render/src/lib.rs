@@ -1,8 +1,10 @@
 //! Scalar, deterministic reference rendering and measurement.
 
+mod adjust;
 mod geometry;
 mod masks;
 mod measure;
+mod optics;
 mod pixels;
 
 use std::{
@@ -10,17 +12,17 @@ use std::{
     io::{self, BufWriter, Write},
 };
 
-use quanta_core::{Error, Frame, InputDomain, QResult, Recipe, Rect};
+use quanta_core::{Affine, CanvasGeometry, Error, Frame, InputDomain, QResult, Recipe, Rect};
 use quanta_io::DecodedImage;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use geometry::{Affine, Geometry};
+use geometry::append_affine;
 use masks::{MaskEvaluator, mask_dependencies};
 use pixels::{build_working_pixels, convert_output, resize, sharpen};
 
-pub use geometry::point_to_source;
+pub use geometry::{point_from_source, point_to_source};
 pub use masks::{MaskResources, create_mask};
 pub use measure::{
     ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage, Measurement,
@@ -61,7 +63,7 @@ pub struct RenderSpec {
     pub coverage: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderSettings {
     pub renderer_version: String,
     pub profile: OutputProfile,
@@ -77,11 +79,13 @@ pub struct RenderSettings {
     pub precision: String,
     pub resampling: String,
     pub edge_handling: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lens_calibrations: Vec<String>,
     pub sharpening: Vec<SharpenSettings>,
     pub pixel_format: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SharpenSettings {
     pub amount: f32,
     pub radius_x: u32,
@@ -148,7 +152,7 @@ pub fn render(
     let mut pipeline = Pipeline::new(decoded, recipe, resources)?;
     let interpretation = &recipe.source.interpretation;
     let geometry = geometry_for(recipe)?;
-    let (full_width, full_height) = output_dimensions(spec, geometry)?;
+    let (full_width, full_height) = output_dimensions(spec, &geometry)?;
     pixel_count(full_width, full_height)?;
     let full_rect = Rect {
         x: 0,
@@ -184,6 +188,25 @@ pub fn render(
         -f64::from(region.x),
         -f64::from(region.y),
     ));
+    let full_map = geometry.explicit_map.then(|| {
+        let mut map = geometry.map.clone();
+        append_affine(&mut map, [full_width, full_height], Affine::scale(sx, sy));
+        map
+    });
+    let region_map = full_map.as_ref().map(|map| {
+        let mut map = map.clone();
+        append_affine(
+            &mut map,
+            [region.width, region.height],
+            Affine::translate(-f64::from(region.x), -f64::from(region.y)),
+        );
+        map
+    });
+    let lens_calibrations = quanta_core::available_lens_calibrations()
+        .into_iter()
+        .filter(|calibration| recipe.dependencies.contains(&calibration.digest))
+        .map(|calibration| calibration.digest)
+        .collect();
     let sharpening = if spec.profile == OutputProfile::Working || spec.coverage.is_some() {
         Vec::new()
     } else {
@@ -219,13 +242,28 @@ pub fn render(
         coverage: spec.coverage.clone(),
         backend: BACKEND.into(),
         precision: "ieee754-binary32-pixels-binary64-coordinates".into(),
-        resampling: "bilinear-straight-alpha-v1".into(),
-        edge_handling: "clamp-to-canvas".into(),
+        resampling: if full_map.is_some() {
+            "stepwise-bilinear-straight-alpha-v1"
+        } else {
+            "bilinear-straight-alpha-v1"
+        }
+        .into(),
+        edge_handling: if full_map.is_some() {
+            "transparent-outside-input-clamp-inside"
+        } else {
+            "clamp-to-canvas"
+        }
+        .into(),
+        lens_calibrations,
         sharpening,
         pixel_format: PIXEL_FORMAT.into(),
     };
     let frame = Frame {
-        id: hash_value(&(revision_id, recipe.digest(), &settings, to_region.0))?,
+        id: if let Some(map) = &region_map {
+            hash_value(&(revision_id, recipe.digest(), &settings, map))?
+        } else {
+            hash_value(&(revision_id, recipe.digest(), &settings, to_region.0))?
+        },
         source_fingerprint: pipeline.fingerprint.clone(),
         revision: revision_id.to_owned(),
         width: region.width,
@@ -233,7 +271,8 @@ pub fn render(
         region,
         full_width,
         full_height,
-        source_to_frame: to_region.0,
+        source_to_frame: region_map.is_none().then_some(to_region.0),
+        geometry: region_map,
     };
 
     let visualize = spec.coverage.as_ref().or(spec.overlay.as_ref());
@@ -245,7 +284,9 @@ pub fn render(
     } else {
         let mut working = pipeline.develop(recipe)?;
         convert_output(&mut working, interpretation.domain, spec.profile);
-        let mut output = if to_full == geometry::IDENTITY
+        let mut output = if let Some(map) = &full_map {
+            pixels::resize_mapped(working, map)?
+        } else if to_full == Affine::IDENTITY
             && full_width == interpretation.width
             && full_height == interpretation.height
         {
@@ -254,7 +295,7 @@ pub fn render(
             resize(
                 &working,
                 interpretation.width,
-                geometry,
+                &geometry,
                 full_width,
                 full_height,
                 to_full,
@@ -266,11 +307,18 @@ pub fn render(
         output
     };
     if let Some(mask) = visualize {
-        let to_source = to_full.inverse()?;
+        let to_source = to_full
+            .inverse()
+            .ok_or_else(|| geometry::frame_mapping_error(&frame.id))?;
         let evaluator = pipeline.evaluator();
         for (index, pixel) in full.iter_mut().enumerate() {
             let point = pixel_center(index, full_width);
-            let coverage = evaluator.coverage(mask, to_source.point(point));
+            let source = if let Some(map) = &full_map {
+                map.to_source(point)
+            } else {
+                Some(to_source.point(point))
+            };
+            let coverage = source.map_or(0.0, |source| evaluator.coverage(mask, source));
             if spec.coverage.is_some() {
                 *pixel = [coverage, coverage, coverage, 1.0];
             } else {
@@ -298,17 +346,27 @@ pub fn validate_geometry(recipe: &Recipe) -> QResult<()> {
     geometry_for(recipe).map(|_| ())
 }
 
-fn geometry_for(recipe: &Recipe) -> QResult<Geometry> {
+fn geometry_for(recipe: &Recipe) -> QResult<CanvasGeometry> {
     let input = &recipe.source.interpretation;
     pixel_count(input.width, input.height)?;
-    let mut geometry = Geometry::oriented(input.width, input.height, input.orientation)?;
+    let mut geometry = CanvasGeometry::oriented(input.width, input.height, input.orientation)?;
     for node in &recipe.operations {
         geometry.apply(node)?;
+        pixel_count(geometry.width, geometry.height).map_err(|error| error.node(&node.id))?;
+    }
+    if !geometry
+        .map
+        .is_valid(Some([geometry.width, geometry.height]))
+    {
+        return Err(
+            Error::new("frame_mismatch", "The resolved geometry map is invalid")
+                .field("operations"),
+        );
     }
     Ok(geometry)
 }
 
-fn output_dimensions(spec: &RenderSpec, geometry: Geometry) -> QResult<(u32, u32)> {
+fn output_dimensions(spec: &RenderSpec, geometry: &CanvasGeometry) -> QResult<(u32, u32)> {
     let (w, h) = (geometry.width, geometry.height);
     let aspect_dimension = |size: u32, numerator: u32, denominator: u32| {
         let scaled = (u64::from(size) * u64::from(numerator) + u64::from(denominator) / 2)
@@ -392,6 +450,7 @@ pub(crate) struct Pipeline<'a> {
     resources: MaskResources<'a>,
     fingerprint: String,
     luminance: BTreeMap<String, Vec<f32>>,
+    retouch_samples: BTreeMap<String, Vec<[f32; 4]>>,
     active_revisions: BTreeSet<String>,
 }
 
@@ -423,6 +482,7 @@ impl<'a> Pipeline<'a> {
             resources,
             fingerprint,
             luminance: BTreeMap::new(),
+            retouch_samples: BTreeMap::new(),
             active_revisions: BTreeSet::new(),
         }
     }
@@ -518,31 +578,67 @@ impl<'a> Pipeline<'a> {
                 .filter_map(|node| node.mask.as_deref()),
         )?;
         let mut pixels = build_working_pixels(self.decoded, recipe)?;
-        let evaluator = self.evaluator();
-        let width = recipe.source.interpretation.width;
+        crate::optics::apply_optics(&mut pixels, recipe)?;
+        let (width, height) = (
+            recipe.source.interpretation.width,
+            recipe.source.interpretation.height,
+        );
         for node in &recipe.operations {
-            if node.kind != "exposure" {
-                continue;
+            let sampling_revision = quanta_core::retouch_sample_revision(node);
+            if let Some(revision) = sampling_revision {
+                self.prepare_retouch_sample(node, revision)?;
             }
-            let gain = libm::exp2f(number(node, "ev")? as f32);
-            for (index, pixel) in pixels.iter_mut().enumerate() {
-                let coverage = node.mask.as_ref().map_or(1.0, |mask| {
+            let evaluator = self.evaluator();
+            let coverage = |index| {
+                node.mask.as_ref().map_or(1.0, |mask| {
                     evaluator.coverage(mask, pixel_center(index, width))
-                });
-                let factor = 1.0 + coverage * (gain - 1.0);
-                for channel in &mut pixel[..3] {
-                    *channel *= factor;
-                    if !channel.is_finite() {
-                        return Err(Error::new(
-                            "render_error",
-                            "Exposure produced a nonfinite working sample",
-                        )
-                        .node(&node.id));
-                    }
-                }
-            }
+                })
+            };
+            let sample =
+                sampling_revision.and_then(|id| self.retouch_samples.get(id).map(Vec::as_slice));
+            adjust::apply(node, &mut pixels, width, height, sample, coverage)?;
         }
         Ok(pixels)
+    }
+
+    fn prepare_retouch_sample(&mut self, node: &quanta_core::Node, revision: &str) -> QResult<()> {
+        if self.retouch_samples.contains_key(revision) {
+            return Ok(());
+        }
+        let error = |code, message| {
+            Error::new(code, message)
+                .field("params.sample_revision")
+                .node(&node.id)
+                .detail("revision", revision)
+        };
+        if !self.active_revisions.insert(revision.to_owned()) {
+            return Err(error(
+                "retouch_cycle",
+                "Retouch depends on its own developed pixels",
+            ));
+        }
+        let recipe = self.resources.recipes.get(revision).ok_or_else(|| {
+            error(
+                "revision_not_found",
+                "The named working revision is unavailable",
+            )
+        })?;
+        if recipe.source.fingerprint() != self.fingerprint {
+            return Err(error(
+                "source_mismatch",
+                "The named working revision belongs to a different source",
+            ));
+        }
+        verify_recipe(self.decoded, recipe).map_err(|error| {
+            error
+                .field("params.sample_revision")
+                .node(&node.id)
+                .detail("revision", revision)
+        })?;
+        let sample = self.develop(recipe)?;
+        self.active_revisions.remove(revision);
+        self.retouch_samples.insert(revision.to_owned(), sample);
+        Ok(())
     }
 }
 
@@ -567,6 +663,23 @@ fn verify_recipe(decoded: &DecodedImage, recipe: &Recipe) -> QResult<()> {
     for node in &recipe.operations {
         let schema = quanta_core::operation_schema(&node.kind, node.version)
             .map_err(|error| error.node(&node.id))?;
+        if matches!(
+            node.kind.as_str(),
+            "lens_distortion" | "lens_vignette" | "lens_chromatic_aberration"
+        ) {
+            let source = &recipe.source.interpretation;
+            let calibration = quanta_core::lens_calibration_for(node, source.width, source.height)?;
+            if !recipe.dependencies.contains(&calibration.digest) {
+                return Err(Error::new(
+                    "calibration_mismatch",
+                    "The installed lens calibration does not match the pinned recipe",
+                )
+                .field("params.profile")
+                .node(&node.id)
+                .detail("profile", calibration.id)
+                .detail("installed_digest", calibration.digest));
+            }
+        }
         if !schema
             .domains
             .contains(&recipe.source.interpretation.domain)

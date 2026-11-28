@@ -1,0 +1,312 @@
+use serde_json::{Value, json};
+
+use super::{
+    DOMAINS, OperationSchema, ParameterSchema, ParameterType, Stage, choice, integer, number,
+    parameter_error,
+};
+use crate::{InputDomain, Node, Result};
+
+pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
+    "highlight_reconstruction",
+    "black_white_points",
+    "tone_curve",
+    "contrast",
+    "saturation",
+    "hue",
+    "monochrome",
+    "denoise",
+    "clone",
+    "heal",
+];
+
+pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
+    let (description, stage, neighborhood, parameters) = match kind {
+        "highlight_reconstruction" => (
+            "Estimate clipped camera channels from the mean of the unclipped white-balanced channels before converting to working RGB.",
+            Stage::SensorRecovery,
+            "calibrated and demosaiced camera RGB sample",
+            vec![
+                choice("method", "algorithm", &["neutral-v1"], Some("neutral-v1")),
+                number(
+                    "threshold",
+                    "normalized calibrated RAW level",
+                    0.5,
+                    1.0,
+                    Some(json!(0.99)),
+                ),
+                number("strength", "blend fraction", 0.0, 1.0, Some(json!(1))),
+            ],
+        ),
+        "black_white_points" => (
+            "Remap black and white levels to zero and one in working RGB without clipping.",
+            Stage::Light,
+            "point",
+            vec![
+                number("black", "working RGB", -16.0, 16.0, Some(json!(0))),
+                number("white", "working RGB", -16.0, 16.0, Some(json!(1))),
+            ],
+        ),
+        "tone_curve" => (
+            "Interpolate a piecewise-linear curve per working RGB channel. Extend the endpoints with unit slope.",
+            Stage::Light,
+            "point",
+            vec![structured(
+                "points",
+                "2 to 64 [input, output] pairs, each in [0, 1], ordered by input, with inputs 0 and 1 at the endpoints",
+                ParameterType::Curve,
+                Some(json!([[0.0, 0.0], [1.0, 1.0]])),
+            )],
+        ),
+        "contrast" => (
+            "Scale working RGB distances from the selected pivot without clipping.",
+            Stage::Light,
+            "point",
+            vec![
+                number("factor", "multiplier", 0.0, 4.0, Some(json!(1))),
+                number("pivot", "working RGB", 0.0, 1.0, Some(json!(0.5))),
+            ],
+        ),
+        "saturation" => (
+            "Scale the distance of each working RGB channel from its weighted working RGB luma.",
+            Stage::Light,
+            "point",
+            vec![number("factor", "multiplier", 0.0, 4.0, Some(json!(1)))],
+        ),
+        "hue" => (
+            "Rotate chroma from R minus luma toward B minus luma by the stated degrees, preserving weighted working RGB luma.",
+            Stage::Light,
+            "point",
+            vec![number("degrees", "degrees", -180.0, 180.0, Some(json!(0)))],
+        ),
+        "monochrome" => (
+            "Mix weighted working RGB channels and copy the result to all three channels.",
+            Stage::Light,
+            "point",
+            [("red", 0.2126), ("green", 0.7152), ("blue", 0.0722)]
+                .into_iter()
+                .map(|(name, weight)| {
+                    number(name, "channel weight", -2.0, 2.0, Some(json!(weight)))
+                })
+                .collect(),
+        ),
+        "denoise" => (
+            "Blend with an alpha-weighted box average in working RGB. Exclude samples outside the source.",
+            Stage::Detail,
+            "square neighborhood in full-resolution source pixels",
+            vec![
+                choice(
+                    "method",
+                    "algorithm",
+                    &["alpha-box-v1"],
+                    Some("alpha-box-v1"),
+                ),
+                integer(
+                    "radius",
+                    "full-resolution source pixels",
+                    1.0,
+                    16.0,
+                    Some(1),
+                ),
+                number("amount", "blend fraction", 0.0, 1.0, Some(json!(0))),
+            ],
+        ),
+        "clone" | "heal" => (
+            if kind == "clone" {
+                "Copy same-image working RGB using translated bilinear sampling and preserve destination alpha."
+            } else {
+                "Transfer same-image detail using translated bilinear sampling and a 3 by 3 alpha-weighted local mean."
+            },
+            Stage::Detail,
+            "circular footprint in full-resolution source pixels; pixels outside the source are excluded",
+            vec![
+                structured(
+                    "frame",
+                    "observed frame ID or source for the unoriented source grid",
+                    ParameterType::Text,
+                    None,
+                ),
+                structured(
+                    "source",
+                    "[x, y] in the named frame, with first pixel center at [0.5, 0.5]",
+                    ParameterType::Point,
+                    None,
+                ),
+                structured(
+                    "target",
+                    "[x, y] in the named frame, with first pixel center at [0.5, 0.5]",
+                    ParameterType::Point,
+                    None,
+                ),
+                structured(
+                    "sample_revision",
+                    "retained revision ID or upstream for pixels immediately before this node",
+                    ParameterType::Text,
+                    None,
+                ),
+                number(
+                    "radius",
+                    "full-resolution source pixels",
+                    0.25,
+                    1024.0,
+                    None,
+                ),
+                number(
+                    "feather",
+                    "full-resolution source pixels",
+                    0.0,
+                    1024.0,
+                    Some(json!(0)),
+                ),
+                number("amount", "blend fraction", 0.0, 1.0, Some(json!(1))),
+            ],
+        ),
+        _ => return None,
+    };
+    let raw = kind == "highlight_reconstruction";
+    Some(OperationSchema {
+        kind: kind.into(),
+        version: 1,
+        description: description.into(),
+        domains: if raw {
+            vec![InputDomain::Raw]
+        } else {
+            DOMAINS.into()
+        },
+        stage,
+        supports_mask: !raw,
+        neighborhood: neighborhood.into(),
+        parameters,
+    })
+}
+
+fn structured(
+    name: &str,
+    units: &str,
+    kind: ParameterType,
+    default: Option<Value>,
+) -> ParameterSchema {
+    ParameterSchema {
+        name: name.into(),
+        kind,
+        units: units.into(),
+        required: default.is_none(),
+        minimum: None,
+        maximum: None,
+        multiple_of: None,
+        values: Vec::new(),
+        default,
+    }
+}
+
+pub(super) fn normalize_point(
+    value: &Value,
+    minimum: f64,
+    maximum: f64,
+) -> std::result::Result<Value, String> {
+    let array = value
+        .as_array()
+        .filter(|array| array.len() == 2)
+        .ok_or("Expected a pair of coordinates")?;
+    let value = |index: usize| normalize_coordinate(&array[index], minimum, maximum);
+    Ok(json!([value(0)?, value(1)?]))
+}
+
+fn normalize_coordinate(
+    value: &Value,
+    minimum: f64,
+    maximum: f64,
+) -> std::result::Result<f64, String> {
+    let number = value
+        .as_f64()
+        .filter(|value| (minimum..=maximum).contains(value))
+        .ok_or_else(|| format!("Expected a finite coordinate in [{minimum}, {maximum}]"))?;
+    Ok(if number == 0.0 { 0.0 } else { number })
+}
+
+pub(super) fn normalize_curve(value: &Value) -> std::result::Result<Value, String> {
+    let points = value
+        .as_array()
+        .filter(|points| (2..=64).contains(&points.len()))
+        .ok_or("Expected between 2 and 64 control points")?;
+    let normalized = points
+        .iter()
+        .map(|point| normalize_point(point, 0.0, 1.0))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let x = |point: &Value| point[0].as_f64().expect("normalized point");
+    if x(&normalized[0]) != 0.0 || x(normalized.last().expect("nonempty curve")) != 1.0 {
+        return Err("Curve inputs must begin at zero and end at one".into());
+    }
+    if normalized
+        .windows(2)
+        .any(|points| x(&points[0]) >= x(&points[1]))
+    {
+        return Err("Curve inputs must increase strictly".into());
+    }
+    Ok(Value::Array(normalized))
+}
+
+pub(super) fn validate_adjustment(node: &Node) -> Result<()> {
+    let numeric = |field: &str| {
+        node.params[field]
+            .as_f64()
+            .expect("normalized numeric parameter")
+    };
+    match node.kind.as_str() {
+        "black_white_points" if numeric("white") - numeric("black") < 0.000_001 => {
+            return Err(parameter_error(
+                &node.id,
+                "white",
+                "The white point must exceed the black point by at least 0.000001",
+            ));
+        }
+        "clone" | "heal" if numeric("feather") > numeric("radius") => {
+            return Err(parameter_error(
+                &node.id,
+                "feather",
+                "Feather must be no greater than radius",
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_retouch_coordinates(node: &Node, width: u32, height: u32) -> Result<()> {
+    if !matches!(node.kind.as_str(), "clone" | "heal") {
+        return Ok(());
+    }
+    if node.params["frame"].as_str() != Some("source") {
+        return Err(parameter_error(
+            &node.id,
+            "frame",
+            "Retouch points must be resolved to the source frame",
+        ));
+    }
+    for name in ["source", "target"] {
+        let point = &node.params[name];
+        let x = point[0].as_f64().expect("normalized x coordinate");
+        let y = point[1].as_f64().expect("normalized y coordinate");
+        if x >= f64::from(width) || y >= f64::from(height) {
+            return Err(parameter_error(
+                &node.id,
+                name,
+                "Retouch point lies outside the full-resolution source frame",
+            )
+            .detail("source_width", width)
+            .detail("source_height", height));
+        }
+    }
+    Ok(())
+}
+
+/// A retained recipe that supplies same-source working pixels to this retouch node.
+pub fn retouch_sample_revision(node: &Node) -> Option<&str> {
+    if matches!(node.kind.as_str(), "clone" | "heal") {
+        node.params
+            .get("sample_revision")?
+            .as_str()
+            .filter(|revision| *revision != "upstream")
+    } else {
+        None
+    }
+}

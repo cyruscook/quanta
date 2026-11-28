@@ -1,0 +1,369 @@
+{
+  "schema_version": 1,
+  "allocation": "Independent confirmation photos and labels registered after primary-corpus diagnosis. No segmentation model was run on these sources before registration.",
+  "stage": "sRGB RGB8 input frame after pinned Pillow 13.0.0 Lanczos resize.",
+  "label_license": "CC0-1.0",
+  "label_derivation": "Manual polygon traced on the resized upstream photograph and rasterized with Pillow ImageDraw.polygon.",
+  "protocol": {
+    "minimum_positive_points": 1,
+    "maximum_positive_points": 6,
+    "minimum_negative_points": 1,
+    "maximum_negative_points": 5,
+    "coordinates": "pixel centers in the full input frame",
+    "seed": 0,
+    "metric": "hard binary foreground IoU over full input"
+  },
+  "model_revision": "1",
+  "weights_sha256": "43019283a15485fe3b26f9536152800dc968d11e72c866b8945fd7de31e553bc",
+  "cases": [
+    {
+      "id": "lunar-bootprint",
+      "category": "repeated-texture",
+      "target": "The footprint depression, including tread and inner self-shadow",
+      "source_url": "https://images-assets.nasa.gov/image/as11-40-5878/as11-40-5878~small.jpg",
+      "source_revision": "AS11-40-5878 small JPEG",
+      "asset_page": "https://images.nasa.gov/details/as11-40-5878",
+      "source_sha256": "3e31813f8d043593256a6fee8a01dfc05250bbfa28d485219d64cdd5ae6d2300",
+      "credit": "NASA / Buzz Aldrin",
+      "license": "Public domain (NASA image)",
+      "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "outline": [
+        [
+          182,
+          162
+        ],
+        [
+          192,
+          162
+        ],
+        [
+          207,
+          170
+        ],
+        [
+          218,
+          177
+        ],
+        [
+          229,
+          187
+        ],
+        [
+          240,
+          194
+        ],
+        [
+          251,
+          210
+        ],
+        [
+          255,
+          225
+        ],
+        [
+          255,
+          240
+        ],
+        [
+          249,
+          250
+        ],
+        [
+          238,
+          256
+        ],
+        [
+          226,
+          260
+        ],
+        [
+          215,
+          258
+        ],
+        [
+          203,
+          251
+        ],
+        [
+          191,
+          238
+        ],
+        [
+          184,
+          224
+        ],
+        [
+          174,
+          212
+        ],
+        [
+          168,
+          200
+        ],
+        [
+          166,
+          185
+        ],
+        [
+          168,
+          178
+        ],
+        [
+          176,
+          169
+        ]
+      ],
+      "normalized_request": {
+        "model": "cpu-point-v2",
+        "positive_points": [
+          [
+            183.5,
+            174.5
+          ],
+          [
+            199.5,
+            205.5
+          ],
+          [
+            235.5,
+            230.5
+          ],
+          [
+            229.5,
+            250.5
+          ]
+        ],
+        "negative_points": [
+          [
+            170.5,
+            164.5
+          ],
+          [
+            215.5,
+            164.5
+          ],
+          [
+            257.5,
+            206.5
+          ],
+          [
+            258.5,
+            253.5
+          ],
+          [
+            193.5,
+            255.5
+          ]
+        ],
+        "seed": 0
+      },
+      "minimum_iou": 0.65,
+      "input": "lunar-bootprint.png",
+      "reference": "lunar-bootprint-mask.png",
+      "dimensions": [
+        319,
+        320
+      ],
+      "input_sha256": "547b2d5dd3bc7098b1067c1cb4121b22c4135496b251e8c4e21679165be7d97e",
+      "reference_sha256": "f4c71d85de3a18fe435b168bc2489badbb0d7d5de1ab2c228de97ec4cc204303"
+    },
+    {
+      "id": "saturn-vortex",
+      "category": "low-contrast",
+      "target": "The central dark north polar vortex inside its brighter ring",
+      "source_url": "https://images-assets.nasa.gov/image/PIA21343/PIA21343~small.jpg",
+      "source_revision": "PIA21343 small JPEG",
+      "asset_page": "https://images.nasa.gov/details/PIA21343",
+      "source_sha256": "1272129b54f19b1a0eb9739ea309cadeb3ab2ffc0b43bbf6fbbf6aa11362834e",
+      "credit": "NASA / JPL-Caltech / Space Science Institute",
+      "license": "Public domain (NASA image)",
+      "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "outline": [
+        [
+          143,
+          141
+        ],
+        [
+          147,
+          136
+        ],
+        [
+          156,
+          133
+        ],
+        [
+          165,
+          133
+        ],
+        [
+          174,
+          135
+        ],
+        [
+          181,
+          140
+        ],
+        [
+          181,
+          144
+        ],
+        [
+          177,
+          148
+        ],
+        [
+          168,
+          152
+        ],
+        [
+          160,
+          153
+        ],
+        [
+          151,
+          151
+        ],
+        [
+          145,
+          147
+        ]
+      ],
+      "normalized_request": {
+        "model": "cpu-point-v2",
+        "positive_points": [
+          [
+            158.5,
+            142.5
+          ],
+          [
+            170.5,
+            144.5
+          ]
+        ],
+        "negative_points": [
+          [
+            158.5,
+            130.5
+          ],
+          [
+            184.5,
+            144.5
+          ],
+          [
+            161.5,
+            156.5
+          ],
+          [
+            141.5,
+            147.5
+          ]
+        ],
+        "seed": 0
+      },
+      "minimum_iou": 0.7,
+      "input": "saturn-vortex.png",
+      "reference": "saturn-vortex-mask.png",
+      "dimensions": [
+        320,
+        320
+      ],
+      "input_sha256": "df4b96719e627288e31cba822a8767d557b031e0d2c90c4655300cf11c606dca",
+      "reference_sha256": "23c13cbc380a7f79d05dc69972637f8fa6d94ab5e16473cb89b326b0fc809ad9"
+    },
+    {
+      "id": "mars-parachute",
+      "category": "small-subject",
+      "target": "The visible bright parachute canopy, excluding the surroundings",
+      "source_url": "https://images-assets.nasa.gov/image/PIA25214/PIA25214~small.jpg",
+      "source_revision": "PIA25214 small JPEG",
+      "asset_page": "https://images.nasa.gov/details/PIA25214",
+      "source_sha256": "15c40d711ae5debc7326b1680754228668152c6cf702e4010e7078188e924439",
+      "credit": "NASA / JPL-Caltech / ASU",
+      "license": "Public domain (NASA image)",
+      "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "outline": [
+        [
+          118,
+          135
+        ],
+        [
+          119,
+          133
+        ],
+        [
+          121,
+          132
+        ],
+        [
+          123,
+          132
+        ],
+        [
+          125,
+          133
+        ],
+        [
+          126,
+          134
+        ],
+        [
+          126,
+          135
+        ],
+        [
+          124,
+          135
+        ],
+        [
+          122,
+          135
+        ],
+        [
+          120,
+          136
+        ],
+        [
+          118,
+          136
+        ]
+      ],
+      "normalized_request": {
+        "model": "cpu-point-v2",
+        "positive_points": [
+          [
+            121.5,
+            134.5
+          ]
+        ],
+        "negative_points": [
+          [
+            118.5,
+            131.5
+          ],
+          [
+            127.5,
+            132.5
+          ],
+          [
+            125.5,
+            137.5
+          ],
+          [
+            116.5,
+            137.5
+          ]
+        ],
+        "seed": 0
+      },
+      "minimum_iou": 0.55,
+      "input": "mars-parachute.png",
+      "reference": "mars-parachute-mask.png",
+      "dimensions": [
+        320,
+        233
+      ],
+      "input_sha256": "2740c1028faa91137853ab4a7475e386d2040b09c9703e55486008148bb2434c",
+      "reference_sha256": "ac8479b09bff718dfb7ef7c58811f0856e7139a60aedf2fe86b23450fa2dec98"
+    }
+  ]
+}

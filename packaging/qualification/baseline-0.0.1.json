@@ -1,0 +1,148 @@
+{
+  "version": "quanta 0.0.1",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "results": [
+    {
+      "scenario": "small-raster",
+      "nodes": 1,
+      "source_sha256": "fb15219d0b84e22dca9967e5bde37f26a19dc7ee2de34cf8ccb34a6d300d0d71",
+      "operations": {
+        "open": {
+          "seconds": 0.011,
+          "peak_rss_mib": 11.25,
+          "sampled_extra_disk_mib": 0.002
+        },
+        "preview": {
+          "seconds": 0.01,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.758
+        },
+        "mask": {
+          "seconds": 0.01,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.001
+        },
+        "masked_edit": {
+          "seconds": 0.015,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.005
+        },
+        "exact_region": {
+          "seconds": 0.011,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.002
+        },
+        "measure": {
+          "seconds": 0.019,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.001
+        },
+        "save": {
+          "seconds": 0.011,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.0
+        },
+        "export": {
+          "seconds": 0.011,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.0
+        }
+      }
+    },
+    {
+      "scenario": "long-recipe",
+      "nodes": 32,
+      "source_sha256": "9c918056d0976865300a83cf668b8f8261e79ce83f42f06c60049e732ed175fb",
+      "operations": {
+        "open": {
+          "seconds": 0.066,
+          "peak_rss_mib": 27.17,
+          "sampled_extra_disk_mib": 0.004
+        },
+        "preview": {
+          "seconds": 0.079,
+          "peak_rss_mib": 27.29,
+          "sampled_extra_disk_mib": 0.896
+        },
+        "mask": {
+          "seconds": 0.011,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.001
+        },
+        "masked_edit": {
+          "seconds": 0.021,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.009
+        },
+        "exact_region": {
+          "seconds": 0.089,
+          "peak_rss_mib": 27.69,
+          "sampled_extra_disk_mib": 0.002
+        },
+        "measure": {
+          "seconds": 0.121,
+          "peak_rss_mib": 27.66,
+          "sampled_extra_disk_mib": 0.001
+        },
+        "save": {
+          "seconds": 0.01,
+          "peak_rss_mib": 11.38,
+          "sampled_extra_disk_mib": 0.0
+        },
+        "export": {
+          "seconds": 0.126,
+          "peak_rss_mib": 27.84,
+          "sampled_extra_disk_mib": 0.15
+        }
+      }
+    },
+    {
+      "scenario": "full-cr2",
+      "nodes": 1,
+      "source_sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8",
+      "operations": {
+        "open": {
+          "seconds": 0.573,
+          "peak_rss_mib": 142.23,
+          "sampled_extra_disk_mib": 0.004
+        },
+        "preview": {
+          "seconds": 3.199,
+          "peak_rss_mib": 333.98,
+          "sampled_extra_disk_mib": 0.778
+        },
+        "mask": {
+          "seconds": 0.042,
+          "peak_rss_mib": 28.21,
+          "sampled_extra_disk_mib": 0.001
+        },
+        "masked_edit": {
+          "seconds": 0.037,
+          "peak_rss_mib": 28.4,
+          "sampled_extra_disk_mib": 0.007
+        },
+        "exact_region": {
+          "seconds": 3.745,
+          "peak_rss_mib": 333.58,
+          "sampled_extra_disk_mib": 0.002
+        },
+        "measure": {
+          "seconds": 3.619,
+          "peak_rss_mib": 333.7,
+          "sampled_extra_disk_mib": 0.001
+        },
+        "save": {
+          "seconds": 0.011,
+          "peak_rss_mib": 11.62,
+          "sampled_extra_disk_mib": 0.0
+        },
+        "export": {
+          "seconds": 11.376,
+          "peak_rss_mib": 936.44,
+          "sampled_extra_disk_mib": 36.59
+        }
+      }
+    }
+  ]
+}

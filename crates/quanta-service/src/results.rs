@@ -1,18 +1,25 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use quanta_core::{Frame, Mask, OperationSchema, Revision, Source};
+use quanta_core::{Error, Frame, Mask, OperationSchema, Revision, Source};
 use quanta_io::ExportReceipt;
 use quanta_ml::Model;
 use quanta_render::{Comparison, Measurement, RenderSettings};
 use quanta_store::InferenceRecord;
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::CompareMode;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct ErrorEnvelope {
+    pub error: Error,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct DescribeResult {
     pub document: PathBuf,
+    pub manifest_version: u32,
     pub source: Source,
     pub head: String,
     pub revision: Revision,
@@ -28,21 +35,62 @@ pub struct DescribeResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_discovery_error: Option<quanta_core::Error>,
     pub codec_support: Value,
+    pub lens_calibrations: Vec<quanta_core::LensCalibration>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct RevisionResult {
     pub document: PathBuf,
     pub revision: Revision,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct MigrateResult {
+    pub document: PathBuf,
+    pub revision: Revision,
+    pub report: MigrationReport,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct MigrationReport {
+    pub baseline_revision: String,
+    pub baseline_renderer_version: String,
+    pub candidate_renderer_version: String,
+    pub baseline_pixel_digest: String,
+    pub candidate_pixel_digest: String,
+    pub pixel_identical: bool,
+    pub comparison: Comparison,
+    pub measurements: MigrationMeasurements,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct MigrationMeasurements {
+    pub units: &'static str,
+    pub stage: &'static str,
+    pub threshold: f64,
+    pub before_weight: f64,
+    pub after_weight: f64,
+    pub channels: [MigrationChannel; 3],
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct MigrationChannel {
+    pub channel: &'static str,
+    pub before_mean: Option<f64>,
+    pub after_mean: Option<f64>,
+    pub mean_difference: Option<f64>,
+    pub before_clipped_weight: f64,
+    pub after_clipped_weight: f64,
+    pub clipped_weight_difference: f64,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct MaskResult {
     pub document: PathBuf,
     pub mask: Mask,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct SegmentResult {
     pub document: PathBuf,
     pub revision: String,
@@ -51,14 +99,14 @@ pub struct SegmentResult {
     pub metadata: Value,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct PixelArtifact {
     pub path: PathBuf,
     pub digest: String,
     pub format: &'static str,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct PreviewArtifact {
     pub path: PathBuf,
     pub digest: String,
@@ -69,7 +117,7 @@ pub struct PreviewArtifact {
     pub frame: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct RenderResult {
     pub document: PathBuf,
     pub revision: String,
@@ -80,7 +128,7 @@ pub struct RenderResult {
     pub preview: Option<PreviewArtifact>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
 pub struct MeasureResult {
     pub document: PathBuf,
     pub revision: String,
@@ -89,7 +137,7 @@ pub struct MeasureResult {
     pub measurement: Measurement,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct CompareResult {
     pub document: PathBuf,
     pub revision: String,
@@ -104,13 +152,13 @@ pub struct CompareResult {
     pub aligned_previews: Option<AlignedPreviews>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct AlignedPreviews {
     pub left: PreviewArtifact,
     pub right: PreviewArtifact,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct ExportResult {
     pub document: PathBuf,
     pub revision: String,

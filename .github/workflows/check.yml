@@ -7,13 +7,16 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
 concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -23,19 +26,39 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/lint"
           "$RUNNER_TEMP/lint/bin/pip" install --no-deps --require-hashes -r .github/workflow-lint-requirements.txt
           "$RUNNER_TEMP/lint/bin/jactionlint"
+      - name: Install the immutable historical renderer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          legacy=$(scripts/install-legacy-renderer "$RUNNER_TEMP/quanta-0.0.1")
+          echo "QUANTA_RENDERER_0_0_1=$legacy" >> "$GITHUB_ENV"
       - name: Build public entry points
         run: cargo build --workspace --locked
       - name: Run reference and transport conformance tests
         run: cargo test --workspace --locked
+      - name: Install the independent delivery reader
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/reader"
+          "$RUNNER_TEMP/reader/bin/pip" install --only-binary=:all: --require-hashes -r packaging/qualification/reader-requirements.txt
+          echo "QUANTA_READER_PYTHON=$RUNNER_TEMP/reader/bin/python" >> "$GITHUB_ENV"
       - name: Verify optimized release and large camera corpus
-        if: github.event_name != 'pull_request'
-        run: scripts/check-release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          scripts/check-release
+          {
+            echo '### Reference CPU qualification'
+            echo '```json'
+            jq -n --arg commit "$GITHUB_SHA" --slurpfile performance target/qualification/benchmark.json --slurpfile audit target/qualification/rustsec.json \
+              '{commit:$commit,performance:$performance[0],rustsec:{database:$audit[0].database,vulnerabilities:$audit[0].vulnerabilities.count}}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   release-assets:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: reference
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
     permissions:
       contents: write
     steps:
@@ -44,7 +67,7 @@ jobs:
           persist-credentials: false
       - name: Build the offline source distribution
         run: scripts/package-source
-      - name: Attach verified source and checksum to the draft release
+      - name: Attach release downloads to the draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -52,5 +75,27 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
           cd dist
-          sha256sum -c "quanta-$version-source.tar.gz.sha256"
-          gh release upload "$GITHUB_REF_NAME" "quanta-$version-source.tar.gz" "quanta-$version-source.tar.gz.sha256" --clobber
+          for package in "quanta-$version-source" "quanta-$version-linux-x86_64"; do
+            sha256sum -c "$package.tar.gz.sha256"
+            gh release upload "$GITHUB_REF_NAME" "$package.tar.gz" "$package.tar.gz.sha256" --clobber
+          done
+
+  clean-install:
+    # GitHub restricts draft release assets to collaborators with push access.
+    permissions:
+      contents: write
+    needs: release-assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Rebuild and test the draft downloads on a clean runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          destination="$RUNNER_TEMP/release"
+          gh release download "$GITHUB_REF_NAME" --dir "$destination" --pattern 'quanta-*'
+          legacy=$(scripts/install-legacy-renderer "$RUNNER_TEMP/quanta-0.0.1")
+          QUANTA_RENDERER_0_0_1="$legacy" scripts/verify-distribution "$destination" "${GITHUB_REF_NAME#v}"

@@ -1,0 +1,128 @@
+{
+  "small-raster": {
+    "open": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "preview": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "mask": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "masked_edit": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "exact_region": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "measure": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "save": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "export": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    }
+  },
+  "long-recipe": {
+    "open": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "preview": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "mask": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "masked_edit": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "exact_region": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "measure": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "save": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "export": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    }
+  },
+  "full-cr2": {
+    "open": {
+      "seconds": 2,
+      "peak_rss_mib": 240,
+      "sampled_extra_disk_mib": 2
+    },
+    "preview": {
+      "seconds": 10,
+      "peak_rss_mib": 544,
+      "sampled_extra_disk_mib": 2
+    },
+    "mask": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "masked_edit": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "exact_region": {
+      "seconds": 12,
+      "peak_rss_mib": 544,
+      "sampled_extra_disk_mib": 2
+    },
+    "measure": {
+      "seconds": 11,
+      "peak_rss_mib": 544,
+      "sampled_extra_disk_mib": 2
+    },
+    "save": {
+      "seconds": 1,
+      "peak_rss_mib": 64,
+      "sampled_extra_disk_mib": 2
+    },
+    "export": {
+      "seconds": 35,
+      "peak_rss_mib": 1504,
+      "sampled_extra_disk_mib": 59
+    }
+  }
+}

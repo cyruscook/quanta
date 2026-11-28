@@ -1,5 +1,7 @@
 //! Source interpretation and export for verified RAW and raster codecs.
 
+mod camera_dng;
+mod color;
 mod export;
 mod linear_tiff;
 mod raster;
@@ -9,7 +11,10 @@ use quanta_core::{Error, Interpretation, QResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use export::{ExportFormat, ExportOptions, ExportReceipt, encode, encoder_version, export};
+pub use export::{
+    AlphaHandling, ExportCompression, ExportFormat, ExportOptions, ExportReceipt, MetadataPolicy,
+    encode, encoder_version, export, export_with_transfer, validate_encoding,
+};
 
 const MAX_PIXELS: u64 = 64_000_000;
 pub(crate) const SRGB: &str = "srgb-v1";
@@ -116,13 +121,18 @@ pub fn codec_support() -> Value {
         "input": [
             {"format":"jpeg", "bit_depths":[8], "profiles":["embedded_rgb_icc", "embedded_gray_icc", SRGB]},
             {"format":"png", "bit_depths":[1,2,4,8,16], "profiles":["embedded_rgb_icc", "embedded_gray_icc", SRGB, LINEAR_SRGB, "gamma_with_srgb_primaries"], "animation":false},
-            {"format":"tiff", "bit_depths":[16], "profiles":[LINEAR_SRGB], "layout":"chunky_rgb", "compression":"none", "planes":1, "embedded_profile":false, "explicit_interpretation":true, "decoder":linear_tiff::DECODER},
+            {"format":"tiff", "bit_depths":[8,16], "profiles":[SRGB,"embedded_rgb_icc"], "layout":["chunky_rgb","chunky_rgba_unassociated"], "compression":["none","deflate"], "predictors":["none","horizontal_with_deflate"], "storage":"strips", "planes":1, "untagged_interpretation":"explicit", "decoder":linear_tiff::DECODER},
+            {"format":"tiff", "bit_depths":[16], "profiles":[LINEAR_SRGB], "layout":["chunky_rgb","chunky_rgba_unassociated"], "compression":["none","deflate"], "predictors":["none","horizontal_with_deflate"], "storage":"strips", "planes":1, "embedded_linear_profile":"quanta_linear_srgb_v1", "untagged_interpretation":"explicit", "decoder":linear_tiff::DECODER},
             {"format":"cr2", "camera":"Canon EOS 7D", "mode":raw::CANON_MODE, "bit_depths":[14], "decoder":raw::DECODER},
-            {"format":"dng", "camera":"Quanta Reference Camera", "modes":[raw::DNG_BAYER, raw::DNG_LINEAR], "bit_depths":[16], "decoder":raw::DECODER}
+            {"format":"dng", "camera":"Quanta Reference Camera", "modes":[raw::DNG_BAYER, raw::DNG_LINEAR], "bit_depths":[16], "decoder":raw::DECODER},
+            {"format":"dng", "camera":"RaspberryPi RP_imx477", "mode":camera_dng::PI_MODE, "bit_depths":[12], "compression":"none", "storage":"single_tile", "decoder":raw::DECODER},
+            {"format":"dng", "camera":"Canon EOS 5D Mark III", "mode":camera_dng::ADOBE_MODE, "bit_depths":[16], "compression":"none", "storage":"single_raw_strip", "decoder":raw::DECODER}
         ],
         "output": [
-            {"format":"jpeg", "bit_depths":[8], "profile":SRGB, "encoder":encoder_version(ExportFormat::Jpeg)},
-            {"format":"png", "bit_depths":[8,16], "profile":SRGB, "encoder":encoder_version(ExportFormat::Png)}
+            {"format":"jpeg", "bit_depths":[8], "profile":SRGB, "alpha_handling":["composite_white"], "compression":["baseline_4_4_4"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Jpeg)},
+            {"format":"png", "bit_depths":[8,16], "profile":SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","fast","balanced","high"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Png)},
+            {"format":"tiff", "bit_depths":[8,16], "profile":SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Tiff)},
+            {"format":"tiff", "bit_depths":[16], "profile":LINEAR_SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Tiff)}
         ]
     })
 }

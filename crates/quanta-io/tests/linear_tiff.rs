@@ -28,8 +28,12 @@ fn both_tiff_byte_orders_give_identical_unoriented_linear_samples() {
             "unsupported_plane"
         );
         assert_eq!(
-            decode(&bytes, None, Some("srgb-v1")).unwrap_err().code,
-            "unsupported_interpretation"
+            decode(&bytes, None, Some("srgb-v1"))
+                .unwrap()
+                .info
+                .interpretation
+                .domain,
+            InputDomain::DisplayReferred
         );
 
         let decoded = decode(&bytes, Some(0), Some(LINEAR)).unwrap();
@@ -108,7 +112,8 @@ fn tiff_rejects_multi_plane_and_untested_layouts() {
         .unwrap();
     image.write_data(&[1, 2, 3]).unwrap();
     let error = decode(profiled.get_ref(), None, Some(LINEAR)).unwrap_err();
-    assert_eq!(error.field.as_deref(), Some("interpretation"));
+    assert_eq!(error.code, "invalid_profile");
+    assert_eq!(error.field.as_deref(), Some("interpretation.profile"));
 }
 
 #[test]
@@ -132,4 +137,40 @@ fn camera_linear_dng_cannot_be_reinterpreted_as_scene_linear_tiff() {
         panic!("Expected a RAW plane")
     };
     assert_eq!(plane.layout, RawLayout::LinearRgb);
+}
+
+#[test]
+fn deflate_rgb8_horizontal_predictor_and_icc_match_the_png_oracle() {
+    use tiff::encoder::{DeflateLevel, Predictor};
+
+    let source = include_bytes!("../../../tests/fixtures/icc/linear-rgb.png");
+    let expected = decode(source, None, None).unwrap();
+    let mut png = png::Decoder::new(Cursor::new(source)).read_info().unwrap();
+    let profile = png.info().icc_profile.clone().unwrap();
+    let mut samples = vec![0u8; png.output_buffer_size().unwrap()];
+    png.next_frame(&mut samples).unwrap();
+
+    let mut tiff = Cursor::new(Vec::new());
+    let mut encoder = TiffEncoder::new(&mut tiff)
+        .unwrap()
+        .with_compression(Compression::Deflate(DeflateLevel::Balanced))
+        .with_predictor(Predictor::Horizontal);
+    let mut image = encoder.new_image::<colortype::RGB8>(6, 1).unwrap();
+    image
+        .encoder()
+        .write_tag(Tag::IccProfile, profile.as_ref())
+        .unwrap();
+    image.write_data(&samples).unwrap();
+    let actual = decode(tiff.get_ref(), None, None).unwrap();
+    assert_eq!(actual.info.icc_digest, expected.info.icc_digest);
+    assert_eq!(
+        actual.info.interpretation.domain,
+        InputDomain::DisplayReferred
+    );
+    let (DecodedPixels::Raster(actual), DecodedPixels::Raster(expected)) =
+        (actual.pixels, expected.pixels)
+    else {
+        panic!("Expected raster pixels")
+    };
+    assert_eq!(actual, expected);
 }

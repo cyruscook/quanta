@@ -1,0 +1,17 @@
+{
+  "long_edge": 512,
+  "mean_sigma": 0.85,
+  "texture_sigma": 1.8,
+  "patch_radius": 3,
+  "feature_sigma_floor": [0.12, 0.066, 0.053, 0.05],
+  "travel_feature_weight": [35, 8, 7, 2],
+  "border_travel_scale": 1.05,
+  "border_travel_offset": 14,
+  "negative_travel_margin": 8,
+  "appearance_scale": 4,
+  "unary_scale": 25,
+  "pairwise_weight": 35,
+  "pairwise_decay": 0.05,
+  "pairwise_prompt_scale_distance": 12,
+  "pairwise_min_scale": 0.25
+}

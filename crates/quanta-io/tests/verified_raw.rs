@@ -118,3 +118,103 @@ fn canon_eos_7d_camera_corpus() {
     assert_eq!(unsupported.code, "unsupported_recording_mode");
     assert_eq!(unsupported.field.as_deref(), Some("source"));
 }
+
+#[test]
+#[ignore = "needs the checksum-verified real DNG camera corpus"]
+fn camera_dng_corpus() {
+    let cache = PathBuf::from(
+        std::env::var_os("QUANTA_RAW_CACHE").expect("Set QUANTA_RAW_CACHE to the corpus directory"),
+    );
+    let mosaic = fs::read(cache.join("raspberry-pi-hq-pydng.dng")).unwrap();
+    assert_eq!(
+        sha256(&mosaic),
+        "840c21e7bed51328225d53a6917c1c4da0b82c45355e21ef7ea605676b3fcc7c"
+    );
+    let DecodedImage {
+        info,
+        pixels: DecodedPixels::Raw(plane),
+    } = decode(&mosaic, Some(0), None).unwrap()
+    else {
+        panic!("Expected RAW DNG plane")
+    };
+    assert_eq!(info.interpretation.bit_depth, 12);
+    assert_eq!(info.interpretation.orientation, 1);
+    assert_eq!((plane.width, plane.height), (4056, 3040));
+    assert_eq!(plane.active_area, [0, 0, 4056, 3040]);
+    assert_eq!(plane.layout, RawLayout::Bayer([2, 1, 1, 0]));
+    assert_eq!(plane.bayer_black_levels, Some([256.; 4]));
+    assert_eq!(plane.bayer_white_levels, Some([4095.; 4]));
+    assert_eq!(plane.as_shot_wb, [2.5, 1.0, 2.5]);
+    assert_eq!(
+        plane_digest(&plane.samples),
+        "d38bc3af061301fa483cf0f32879cfa0a616c87ff5793b18cf2c63a3fb6cc1a3"
+    );
+    assert_profile(
+        &plane.camera_to_xyz,
+        [
+            [0.6220755, 0.2597117, 0.0686828],
+            [0.1813806, 1.0584074, -0.239788],
+            [-0.0615453, -0.1401877, 1.290563],
+        ],
+    );
+    assert_eq!(
+        decode(&mosaic, Some(1), None).unwrap_err().code,
+        "unsupported_plane"
+    );
+
+    let linear = fs::read(cache.join("canon-5d3-adobe-linear.dng")).unwrap();
+    assert_eq!(
+        sha256(&linear),
+        "357e664b2a59da2bfa1e6d729be7314e5efdb4ea8610b9c4fa37546437540686"
+    );
+    let DecodedImage {
+        info,
+        pixels: DecodedPixels::Raw(plane),
+    } = decode(&linear, None, None).unwrap()
+    else {
+        panic!("Expected RAW DNG plane")
+    };
+    assert_eq!(info.interpretation.bit_depth, 16);
+    assert_eq!(info.interpretation.orientation, 1);
+    assert_eq!((plane.width, plane.height), (3960, 2640));
+    assert_eq!(plane.active_area, [0, 0, 3960, 2640]);
+    assert_eq!(plane.layout, RawLayout::LinearRgb);
+    assert_eq!(plane.black_levels, [0.; 3]);
+    assert_eq!(plane.white_levels, [13000.; 3]);
+    for (actual, expected) in plane.as_shot_wb.into_iter().zip([1.1652981, 1., 0.820688]) {
+        assert!(
+            (actual - expected).abs() < 2e-6,
+            "white balance {actual} != {expected}"
+        );
+    }
+    assert_eq!(
+        plane_digest(&plane.samples),
+        "36d9c8c6ad5c5cc2a9c9e3d2388582586636f3809b3792b017d9d56f0b3752e4"
+    );
+    assert_profile(
+        &plane.camera_to_xyz,
+        [
+            [0.7244831, 0.0402602, 0.1857267],
+            [0.2462178, 0.9195927, -0.1658105],
+            [0.0221889, -0.3444831, 1.4111242],
+        ],
+    );
+
+    let unsupported = fs::read(cache.join("canon-5d3-adobe-linear-ljpeg.dng")).unwrap();
+    assert_eq!(
+        sha256(&unsupported),
+        "0608c9f277307b745530e61b589c465540611df22f9a1fe2d01237c5b2b4c13b"
+    );
+    let error = decode(&unsupported, None, None).unwrap_err();
+    assert_eq!(error.code, "unsupported_recording_mode");
+    assert_eq!(error.field.as_deref(), Some("source"));
+}
+
+fn assert_profile(actual: &[[f32; 3]; 3], expected: [[f32; 3]; 3]) {
+    for (actual, expected) in actual.iter().flatten().zip(expected.iter().flatten()) {
+        assert!(
+            (actual - expected).abs() < 2e-5,
+            "camera profile {actual} != {expected}"
+        );
+    }
+}
