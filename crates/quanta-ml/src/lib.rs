@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use quanta_core::{Error, Result};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 mod cpu_point;
-pub use cpu_point::{CPU_MODEL_ID, CpuPoint};
+pub use cpu_point::{CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2};
 
 pub const MODEL_ID: &str = "sam3.1";
 pub const MODEL_REVISION: &str = "daa63191845a41281374e725f4c9e51c7a824460";
@@ -19,7 +20,7 @@ pub const WEIGHTS_SHA256: &str = "0567debeec80ba4ac6369540c6c248025283cb3ff2b928
 const WEIGHTS_BYTES: u64 = 3_502_755_717;
 const BUILTIN_WORKER: &str = include_str!("sam31.py");
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 pub struct Model {
     pub id: String,
     pub model_revision: String,

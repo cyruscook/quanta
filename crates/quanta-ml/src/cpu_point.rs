@@ -8,6 +8,10 @@ use sha2::{Digest, Sha256};
 
 use crate::{Inference, Model, validate_frame};
 
+#[path = "cpu_point_v2.rs"]
+mod v2;
+pub use v2::{CPU_V2_MODEL_ID, CpuPointV2};
+
 pub const CPU_MODEL_ID: &str = "cpu-point-v1";
 const PRIORS: &str = include_str!("cpu_point_v1.json");
 const UNSET: usize = usize::MAX;
