@@ -9,3 +9,9 @@ The optional SAM 3.1 worker uses a separately installed inference environment. O
 The rawspeed.rs decoder entry point at `c3ff3a9af8777a61294585dcf6f6dcf8d7b5bedc` selects its headerless-data demuxer. Quanta uses rawler 0.8.0 at `ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7` for container inspection and packed samples. The Canon reference compares the sample plane against LibRaw and its calibration tags against ExifTool. [RAW fixture references](../tests/fixtures/raw/manifest.json)
 
 For a GitHub release, create a draft for the version, then push its matching `v` tag. The tag workflow runs the optimized acceptance suite and builds the vendored archive from that tag. It attaches the archive and its checksum to the draft. Publish after the workflow succeeds.
+
+## Version 1 Linux distribution
+
+The Linux archive carries both executables, the complete corresponding vendored source archive, a dependency-license inventory, the rawler license and relinking instructions. The release runner builds both executables from that offline source tree. The supplementary alloc-stdlib BSD notice is copied from upstream revision ae42d22078b98549e987d2f03d12df7b984fde47. [Binary terms and relinking](BINARY-NOTICE.md)
+
+The release gate runs cargo-audit against the locked dependency graph. The baseline review found one informational advisory for chrono 0.4.45, a dependency of rawler 0.8.0. It reports that chrono is unmaintained. Track the decoder's dependency update and rerun the RAW corpus when upgrading. The release audit records the advisory database revision and fails on known vulnerabilities. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)

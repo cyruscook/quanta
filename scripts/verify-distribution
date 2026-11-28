@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Rehearse installation using only release downloads in a temporary directory.
+set -euo pipefail
+if [[ $# != 2 ]]; then
+  echo 'Usage: verify-distribution ASSET_DIRECTORY VERSION' >&2
+  exit 2
+fi
+assets=$(cd "$1" && pwd)
+version=$2
+: "${QUANTA_RENDERER_0_0_1:?Point to the verified historical renderer}"
+linux="quanta-$version-linux-x86_64"
+source="quanta-$version-source"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+(cd "$assets" && sha256sum -c "$linux.tar.gz.sha256" "$source.tar.gz.sha256")
+tar -xzf "$assets/$linux.tar.gz" -C "$stage"
+tar -xzf "$assets/$source.tar.gz" -C "$stage"
+cmp "$assets/$source.tar.gz" "$stage/$linux/$source.tar.gz"
+cd "$stage/$source"
+scripts/smoke-install "$stage/$linux" "$PWD"
+export CARGO_NET_OFFLINE=true
+export CARGO_TARGET_DIR="$stage/target"
+cargo build --workspace --frozen
+scripts/smoke-install "$CARGO_TARGET_DIR/debug" "$PWD"
+# Exercise the corresponding-source instructions from the binary notice.
+mkdir third_party
+cp -r vendor/rawler-0.8.0 third_party/rawler
+echo '// Local decoder variant used to verify relinking.' >> third_party/rawler/src/lib.rs
+cat >> Cargo.toml <<'EOF'
+
+[patch.crates-io]
+rawler = { path = "third_party/rawler" }
+EOF
+cargo update --offline -p rawler
+cargo tree --locked -i rawler | rg 'third_party/rawler'
+cargo build --release --frozen -p quanta-cli -p quanta-mcp
+scripts/smoke-install "$CARGO_TARGET_DIR/release" "$PWD"
