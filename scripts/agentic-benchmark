@@ -94,7 +94,8 @@ def prepare(args):
             skill = args.skill.read_text()
             if args.methods_only:
                 sections = skill.split("\n## ")
-                skill = "\n## ".join(part for part in sections if not part.startswith("Warm the highlights\n"))
+                recipe_titles = {"Warm the highlights", "Quiet green foliage"}
+                skill = "\n## ".join(part for part in sections if part.partition("\n")[0] not in recipe_titles)
             (packet / "quanta-skill.md").write_text(skill)
         if args.recipes:
             shutil.copyfile(args.recipes, packet / "recipes.md")
@@ -265,7 +266,7 @@ def call(binary, packet, command, **request):
     result = subprocess.run(
         [binary, command, "--json", "-"], cwd=packet,
         input=json.dumps({"document": "document.quanta", **request}),
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=600,
     )
     if result.returncode:
         raise RuntimeError(f"{command} failed: {result.stdout or result.stderr}")
@@ -337,6 +338,12 @@ def complete(directory, case_id, driver_error=None):
                 "eligible": True, "head": head, "previous_head": previous,
                 "save_elapsed_seconds": final_save["elapsed"], "receipt": receipt,
             })
+            if previous:
+                before = initial["receipt"]
+                generated["identical_pixels"] = receipt["pixel_digest"] == before["pixel_digest"]
+                fields = ("width", "height", "source_to_frame", "geometry")
+                generated["same_geometry"] = all(receipt["frame"].get(key) == before["frame"].get(key)
+                                                 for key in fields)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             generated["error"] = str(error)
         write_json(record / f"{phase}.json", generated)

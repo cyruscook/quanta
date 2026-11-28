@@ -1,0 +1,806 @@
+{
+  "version": 1,
+  "source": {
+    "identity": {
+      "digest": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+      "plane": 0,
+      "interpretation": {
+        "domain": "display_referred",
+        "width": 2740,
+        "height": 1830,
+        "orientation": 1,
+        "bit_depth": 8,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "alpha": "none",
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+      }
+    },
+    "locator": "photo-05-source.jpg",
+    "metadata": {
+      "format": "jpeg",
+      "interpretation": {
+        "alpha": "none",
+        "bit_depth": 8,
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15",
+        "domain": "display_referred",
+        "height": 1830,
+        "orientation": 1,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "width": 2740
+      },
+      "interpretation_basis": "untagged-srgb-fallback-v1",
+      "plane": 0
+    }
+  },
+  "head": "8518ad6e7a19eecdc742f569fb35eb44e5c2e728708351316d7ccbe31593f331",
+  "revisions": {
+    "4ce416393efa9cec8a0c559ff453ed400ee78c45b2fedcae563141c848029fd2": {
+      "id": "4ce416393efa9cec8a0c559ff453ed400ee78c45b2fedcae563141c848029fd2",
+      "parent": null,
+      "recipe": {
+        "source": {
+          "digest": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [],
+        "dependencies": []
+      },
+      "recipe_digest": "58cbcae7094a8e3f4bb641c1037c50a9ddcec09f613052b46347e029541e142b"
+    },
+    "7297e028f04fc4e912492861c847089febce9641f7698f4ac1fbd2bdbc503748": {
+      "id": "7297e028f04fc4e912492861c847089febce9641f7698f4ac1fbd2bdbc503748",
+      "parent": "dc49a330f28f772ab77283762b6a2d34d876190ab47819bea5900af4f19d38d5",
+      "recipe": {
+        "source": {
+          "digest": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.012983032342173012,
+                  0.0
+                ],
+                [
+                  0.021219010376003555,
+                  0.00121410793419535
+                ],
+                [
+                  0.03189603307301153,
+                  0.003346535763899161
+                ],
+                [
+                  0.04518620438567554,
+                  0.014443843596092545
+                ],
+                [
+                  0.06124605423161761,
+                  0.030713443732993635
+                ],
+                [
+                  0.08021982031446832,
+                  0.05612849004960009
+                ],
+                [
+                  0.11443537382697373,
+                  0.09989872824711389
+                ],
+                [
+                  0.1714411007328226,
+                  0.18782077230067787
+                ],
+                [
+                  0.24228112246555486,
+                  0.3277780980565422
+                ],
+                [
+                  0.3277780980565422,
+                  0.467783796112159
+                ],
+                [
+                  0.4286904966139066,
+                  0.6583748172794485
+                ],
+                [
+                  0.5457244613701866,
+                  0.768151147247507
+                ],
+                [
+                  0.6795424696330938,
+                  0.8069522576692516
+                ],
+                [
+                  0.8307698767746546,
+                  1.0
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.86618501,
+                  0.26783925,
+                  -0.08501086
+                ],
+                [
+                  0.14731744,
+                  0.98627042,
+                  -0.07429086
+                ],
+                [
+                  0.15309276,
+                  0.27165406,
+                  0.62780726
+                ]
+              ]
+            }
+          },
+          {
+            "id": "foliage-light",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.37,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.83,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.93
+                ]
+              ]
+            },
+            "mask": "0a4451b12afe4f41fc8b14306a3b79af52a11728b84bc4491dbe80dc9b9e639f"
+          },
+          {
+            "id": "soft-sign-midtones",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.932,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.899,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.837
+                ]
+              ]
+            },
+            "mask": "53d121129f9d548957e8a258237b6edd9afd54a771fb546eedfaea4dd74ad50d"
+          },
+          {
+            "id": "red-lamp-light",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.18,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.09,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.04
+                ]
+              ]
+            },
+            "mask": "d25b10b2bef6957e427f507b45fe5c93307f7c7895a6e74a6ad5517238ebd413"
+          },
+          {
+            "id": "upright",
+            "type": "rotate",
+            "version": 1,
+            "params": {
+              "degrees": -90
+            }
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1830,
+              "width": 1830,
+              "x": 0,
+              "y": 813
+            }
+          }
+        ],
+        "dependencies": [
+          "0a4451b12afe4f41fc8b14306a3b79af52a11728b84bc4491dbe80dc9b9e639f",
+          "53d121129f9d548957e8a258237b6edd9afd54a771fb546eedfaea4dd74ad50d",
+          "d25b10b2bef6957e427f507b45fe5c93307f7c7895a6e74a6ad5517238ebd413"
+        ]
+      },
+      "recipe_digest": "e8dc6f0aa7f33ed02407150e8ee8039f53d864caf8d0e576867fff40df9cde6b"
+    },
+    "8518ad6e7a19eecdc742f569fb35eb44e5c2e728708351316d7ccbe31593f331": {
+      "id": "8518ad6e7a19eecdc742f569fb35eb44e5c2e728708351316d7ccbe31593f331",
+      "parent": "dc49a330f28f772ab77283762b6a2d34d876190ab47819bea5900af4f19d38d5",
+      "recipe": {
+        "source": {
+          "digest": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.012983032342173012,
+                  0.0
+                ],
+                [
+                  0.021219010376003555,
+                  0.00121410793419535
+                ],
+                [
+                  0.03189603307301153,
+                  0.003346535763899161
+                ],
+                [
+                  0.04518620438567554,
+                  0.014443843596092545
+                ],
+                [
+                  0.06124605423161761,
+                  0.030713443732993635
+                ],
+                [
+                  0.08021982031446832,
+                  0.05612849004960009
+                ],
+                [
+                  0.11443537382697373,
+                  0.09989872824711389
+                ],
+                [
+                  0.1714411007328226,
+                  0.18782077230067787
+                ],
+                [
+                  0.24228112246555486,
+                  0.3277780980565422
+                ],
+                [
+                  0.3277780980565422,
+                  0.467783796112159
+                ],
+                [
+                  0.4286904966139066,
+                  0.6583748172794485
+                ],
+                [
+                  0.5457244613701866,
+                  0.768151147247507
+                ],
+                [
+                  0.6795424696330938,
+                  0.8069522576692516
+                ],
+                [
+                  0.8307698767746546,
+                  1.0
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.86618501,
+                  0.26783925,
+                  -0.08501086
+                ],
+                [
+                  0.14731744,
+                  0.98627042,
+                  -0.07429086
+                ],
+                [
+                  0.15309276,
+                  0.27165406,
+                  0.62780726
+                ]
+              ]
+            }
+          },
+          {
+            "id": "foliage-light",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.37,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.83,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.93
+                ]
+              ]
+            },
+            "mask": "0a4451b12afe4f41fc8b14306a3b79af52a11728b84bc4491dbe80dc9b9e639f"
+          },
+          {
+            "id": "foliage-teal",
+            "type": "hue_grade",
+            "version": 1,
+            "params": {
+              "center_degrees": 151.0,
+              "chroma_factor": 1.1,
+              "shift_degrees": 5.0,
+              "width_degrees": 105.0
+            },
+            "mask": "0a4451b12afe4f41fc8b14306a3b79af52a11728b84bc4491dbe80dc9b9e639f"
+          },
+          {
+            "id": "soft-sign-midtones",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.932,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.899,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.837
+                ]
+              ]
+            },
+            "mask": "53d121129f9d548957e8a258237b6edd9afd54a771fb546eedfaea4dd74ad50d"
+          },
+          {
+            "id": "red-lamp-light",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.18,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.09,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.04
+                ]
+              ]
+            },
+            "mask": "d25b10b2bef6957e427f507b45fe5c93307f7c7895a6e74a6ad5517238ebd413"
+          },
+          {
+            "id": "warm-warning-paint",
+            "type": "hue_grade",
+            "version": 1,
+            "params": {
+              "center_degrees": 29.0,
+              "chroma_factor": 0.98,
+              "shift_degrees": 8.0,
+              "width_degrees": 90.0
+            },
+            "mask": "53d121129f9d548957e8a258237b6edd9afd54a771fb546eedfaea4dd74ad50d"
+          },
+          {
+            "id": "upright",
+            "type": "rotate",
+            "version": 1,
+            "params": {
+              "degrees": -90
+            }
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1830,
+              "width": 1830,
+              "x": 0,
+              "y": 813
+            }
+          }
+        ],
+        "dependencies": [
+          "0a4451b12afe4f41fc8b14306a3b79af52a11728b84bc4491dbe80dc9b9e639f",
+          "53d121129f9d548957e8a258237b6edd9afd54a771fb546eedfaea4dd74ad50d",
+          "d25b10b2bef6957e427f507b45fe5c93307f7c7895a6e74a6ad5517238ebd413"
+        ]
+      },
+      "recipe_digest": "1ecb01e151e772669249c0166e52f81d3adc7006a589eb2f8d034373efc6f993"
+    },
+    "dc49a330f28f772ab77283762b6a2d34d876190ab47819bea5900af4f19d38d5": {
+      "id": "dc49a330f28f772ab77283762b6a2d34d876190ab47819bea5900af4f19d38d5",
+      "parent": "4ce416393efa9cec8a0c559ff453ed400ee78c45b2fedcae563141c848029fd2",
+      "recipe": {
+        "source": {
+          "digest": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.012983032342173012,
+                  0.0
+                ],
+                [
+                  0.021219010376003555,
+                  0.00121410793419535
+                ],
+                [
+                  0.03189603307301153,
+                  0.003346535763899161
+                ],
+                [
+                  0.04518620438567554,
+                  0.014443843596092545
+                ],
+                [
+                  0.06124605423161761,
+                  0.030713443732993635
+                ],
+                [
+                  0.08021982031446832,
+                  0.05612849004960009
+                ],
+                [
+                  0.11443537382697373,
+                  0.09989872824711389
+                ],
+                [
+                  0.1714411007328226,
+                  0.18782077230067787
+                ],
+                [
+                  0.24228112246555486,
+                  0.3277780980565422
+                ],
+                [
+                  0.3277780980565422,
+                  0.467783796112159
+                ],
+                [
+                  0.4286904966139066,
+                  0.6583748172794485
+                ],
+                [
+                  0.5457244613701866,
+                  0.768151147247507
+                ],
+                [
+                  0.6795424696330938,
+                  0.8069522576692516
+                ],
+                [
+                  0.8307698767746546,
+                  1.0
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.86618501,
+                  0.26783925,
+                  -0.08501086
+                ],
+                [
+                  0.14731744,
+                  0.98627042,
+                  -0.07429086
+                ],
+                [
+                  0.15309276,
+                  0.27165406,
+                  0.62780726
+                ]
+              ]
+            }
+          },
+          {
+            "id": "upright",
+            "type": "rotate",
+            "version": 1,
+            "params": {
+              "degrees": -90
+            }
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 1830,
+              "width": 1830,
+              "x": 0,
+              "y": 813
+            }
+          }
+        ],
+        "dependencies": []
+      },
+      "recipe_digest": "2e6d5aa8b31ef6ba33f5db581b69f7bd36166b2db3b0165042bd5559469b4af2"
+    }
+  },
+  "masks": {
+    "0a4451b12afe4f41fc8b14306a3b79af52a11728b84bc4491dbe80dc9b9e639f": {
+      "id": "0a4451b12afe4f41fc8b14306a3b79af52a11728b84bc4491dbe80dc9b9e639f",
+      "source_fingerprint": "2d74ef071fc53002b7965da387e590c8483e6199b80ec554435dfe803f0aedfd",
+      "frame": "6c70bb48010ca4240109b5d90fd25bf673181ab1835d7c899255ccc09be13dbd",
+      "source_to_frame": [
+        0.0,
+        0.34972677595628415,
+        0.0,
+        -0.34972677595628415,
+        0.0,
+        673.9234972677596
+      ],
+      "kind": {
+        "type": "ellipse",
+        "x": 192.0,
+        "y": 271.36,
+        "width": 183.67999999999998,
+        "height": 138.24,
+        "feather": 16.64
+      }
+    },
+    "53d121129f9d548957e8a258237b6edd9afd54a771fb546eedfaea4dd74ad50d": {
+      "id": "53d121129f9d548957e8a258237b6edd9afd54a771fb546eedfaea4dd74ad50d",
+      "source_fingerprint": "2d74ef071fc53002b7965da387e590c8483e6199b80ec554435dfe803f0aedfd",
+      "frame": "6c70bb48010ca4240109b5d90fd25bf673181ab1835d7c899255ccc09be13dbd",
+      "source_to_frame": [
+        0.0,
+        0.34972677595628415,
+        0.0,
+        -0.34972677595628415,
+        0.0,
+        673.9234972677596
+      ],
+      "kind": {
+        "type": "polygon",
+        "points": [
+          [
+            400.0,
+            211.20000000000002
+          ],
+          [
+            577.28,
+            172.16000000000003
+          ],
+          [
+            584.96,
+            638.72
+          ],
+          [
+            392.96,
+            638.72
+          ]
+        ],
+        "feather": 7.68
+      }
+    },
+    "d25b10b2bef6957e427f507b45fe5c93307f7c7895a6e74a6ad5517238ebd413": {
+      "id": "d25b10b2bef6957e427f507b45fe5c93307f7c7895a6e74a6ad5517238ebd413",
+      "source_fingerprint": "2d74ef071fc53002b7965da387e590c8483e6199b80ec554435dfe803f0aedfd",
+      "frame": "6c70bb48010ca4240109b5d90fd25bf673181ab1835d7c899255ccc09be13dbd",
+      "source_to_frame": [
+        0.0,
+        0.34972677595628415,
+        0.0,
+        -0.34972677595628415,
+        0.0,
+        673.9234972677596
+      ],
+      "kind": {
+        "type": "ellipse",
+        "x": 206.72,
+        "y": 84.48,
+        "width": 160.63999999999996,
+        "height": 94.08000000000001,
+        "feather": 16.64
+      }
+    }
+  },
+  "frames": {
+    "6c70bb48010ca4240109b5d90fd25bf673181ab1835d7c899255ccc09be13dbd": {
+      "id": "6c70bb48010ca4240109b5d90fd25bf673181ab1835d7c899255ccc09be13dbd",
+      "source_fingerprint": "2d74ef071fc53002b7965da387e590c8483e6199b80ec554435dfe803f0aedfd",
+      "revision": "dc49a330f28f772ab77283762b6a2d34d876190ab47819bea5900af4f19d38d5",
+      "width": 640,
+      "height": 640,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 640,
+        "height": 640
+      },
+      "full_width": 640,
+      "full_height": 640,
+      "source_to_frame": [
+        0.0,
+        0.34972677595628415,
+        0.0,
+        -0.34972677595628415,
+        0.0,
+        673.9234972677596
+      ]
+    }
+  },
+  "frame_settings": {
+    "6c70bb48010ca4240109b5d90fd25bf673181ab1835d7c899255ccc09be13dbd": {
+      "coverage": null,
+      "height": null,
+      "long_edge": 640,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    }
+  },
+  "inferences": {}
+}

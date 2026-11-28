@@ -1,0 +1,462 @@
+{
+  "version": 1,
+  "source": {
+    "identity": {
+      "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+      "plane": 0,
+      "interpretation": {
+        "domain": "display_referred",
+        "width": 2740,
+        "height": 1830,
+        "orientation": 1,
+        "bit_depth": 8,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "alpha": "none",
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+      }
+    },
+    "locator": "photo-01-source.jpg",
+    "metadata": {
+      "format": "jpeg",
+      "interpretation": {
+        "alpha": "none",
+        "bit_depth": 8,
+        "decoder": "image-0.25.10/zune-jpeg-0.5.15",
+        "domain": "display_referred",
+        "height": 1830,
+        "orientation": 1,
+        "profile": "srgb-v1",
+        "transfer": "srgb",
+        "width": 2740
+      },
+      "interpretation_basis": "untagged-srgb-fallback-v1",
+      "plane": 0
+    }
+  },
+  "head": "7da754ccd5cff03529692762d61ea46431fec4fbaa1b716f3da3c06292c45bed",
+  "revisions": {
+    "7da754ccd5cff03529692762d61ea46431fec4fbaa1b716f3da3c06292c45bed": {
+      "id": "7da754ccd5cff03529692762d61ea46431fec4fbaa1b716f3da3c06292c45bed",
+      "parent": "b41678dac60a0cab3deca657b558cce6e3b2ca88cf2ecfd02a26e6952b7b2b20",
+      "recipe": {
+        "source": {
+          "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.006995410187265387,
+                  0.0003035269835488375
+                ],
+                [
+                  0.021219010376003555,
+                  0.004391442037410293
+                ],
+                [
+                  0.052860647023180246,
+                  0.020288563056652397
+                ],
+                [
+                  0.12743768043564743,
+                  0.07421356838014963
+                ],
+                [
+                  0.3049873140698863,
+                  0.2874408377269175
+                ],
+                [
+                  0.5149176653765214,
+                  0.5520114015120001
+                ],
+                [
+                  0.7156935005064807,
+                  0.8069522576692516
+                ],
+                [
+                  0.8307698767746546,
+                  0.9215818562772946
+                ],
+                [
+                  0.9130986517934192,
+                  0.9734452903984125
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.07309576,
+                  0.05415373,
+                  -0.09306798
+                ],
+                [
+                  0.05070275,
+                  0.77803521,
+                  0.17147928
+                ],
+                [
+                  -0.15023316,
+                  0.08074892,
+                  0.99850786
+                ]
+              ]
+            }
+          },
+          {
+            "id": "cool-sky-window",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.02,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.06,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.12
+                ]
+              ]
+            },
+            "mask": "c7b13fa2b3664c589dae9d9ed439f848319a7e981e3beadcbab24c6096319470"
+          },
+          {
+            "id": "olive-garden",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  0.81,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.83,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.78
+                ]
+              ]
+            },
+            "mask": "6ccb34289599601ef2590bf62a1f747fe66ef9f8b8718122810440e91df9b88a"
+          },
+          {
+            "id": "upright",
+            "type": "rotate",
+            "version": 1,
+            "params": {
+              "degrees": -90
+            }
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 2440,
+              "width": 1830,
+              "x": 0,
+              "y": 79
+            }
+          }
+        ],
+        "dependencies": [
+          "6ccb34289599601ef2590bf62a1f747fe66ef9f8b8718122810440e91df9b88a",
+          "c7b13fa2b3664c589dae9d9ed439f848319a7e981e3beadcbab24c6096319470"
+        ]
+      },
+      "recipe_digest": "7b92b2b0868217b333220b770f1c305ea51eaa66b29b9b5ebc205797d8831972"
+    },
+    "b41678dac60a0cab3deca657b558cce6e3b2ca88cf2ecfd02a26e6952b7b2b20": {
+      "id": "b41678dac60a0cab3deca657b558cce6e3b2ca88cf2ecfd02a26e6952b7b2b20",
+      "parent": "ef3b0859ba06f65a7ba64a584b18fbe3907c677f4d2fe874db964b8f88f7d8bf",
+      "recipe": {
+        "source": {
+          "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [
+          {
+            "id": "film-contrast",
+            "type": "tone_curve",
+            "version": 1,
+            "params": {
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.006995410187265387,
+                  0.0003035269835488375
+                ],
+                [
+                  0.021219010376003555,
+                  0.004391442037410293
+                ],
+                [
+                  0.052860647023180246,
+                  0.020288563056652397
+                ],
+                [
+                  0.12743768043564743,
+                  0.07421356838014963
+                ],
+                [
+                  0.3049873140698863,
+                  0.2874408377269175
+                ],
+                [
+                  0.5149176653765214,
+                  0.5520114015120001
+                ],
+                [
+                  0.7156935005064807,
+                  0.8069522576692516
+                ],
+                [
+                  0.8307698767746546,
+                  0.9215818562772946
+                ],
+                [
+                  0.9130986517934192,
+                  0.9734452903984125
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ]
+            }
+          },
+          {
+            "id": "color-balance",
+            "type": "rgb_matrix",
+            "version": 1,
+            "params": {
+              "matrix": [
+                [
+                  1.07309576,
+                  0.05415373,
+                  -0.09306798
+                ],
+                [
+                  0.05070275,
+                  0.77803521,
+                  0.17147928
+                ],
+                [
+                  -0.15023316,
+                  0.08074892,
+                  0.99850786
+                ]
+              ]
+            }
+          },
+          {
+            "id": "upright",
+            "type": "rotate",
+            "version": 1,
+            "params": {
+              "degrees": -90
+            }
+          },
+          {
+            "id": "framing",
+            "type": "crop",
+            "version": 1,
+            "params": {
+              "height": 2440,
+              "width": 1830,
+              "x": 0,
+              "y": 79
+            }
+          }
+        ],
+        "dependencies": []
+      },
+      "recipe_digest": "d5157d0515a7e32d09cc38aa162e532f20c0e4e853b598ddb5fabf603aff5179"
+    },
+    "ef3b0859ba06f65a7ba64a584b18fbe3907c677f4d2fe874db964b8f88f7d8bf": {
+      "id": "ef3b0859ba06f65a7ba64a584b18fbe3907c677f4d2fe874db964b8f88f7d8bf",
+      "parent": null,
+      "recipe": {
+        "source": {
+          "digest": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+          "plane": 0,
+          "interpretation": {
+            "domain": "display_referred",
+            "width": 2740,
+            "height": 1830,
+            "orientation": 1,
+            "bit_depth": 8,
+            "profile": "srgb-v1",
+            "transfer": "srgb",
+            "alpha": "none",
+            "decoder": "image-0.25.10/zune-jpeg-0.5.15"
+          }
+        },
+        "baseline": {
+          "working_space": "linear-srgb-display",
+          "view": "srgb"
+        },
+        "renderer_version": "2.0.0",
+        "operations": [],
+        "dependencies": []
+      },
+      "recipe_digest": "6848d39eda46948574c4db1077d5f57b20fc18e8e76088781afb52f7ac50d7e3"
+    }
+  },
+  "masks": {
+    "6ccb34289599601ef2590bf62a1f747fe66ef9f8b8718122810440e91df9b88a": {
+      "id": "6ccb34289599601ef2590bf62a1f747fe66ef9f8b8718122810440e91df9b88a",
+      "source_fingerprint": "ff972096d0d0eb3e1cf4f380e353078745b6bc29a3afb96efef479e754c805bd",
+      "frame": "7e9b778bc9c0c2466522fd4b5423e2ab596839487328140d82d85f925ac0e289",
+      "source_to_frame": [
+        0.0,
+        0.26229508196721313,
+        0.0,
+        -0.26229508196721313,
+        0.0,
+        697.9672131147541
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          216.0,
+          441.59999999999997
+        ],
+        "end": [
+          264.0,
+          556.8
+        ]
+      }
+    },
+    "c7b13fa2b3664c589dae9d9ed439f848319a7e981e3beadcbab24c6096319470": {
+      "id": "c7b13fa2b3664c589dae9d9ed439f848319a7e981e3beadcbab24c6096319470",
+      "source_fingerprint": "ff972096d0d0eb3e1cf4f380e353078745b6bc29a3afb96efef479e754c805bd",
+      "frame": "7e9b778bc9c0c2466522fd4b5423e2ab596839487328140d82d85f925ac0e289",
+      "source_to_frame": [
+        0.0,
+        0.26229508196721313,
+        0.0,
+        -0.26229508196721313,
+        0.0,
+        697.9672131147541
+      ],
+      "kind": {
+        "type": "gradient",
+        "start": [
+          144.0,
+          204.8
+        ],
+        "end": [
+          24.0,
+          12.8
+        ]
+      }
+    }
+  },
+  "frames": {
+    "7e9b778bc9c0c2466522fd4b5423e2ab596839487328140d82d85f925ac0e289": {
+      "id": "7e9b778bc9c0c2466522fd4b5423e2ab596839487328140d82d85f925ac0e289",
+      "source_fingerprint": "ff972096d0d0eb3e1cf4f380e353078745b6bc29a3afb96efef479e754c805bd",
+      "revision": "b41678dac60a0cab3deca657b558cce6e3b2ca88cf2ecfd02a26e6952b7b2b20",
+      "width": 480,
+      "height": 640,
+      "region": {
+        "x": 0,
+        "y": 0,
+        "width": 480,
+        "height": 640
+      },
+      "full_width": 480,
+      "full_height": 640,
+      "source_to_frame": [
+        0.0,
+        0.26229508196721313,
+        0.0,
+        -0.26229508196721313,
+        0.0,
+        697.9672131147541
+      ]
+    }
+  },
+  "frame_settings": {
+    "7e9b778bc9c0c2466522fd4b5423e2ab596839487328140d82d85f925ac0e289": {
+      "coverage": null,
+      "height": null,
+      "long_edge": 640,
+      "overlay": null,
+      "profile": "srgb",
+      "quality": "exact",
+      "region": null,
+      "width": null
+    }
+  },
+  "inferences": {}
+}

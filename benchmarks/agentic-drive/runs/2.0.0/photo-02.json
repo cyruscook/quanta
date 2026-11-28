@@ -1,0 +1,470 @@
+{
+  "edits": [
+    {
+      "action": "insert",
+      "node": {
+        "id": "film-contrast",
+        "type": "tone_curve",
+        "version": 1,
+        "params": {
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.009134058702220787,
+              0.000607053967097675
+            ],
+            [
+              0.016807375752887384,
+              0.003035269835488375
+            ],
+            [
+              0.026241221894849898,
+              0.006995410187265387
+            ],
+            [
+              0.04518620438567554,
+              0.02217388479338738
+            ],
+            [
+              0.07036009569659588,
+              0.04817182422688942
+            ],
+            [
+              0.1022417330881013,
+              0.08650046203654976
+            ],
+            [
+              0.14126329114027164,
+              0.12743768043564743
+            ],
+            [
+              0.18782077230067787,
+              0.184474994500441
+            ],
+            [
+              0.24228112246555486,
+              0.24620132670783548
+            ],
+            [
+              0.3049873140698863,
+              0.32314320911295075
+            ],
+            [
+              0.40197777983219574,
+              0.4396571738409188
+            ],
+            [
+              0.5457244613701866,
+              0.5972017883637634
+            ],
+            [
+              0.6795424696330938,
+              0.7304607400903537
+            ],
+            [
+              0.7912979403326302,
+              0.8307698767746546
+            ],
+            [
+              0.9130986517934192,
+              0.9046611743911496
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "color-balance",
+        "type": "rgb_matrix",
+        "version": 1,
+        "params": {
+          "matrix": [
+            [
+              1.02409409,
+              0.00320139,
+              -0.03033032
+            ],
+            [
+              0.035042,
+              0.96039665,
+              0.00105978
+            ],
+            [
+              0.11813987,
+              -0.03800053,
+              0.90681574
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-0",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 9.471,
+          "frame": "source",
+          "radius": 22.55,
+          "sample_revision": "upstream",
+          "source": [
+            356.2075,
+            7.5
+          ],
+          "target": [
+            319.0,
+            4.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-1",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 22.00449304119502,
+          "frame": "source",
+          "radius": 52.39165009808338,
+          "sample_revision": "upstream",
+          "source": [
+            557.9462226618376,
+            164.5
+          ],
+          "target": [
+            471.5,
+            161.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-2",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 15.394031343348631,
+          "frame": "source",
+          "radius": 36.652455579401504,
+          "sample_revision": "upstream",
+          "source": [
+            432.47655170601246,
+            288.5
+          ],
+          "target": [
+            372.0,
+            285.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-3",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 16.34886078599974,
+          "frame": "source",
+          "radius": 38.925859014285095,
+          "sample_revision": "upstream",
+          "source": [
+            882.7276673735704,
+            525.0
+          ],
+          "target": [
+            818.5,
+            522.0
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-4",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 27.3,
+          "frame": "source",
+          "radius": 65.0,
+          "sample_revision": "upstream",
+          "source": [
+            1192.25,
+            511.0
+          ],
+          "target": [
+            1085.0,
+            508.0
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-5",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 10.598344446185923,
+          "frame": "source",
+          "radius": 25.234153443299817,
+          "sample_revision": "upstream",
+          "source": [
+            1213.6363531814447,
+            317.5
+          ],
+          "target": [
+            1172.0,
+            314.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-6",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 5.88029999234733,
+          "frame": "source",
+          "radius": 14.000714267493642,
+          "sample_revision": "upstream",
+          "source": [
+            1770.1011785413646,
+            389.0
+          ],
+          "target": [
+            1747.0,
+            386.0
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-7",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 5.88029999234733,
+          "frame": "source",
+          "radius": 14.000714267493642,
+          "sample_revision": "upstream",
+          "source": [
+            1742.1011785413646,
+            790.0
+          ],
+          "target": [
+            1719.0,
+            787.0
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-8",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 5.88029999234733,
+          "frame": "source",
+          "radius": 14.000714267493642,
+          "sample_revision": "upstream",
+          "source": [
+            2187.1011785413643,
+            202.0
+          ],
+          "target": [
+            2164.0,
+            199.0
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-9",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 5.88029999234733,
+          "frame": "source",
+          "radius": 14.000714267493642,
+          "sample_revision": "upstream",
+          "source": [
+            2217.1011785413643,
+            373.0
+          ],
+          "target": [
+            2194.0,
+            370.0
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-10",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 7.2535471322657035,
+          "frame": "source",
+          "radius": 17.270350314918343,
+          "sample_revision": "upstream",
+          "source": [
+            2403.996078019615,
+            85.5
+          ],
+          "target": [
+            2375.5,
+            82.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-11",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 18.074181641225145,
+          "frame": "source",
+          "radius": 43.033765812440826,
+          "sample_revision": "upstream",
+          "source": [
+            2463.505713590527,
+            303.5
+          ],
+          "target": [
+            2392.5,
+            300.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-12",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 10.260665329304919,
+          "frame": "source",
+          "radius": 24.430155545964094,
+          "sample_revision": "upstream",
+          "source": [
+            2667.809756650841,
+            62.0
+          ],
+          "target": [
+            2627.5,
+            59.0
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-13",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 13.441738950001968,
+          "frame": "source",
+          "radius": 32.00414035714754,
+          "sample_revision": "upstream",
+          "source": [
+            2655.3068315892933,
+            132.5
+          ],
+          "target": [
+            2602.5,
+            129.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "scan-repair-14",
+        "type": "clone",
+        "version": 1,
+        "params": {
+          "amount": 1.0,
+          "feather": 17.908087837622418,
+          "frame": "source",
+          "radius": 42.638304375291476,
+          "sample_revision": "upstream",
+          "source": [
+            2695.8532022192308,
+            275.5
+          ],
+          "target": [
+            2625.5,
+            272.5
+          ]
+        }
+      }
+    },
+    {
+      "action": "insert",
+      "node": {
+        "id": "framing",
+        "type": "crop",
+        "version": 1,
+        "params": {
+          "height": 1830,
+          "width": 2440,
+          "x": 299,
+          "y": 0
+        }
+      }
+    }
+  ]
+}

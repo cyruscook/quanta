@@ -1,6 +1,6 @@
 # Agentic editing benchmark
 
-This manual benchmark evaluates edits from a brief and a targeted follow-up. Its runner lives at [scripts/agentic-benchmark](../../scripts/agentic-benchmark). The release qualification suite and CI run independently.
+This manual benchmark evaluates edits from a brief and a targeted follow-up. Its runner lives at [scripts/agentic-benchmark](../../scripts/agentic-benchmark). The release qualification suite and CI run independently. [Pilot results](pilot-results.md)
 
 ## Cases
 
@@ -40,9 +40,11 @@ A phase makes only its own instruction available. Hand the editor the indicated 
 
 ```sh
 qbench=scripts/agentic-benchmark
+git worktree add --detach /tmp/quanta-bench-main e6830b02d5f9f345fd3388f733a9d2f90591aecc
+cargo build --manifest-path /tmp/quanta-bench-main/Cargo.toml --locked --release -p quanta-cli
 "$qbench" prepare /tmp/quanta-baseline \
-  --binary /opt/quanta/e6830b0/quanta --arm baseline \
-  --editor 'model-name medium' --skill /opt/quanta/e6830b0/SKILL.md
+  --binary /tmp/quanta-bench-main/target/release/quanta --arm baseline \
+  --editor 'model-name medium' --skill /tmp/quanta-bench-main/skills/quanta/SKILL.md
 "$qbench" start /tmp/quanta-baseline photo-01 initial
 # Open the returned editor directory and hand its instructions.md to the editor.
 "$qbench" complete /tmp/quanta-baseline photo-01
