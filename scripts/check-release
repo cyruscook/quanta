@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# Verify the distributed CPU renderer, fitted segmentation model, and RAW camera matrix.
+# Verify the optimized release with the complete reference CPU matrix.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export QUANTA_RAW_CACHE="${QUANTA_RAW_CACHE:-$PWD/target/raw-corpus}"
+: "${QUANTA_RENDERER_0_0_1:?Install the verified 0.0.1 renderer with scripts/install-legacy-renderer}"
+test "$("$QUANTA_RENDERER_0_0_1" --version)" = 'quanta 0.0.1'
+mkdir -p target/qualification
+scripts/check-advisories > target/qualification/rustsec.json
 python3 tests/fixtures/raw/fetch_large.py "$QUANTA_RAW_CACHE"
 cargo build --workspace --release --locked
 cargo test --workspace --release --locked
-cargo test -p quanta-io --release --locked --test verified_raw canon_eos_7d_camera_corpus -- --exact --ignored
+cargo test -p quanta-io --release --locked --test verified_raw -- --ignored
 cargo run -p quanta-ml --release --locked --example cpu_point_release
+scripts/smoke-install target/release .
+scripts/benchmark --binary target/release/quanta --raw-cache "$QUANTA_RAW_CACHE" \
+  --budgets packaging/qualification/budgets.json > target/qualification/benchmark.json
