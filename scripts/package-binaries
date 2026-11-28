@@ -15,7 +15,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 (cd "$assets" && shasum -a 256 -c "$source.tar.gz.sha256")
 tar -xzf "$assets/$source.tar.gz" -C "$stage"
-mkdir "$stage/$package"
+test -s "$stage/$source/skills/quanta/SKILL.md"
+mkdir -p "$stage/$package/skills"
+cp -R "$stage/$source/skills/quanta" "$stage/$package/skills/"
 (
   cd "$stage/$source"
   export CARGO_TARGET_DIR="$stage/build"

@@ -1,5 +1,7 @@
 # Source distribution
 
+The source and native binary release archives include the Quanta Agent Skill at `skills/quanta/SKILL.md`. Copy the entire `skills/quanta` directory into your agent client's skills directory. Use the skill from the same release as your Quanta executables.
+
 `scripts/package-source` archives the current commit, copies every locked Rust dependency into a pristine vendor directory, installs the matching Cargo source configuration, and builds the prepared tree with Cargo networking disabled. The archive includes its notices and a SHA-256 sidecar in `dist/`. Extract the archive and use `cargo build --workspace --frozen` with the toolchain from `rust-toolchain.toml`.
 
 The RAW adapter uses the unmodified rawler source. The source archive includes its Cargo package, authorship, license text and camera data under `vendor/rawler-*/`. The upstream project publishes the library under LGPL-2.1. The upstream URL, selected version and checksum travel in the package metadata and lockfile. A downstream binary distributor needs to account for the library's license, including the recipient's ability to modify the library and relink. Quanta 0.0.1 shipped a source archive. Quanta 1.0 introduced Linux executables, and 1.0.1 adds native macOS executables for Apple Silicon. [dnglab / rawler](https://github.com/dnglab/dnglab/tree/main/rawler)

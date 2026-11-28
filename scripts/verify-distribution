@@ -16,6 +16,8 @@ trap 'rm -rf "$stage"' EXIT
 tar -xzf "$assets/$binary.tar.gz" -C "$stage"
 tar -xzf "$assets/$source.tar.gz" -C "$stage"
 cmp "$assets/$source.tar.gz" "$stage/$binary/$source.tar.gz"
+test -s "$stage/$source/skills/quanta/SKILL.md"
+diff -r "$stage/$source/skills/quanta" "$stage/$binary/skills/quanta"
 cd "$stage/$source"
 scripts/smoke-install "$stage/$binary" "$PWD"
 export CARGO_NET_OFFLINE=true

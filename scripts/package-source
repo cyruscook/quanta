@@ -18,6 +18,7 @@ archive() {
 }
 mkdir -p "$stage/$source_name"
 git archive "$commit" | tar -x -C "$stage/$source_name"
+test -s "$stage/$source_name/skills/quanta/SKILL.md"
 (
   cd "$stage/$source_name"
   cargo vendor --locked --versioned-dirs vendor > "$stage/cargo-config.toml"
