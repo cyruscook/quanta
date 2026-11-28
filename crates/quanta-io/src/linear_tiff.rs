@@ -5,7 +5,7 @@ use std::io::Cursor;
 use quanta_core::{Alpha, Error, InputDomain, Interpretation, QResult, Transfer, sha256};
 use tiff::{
     ColorType,
-    decoder::{ChunkType, Decoder, DecodingResult},
+    decoder::{ChunkType, Decoder, DecodingResult, Limits},
     tags::{CompressionMethod, ExtraSamples, PlanarConfiguration, Predictor, SampleFormat, Tag},
 };
 
@@ -127,6 +127,11 @@ pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedIm
     }
     let (width, height) = decoder.dimensions().map_err(decode_error)?;
     let count = check_dimensions(width, height)?;
+    let decoded_bytes = count * usize::from(samples) * usize::from(bit_depth / 8);
+    let mut limits = Limits::default();
+    limits.decoding_buffer_size = limits.decoding_buffer_size.max(decoded_bytes);
+    limits.intermediate_buffer_size = limits.intermediate_buffer_size.max(decoded_bytes);
+    let mut decoder = decoder.with_limits(limits);
     let mut pixels = match decoder.read_image().map_err(decode_error)? {
         DecodingResult::U8(values) if bit_depth == 8 => unpack(&values, samples, count, 255.0)?,
         DecodingResult::U16(values) if bit_depth == 16 => unpack(&values, samples, count, 65535.0)?,

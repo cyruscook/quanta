@@ -58,7 +58,7 @@ Quanta verifies the source fingerprint, decodes photographic plane zero and deve
 
 The bundled lens calibration covers the Canon EF-S 17–55 mm at 17 mm, f/2.8 and 10 m on the recorded 1.622 crop-factor geometry. Its profile ID is `canon-efs-17-55-17-f28-10m-v1`.
 
-Source eligibility depends on the recording mode and layout as well as the camera name. The camera manifest records file digests, licenses, the reference decoder and the expected unsupported cases. [Camera corpus](tests/fixtures/raw/manifest.json) · [Model setup and validation](crates/quanta-ml/README.md)
+Source eligibility depends on the recording mode and layout as well as the camera name. The camera manifest records file digests, licenses, the reference decoder and the expected unsupported cases. [Color and output controls](docs/color.md) · [Geometry and lens calibration](docs/geometry.md) · [Camera corpus](tests/fixtures/raw/manifest.json) · [Model setup and validation](crates/quanta-ml/README.md)
 
 ## Reopen, migrate and recover
 
@@ -66,4 +66,4 @@ Keep source bytes and the document's permanent assets together in backups. Reope
 
 ## Qualify a release
 
-Install the checksum-verified historical renderer and set `QUANTA_RENDERER_0_0_1` to its absolute path. Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The suite exercises both transports, historical replay, the large camera corpus, mask quality, encoded exports, parser limits and resource budgets. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables and rebuilds from their corresponding sources. [Qualification budgets](packaging/qualification/budgets.json)
+Install the checksum-verified historical renderer and set `QUANTA_RENDERER_0_0_1` to its absolute path. Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The suite exercises both transports, historical replay, the large camera corpus, mask quality, encoded exports, parser limits and resource budgets. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)

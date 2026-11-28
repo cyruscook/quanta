@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
-// IEC sRGB, CIE 1931 D65 2° observer, Lab relative to D65 for both patch sets.
+// IEC sRGB and Bradford-adapted D50 CIE 1931 2° Lab, as used by the ICC connection space.
 fn lab(rgb: [f64; 3]) -> [f64; 3] {
     let [r, g, b] = rgb.map(|v| {
         if v <= 0.04045 {
@@ -14,9 +14,9 @@ fn lab(rgb: [f64; 3]) -> [f64; 3] {
         }
     });
     let xyz = [
-        (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047,
-        0.2126729 * r + 0.7151522 * g + 0.0721750 * b,
-        (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883,
+        (0.4360747 * r + 0.3850649 * g + 0.1430804 * b) / 0.96422,
+        0.2225045 * r + 0.7168786 * g + 0.0606169 * b,
+        (0.0139322 * r + 0.0971045 * g + 0.7141733 * b) / 0.82521,
     ];
     let [x, y, z] = xyz.map(|v| {
         if v > 216. / 24389. {
@@ -79,6 +79,9 @@ fn published_sharma_wu_dalal_reference_pairs() {
         ([50., 3.1571, -77.2803], [50., 0., -82.7485], 2.8615),
         ([50., 0., 0.], [50., -1., 2.], 2.3669),
         ([50., 2.5, 0.], [50., 0., -2.5], 4.3065),
+        ([50., 2.49, -0.001], [50., -2.49, 0.0009], 7.1792),
+        ([50., 2.49, -0.001], [50., -2.49, 0.0011], 7.2195),
+        ([50., -0.001, 2.49], [50., 0.0011, -2.49], 4.7461),
         (
             [60.2574, -34.0099, 36.2677],
             [60.4626, -34.1751, 39.4387],
@@ -91,20 +94,29 @@ fn published_sharma_wu_dalal_reference_pairs() {
 }
 
 #[test]
-fn decoded_icc_patches_match_pinned_little_cms_within_one_delta_e() {
+fn decoded_icc_patches_match_pinned_little_cms_within_declared_delta_e() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/icc");
-    let oracle: Value =
-        serde_json::from_slice(&fs::read(root.join("cases.json")).unwrap()).unwrap();
-    let image = decode(&fs::read(root.join("linear-rgb.png")).unwrap(), None, None).unwrap();
+    let oracle: Value = serde_json::from_slice(&fs::read(root.join("de00.json")).unwrap()).unwrap();
+    let source = fs::read(root.join(oracle["file"].as_str().unwrap())).unwrap();
+    assert_eq!(quanta_core::sha256(&source), oracle["source_sha256"]);
+    let image = decode(&source, None, None).unwrap();
+    assert_eq!(
+        image.info.icc_digest.unwrap(),
+        oracle["source_profile_sha256"]
+    );
     let DecodedPixels::Raster(pixels) = image.pixels else {
         panic!("expected RGB")
     };
-    let expected = oracle["expected_rgb8"].as_array().unwrap();
-    assert_eq!(pixels.len(), expected.len());
-    for (index, (actual, reference)) in pixels.iter().zip(expected).enumerate() {
-        let actual = std::array::from_fn(|i| f64::from(actual[i]));
-        let reference = std::array::from_fn(|i| reference[i].as_f64().unwrap() / 255.);
-        let distance = delta_e_00(lab(actual), lab(reference));
-        assert!(distance <= 1., "patch {index} has ΔE00 {distance}");
+    let reference = oracle["expected_lab"].as_array().unwrap();
+    let tolerance = oracle["max_delta_e00"].as_f64().unwrap();
+    assert_eq!(pixels.len(), reference.len());
+    for (index, (actual, reference)) in pixels.iter().zip(reference).enumerate() {
+        let actual = lab(std::array::from_fn(|i| f64::from(actual[i])));
+        let reference = std::array::from_fn(|i| reference[i].as_f64().unwrap());
+        let distance = delta_e_00(actual, reference);
+        assert!(
+            distance <= tolerance,
+            "patch {index} ΔE00 {distance} exceeds {tolerance}"
+        );
     }
 }

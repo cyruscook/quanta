@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export QUANTA_RAW_CACHE="${QUANTA_RAW_CACHE:-$PWD/target/raw-corpus}"
+export QUANTA_RELEASE_ACCEPTANCE=1
 : "${QUANTA_RENDERER_0_0_1:?Install the verified 0.0.1 renderer with scripts/install-legacy-renderer}"
 test "$("$QUANTA_RENDERER_0_0_1" --version)" = 'quanta 0.0.1'
 mkdir -p target/qualification
