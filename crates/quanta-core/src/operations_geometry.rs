@@ -79,7 +79,7 @@ pub fn lens_calibration_for(node: &Node, width: u32, height: u32) -> QResult<Len
     let long = u64::from(width.max(height));
     let short = u64::from(width.min(height));
     let [numerator, denominator] = calibration.aspect.map(u64::from);
-    if short < 2 || (long * denominator).abs_diff(short * numerator) > denominator {
+    if short < 2 || long * denominator != short * numerator {
         return Err(
             error("This calibration requires a full-sensor 3:2 image grid")
                 .detail("profile", id)

@@ -108,7 +108,21 @@ impl GeometryStep {
                     Affine(*coefficients).inverse().is_some()
                 }
                 GeometryTransform::Projective { forward, inverse } => {
-                    matrix_inverse(*forward).is_some() && matrix_inverse(*inverse).is_some()
+                    let [w, h] = self.output.map(f64::from);
+                    let corners = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
+                    let denominator =
+                        |[x, y]: [f64; 2]| inverse[6] * x + inverse[7] * y + inverse[8];
+                    let sign = denominator(corners[0]).is_sign_positive();
+                    corners.into_iter().all(|point| {
+                        denominator(point).is_sign_positive() == sign
+                            && project(*inverse, point)
+                                .filter(|&source| on_canvas(source, self.input))
+                                .and_then(|source| project(*forward, source))
+                                .is_some_and(|[x, y]| {
+                                    (x - point[0]).abs() <= 1e-8 * w
+                                        && (y - point[1]).abs() <= 1e-8 * h
+                                })
+                    })
                 }
                 GeometryTransform::Radial {
                     center,
@@ -207,7 +221,7 @@ pub enum GeometryTransform {
 fn on_canvas(point: [f64; 2], size: [u32; 2]) -> bool {
     point.into_iter().zip(size).all(|(coordinate, dimension)| {
         let dimension = f64::from(dimension);
-        let rounding = (dimension * 32.0 * f64::EPSILON).max(1e-10);
+        let rounding = (dimension * 1e-12).max(1e-10);
         coordinate >= -rounding && coordinate <= dimension + rounding
     })
 }
@@ -257,6 +271,9 @@ fn radial(
             } else {
                 (lower + upper) * 0.5
             };
+        }
+        if (evaluate(estimate) - radius).abs() > 1e-12 {
+            return None;
         }
         estimate
     } else {

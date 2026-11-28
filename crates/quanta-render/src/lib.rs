@@ -663,6 +663,23 @@ fn verify_recipe(decoded: &DecodedImage, recipe: &Recipe) -> QResult<()> {
     for node in &recipe.operations {
         let schema = quanta_core::operation_schema(&node.kind, node.version)
             .map_err(|error| error.node(&node.id))?;
+        if matches!(
+            node.kind.as_str(),
+            "lens_distortion" | "lens_vignette" | "lens_chromatic_aberration"
+        ) {
+            let source = &recipe.source.interpretation;
+            let calibration = quanta_core::lens_calibration_for(node, source.width, source.height)?;
+            if !recipe.dependencies.contains(&calibration.digest) {
+                return Err(Error::new(
+                    "calibration_mismatch",
+                    "The installed lens calibration does not match the pinned recipe",
+                )
+                .field("params.profile")
+                .node(&node.id)
+                .detail("profile", calibration.id)
+                .detail("installed_digest", calibration.digest));
+            }
+        }
         if !schema
             .domains
             .contains(&recipe.source.interpretation.domain)

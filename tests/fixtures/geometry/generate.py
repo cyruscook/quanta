@@ -182,6 +182,7 @@ def main():
         "fixture": "linear RGB16 3:2 analytic chart with asymmetric marker and eight eXIf orientations",
         "asset_license": "CC0-1.0", "credit": "Quanta contributors", "source_revision": 1,
         "source": "generate.py", "assets": assets,
+        "open_interpretation": "scene-linear-srgb-v1",
         "calibration": {"id": PROFILE, "sha256": hashlib.sha256(calibration.read_bytes()).hexdigest(),
                         "lensfun_git_revision": UPSTREAM, "license": "CC-BY-SA-3.0"},
         "stage": "unclipped linear sRGB working RGB, after the named correction",

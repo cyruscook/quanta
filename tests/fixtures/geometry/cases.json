@@ -38,6 +38,7 @@
       "sha256": "bbe05c25b4a26638130fb9622a5448a14ba9bcf96f2f5433f10846f5f0e8a03d"
     }
   ],
+  "open_interpretation": "scene-linear-srgb-v1",
   "calibration": {
     "id": "canon-efs-17-55-17-f28-10m-v1",
     "sha256": "79e98d5cc9427bd20b079a0f05921511df93695a4266d47f8dbf649eca6cb2cc",

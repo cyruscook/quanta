@@ -7,6 +7,7 @@ use quanta_core::{Frame, GeometryMap};
 use quanta_service::Command;
 use serde_json::{Value, json};
 
+const LINEAR: &str = "scene-linear-srgb-v1";
 const PROFILE: &str = "canon-efs-17-55-17-f28-10m-v1";
 const LENS_OPERATIONS: [&str; 3] = [
     "lens_distortion",
@@ -66,7 +67,7 @@ async fn canon_lens_chart_matches_pinned_lensfun_coordinates_and_values() {
     let opened = transport
         .call(
             Command::Open,
-            json!({"document": document, "source": fixture("geometry/chart-1.png")}),
+            json!({"document": document, "source": fixture("geometry/chart-1.png"), "interpretation": LINEAR}),
             &env,
         )
         .await
@@ -219,7 +220,7 @@ async fn nonlinear_frames_keep_feathered_masks_anchored_through_all_exif_orienta
             .call(
                 Command::Open,
                 json!({"document": document,
-            "source": fixture(&format!("geometry/{}", asset["path"].as_str().unwrap()))}),
+            "source": fixture(&format!("geometry/{}", asset["path"].as_str().unwrap())), "interpretation": LINEAR}),
                 &env,
             )
             .await
@@ -346,7 +347,7 @@ async fn arbitrary_rotation_and_straighten_pin_transparent_canvas_and_reject_amb
         .call(
             Command::Open,
             json!({"document": document,
-        "source": fixture("geometry/chart-1.png")}),
+        "source": fixture("geometry/chart-1.png"), "interpretation": LINEAR}),
             &env,
         )
         .await
