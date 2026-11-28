@@ -32,6 +32,6 @@ cat >> Cargo.toml <<'EOF'
 rawler = { path = "third_party/rawler" }
 EOF
 cargo update --offline -p rawler
-cargo tree --locked -i rawler | rg 'third_party/rawler'
+cargo tree --locked -i rawler | grep -F 'third_party/rawler'
 cargo build --release --frozen -p quanta-cli -p quanta-mcp
 scripts/smoke-install "$CARGO_TARGET_DIR/release" "$PWD"
