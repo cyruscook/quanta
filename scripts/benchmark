@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Measure the Linux CLI as fresh processes including decode, persistence and encoding."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def disk_bytes(directory):
+    total = 0
+    for path in directory.rglob("*"):
+        try:
+            if path.is_file():
+                total += path.stat().st_size
+        except FileNotFoundError:
+            pass
+    return total
+
+
+def scenario(executable, name, source, nodes):
+    results = {}
+    with tempfile.TemporaryDirectory(prefix="quanta-bench-") as temp:
+        work = Path(temp)
+        document = work / "document"
+
+        def call(label, command, **request):
+            before = disk_bytes(work)
+            peak = before
+            request["document"] = str(document)
+            with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stdin:
+                stdin.write(json.dumps(request).encode())
+                stdin.seek(0)
+                begin = time.monotonic()
+                child = subprocess.Popen([executable, command, "--json", "-"],
+                                         stdin=stdin, stdout=stdout)
+                while True:
+                    peak = max(peak, disk_bytes(work))
+                    pid, status, usage = os.wait4(child.pid, os.WNOHANG)
+                    if pid:
+                        break
+                    time.sleep(0.01)
+                elapsed = time.monotonic() - begin
+                child.returncode = os.waitstatus_to_exitcode(status)
+                stdout.seek(0)
+                response = json.load(stdout)
+                if child.returncode:
+                    raise RuntimeError(response)
+            results[label] = {
+                "seconds": round(elapsed, 3),
+                "peak_rss_mib": round(usage.ru_maxrss / 1024, 2),
+                "sampled_extra_disk_mib": round(max(0, peak-before) / 2**20, 3)
+            }
+            return response
+
+        base = call("open", "open", source=str(source.resolve()))["head"]
+        frame = call("preview", "render", revision=base, long_edge=256)["frame"]
+        w, h = frame["width"], frame["height"]
+        mask = call("mask", "mask", frame=frame["id"], geometry={
+            "type": "rectangle", "x": 0, "y": 0, "width": w/2, "height": h
+        })["mask"]["id"]
+        edits = [{"action": "insert", "node": {
+            "id": f"light{i}", "version": 1, "type": "exposure",
+            "params": {"ev": 0.02}, "mask": mask
+        }} for i in range(nodes)]
+        revision = call("masked_edit", "apply", base_revision=base, edits=edits)["revision"]["id"]
+        call("exact_region", "render", revision=revision, region={"x":0,"y":0,"width":8,"height":6})
+        call("measure", "measure", revision=revision, long_edge=256)
+        call("save", "save", revision=revision, expected_head=base)
+        call("export", "export", revision=revision, destination=str(work/"out.png"), format="png")
+        return {"scenario": name, "nodes": nodes, "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                "operations": results}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--raw-cache", type=Path, required=True)
+    parser.add_argument("--budgets", type=Path)
+    args = parser.parse_args()
+    exe = args.binary.resolve()
+    chart = ROOT/"tests/fixtures/raster/asymmetric-rgba.png"
+    records = [scenario(exe, "small-raster", chart, 1),
+               scenario(exe, "long-recipe", ROOT/"tests/fixtures/raw/portrait.dng", 32),
+               scenario(exe, "full-cr2", args.raw_cache/"canon-7d.CR2", 1)]
+    cpu = next((l.split(":",1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
+                if l.startswith("model name")), platform.machine())
+    print(json.dumps({"version": subprocess.check_output([exe,"--version"],text=True).strip(),
+                      "cpu": cpu, "platform":platform.platform(), "results": records}, indent=2))
+    if args.budgets:
+        budgets = json.loads(args.budgets.read_text())
+        for record in records:
+            for operation, measured in record["operations"].items():
+                limits = budgets[record["scenario"]][operation]
+                for metric, limit in limits.items():
+                    if measured[metric] > limit:
+                        raise SystemExit(f"{record['scenario']} {operation} {metric}: {measured[metric]} exceeds {limit}")
+
+
+if __name__ == "__main__":
+    main()
