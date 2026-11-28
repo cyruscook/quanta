@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Inspect actual delivered files with release-pinned Pillow, libjpeg and libtiff."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+from PIL import Image, ImageCms, JpegImagePlugin, features
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary",type=Path)
+    args=parser.parse_args()
+    exe=args.binary.resolve()
+    assert Image.__version__=="13.0.0"
+    fixtures=Path(__file__).resolve().parents[1]/"tests/fixtures"
+    with tempfile.TemporaryDirectory() as temp:
+        work=Path(temp)
+        def call(doc, command, **data):
+            result=subprocess.run([exe,command,"--json","-"],input=json.dumps({"document":str(doc),**data}),
+                                  text=True,capture_output=True,timeout=90)
+            if result.returncode:
+                raise RuntimeError(result.stdout)
+            return json.loads(result.stdout)
+        # This source contains both non-opaque samples and an asymmetric RGB pattern.
+        doc=work/"chart"
+        source=fixtures/"raster/asymmetric-rgba.png"
+        head=call(doc,"open",source=str(source))["head"]
+        with Image.open(source) as original:
+            original=original.convert("RGBA")
+            original.load()
+        for fmt in ("png","jpeg","tiff"):
+            for metadata in ("color_only","strip"):
+                for depth in ((8,) if fmt=="jpeg" else (8,16)):
+                    out=work/f"{fmt}-{metadata}-{depth}.{fmt}"
+                    options=dict(destination=str(out),revision=head,format=fmt,metadata=metadata,bit_depth=depth)
+                    if fmt=="tiff":
+                        options["compression"]="deflate" if depth==16 else "none"
+                    receipt=call(doc,"export",**options)
+                    data=out.read_bytes()
+                    assert hashlib.sha256(data).hexdigest()==receipt["digest"]
+                    with Image.open(out) as delivered:
+                        delivered.load()
+                        assert delivered.size==original.size and delivered.format==fmt.upper()
+                        assert delivered.getexif().get(274,1)==1 and 36867 not in delivered.getexif()
+                        icc=delivered.info.get("icc_profile")
+                        if fmt=="png":
+                            assert data[24]==depth and data[25]==6
+                            assert ("srgb" in delivered.info)==(metadata=="color_only")
+                        elif fmt=="tiff":
+                            tags=delivered.tag_v2
+                            assert tags[258]==(depth,)*4 and tags[338]==(2,)
+                            assert tags[259] in ((8,32946) if depth==16 else (1,))
+                            assert tags[274]==1
+                        else:
+                            assert delivered.mode=="RGB" and delivered.bits==8
+                            assert JpegImagePlugin.get_sampling(delivered)==0
+                        if fmt in ("jpeg","tiff"):
+                            assert bool(icc)==(metadata=="color_only")
+                            if icc:
+                                assert hashlib.sha256(icc).hexdigest()==receipt["profile_digest"]
+                        if fmt!="jpeg":
+                            assert delivered.mode=="RGBA"
+                            assert delivered.getchannel("A").tobytes()==original.getchannel("A").tobytes()
+        # Independent decoder tracks the canonical marker through EXIF rotation and JPEG delivery.
+        oriented=work/"oriented"
+        head=call(oriented,"open",source=str(fixtures/"orientation/landscape-6.jpg"))["head"]
+        path=work/"oriented.jpg"
+        call(oriented,"export",revision=head,destination=str(path),format="jpeg",jpeg_quality=100)
+        with Image.open(path) as image:
+            assert image.size==(48,32) and image.getexif().get(274,1)==1
+            assert max(abs(a-b) for a,b in zip(image.getpixel((8,8)),(150,32,32)))<=4
+    print(json.dumps({"reader":"Pillow","version":Image.__version__,"libtiff":features.version_codec("libtiff"),
+                      "jpeg":features.version_codec("jpg"),"lcms":ImageCms.core.littlecms_version,
+                      "passed":True}))
+
+
+if __name__=="__main__":
+    main()

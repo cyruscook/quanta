@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Run seeded, bounded codec and patch parsing checks through the release CLI on Linux."""
+import argparse
+import json
+import os
+from pathlib import Path
+import random
+import resource
+import subprocess
+import tempfile
+
+
+def constrain():
+    resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+    resource.setrlimit(resource.RLIMIT_CPU, (5, 5))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+def call(exe, command, data):
+    result = subprocess.run([exe, command, "--json", "-"], input=data, capture_output=True,
+                            preexec_fn=constrain, timeout=10,
+                            env={**os.environ,"RAYON_NUM_THREADS":"2","QUANTA_DISABLE_INFERENCE":"1"})
+    if result.returncode not in (0,1):
+        raise RuntimeError(f"{command} exited {result.returncode}: {result.stderr[:500]}")
+    parsed=json.loads(result.stdout)
+    if result.returncode:
+        assert parsed["error"]["code"] and isinstance(parsed["error"]["retryable"],bool)
+    return parsed
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary",type=Path)
+    args=parser.parse_args()
+    exe=args.binary.resolve()
+    fixtures=Path(__file__).resolve().parents[1]/"tests/fixtures"
+    rng=random.Random(1000001)
+    total=0
+    with tempfile.TemporaryDirectory() as temp:
+        work=Path(temp)
+        for family in ["raster/asymmetric-rgba.png","orientation/portrait-6.jpg",
+                       "linear-tiff/linear-rgb16-little.tiff","raw/portrait.dng","raw/linear.dng"]:
+            original=(fixtures/family).read_bytes()
+            for i in range(24):
+                total += 1
+                changed=bytearray(original)
+                if i % 2:
+                    changed=changed[:rng.randrange(0,len(original))]
+                else:
+                    index=rng.randrange(min(8,len(changed)-1),len(changed))
+                    changed[index] ^= 1 << rng.randrange(8)
+                source=work/f"source-{total}"
+                source.write_bytes(changed)
+                doc=work/f"doc-{total}"
+                request={"document":str(doc),"source":str(source)}
+                if family.endswith(".tiff"):
+                    request["interpretation"]="scene-linear-srgb-v1"
+                response=call(exe,"open",json.dumps(request).encode())
+                if "error" in response:
+                    assert not (doc/"manifest.json").exists()
+        doc=work/"recipe"
+        opened=call(exe,"open",json.dumps({"document":str(doc),"source":str(fixtures/"raster/asymmetric-rgba.png")}).encode())
+        head=opened["head"]
+        node={"type":"exposure","id":"exposure","version":1,"params":{"ev":0.35}}
+        request={"document":str(doc),"base_revision":head,"edits":[{"action":"insert","node":node}]}
+        original=json.dumps(request).encode()
+        for _ in range(100):
+            offset=rng.randrange(len(original))
+            malformed=original[:offset]+b'\x00'+original[offset:]
+            assert "error" in call(exe,"apply",malformed)
+        final=call(exe,"describe",json.dumps({"document":str(doc)}).encode())
+        assert final["head"]==head and len(final["revisions"])==1
+    print(f"{total} mutated images and 100 malformed patches returned structured results within the process limits")
+
+
+if __name__=="__main__":
+    main()
