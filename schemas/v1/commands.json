@@ -1748,6 +1748,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "end": {
+                    "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
                     "items": {
                       "format": "double",
                       "type": "number"
@@ -1757,6 +1758,7 @@
                     "type": "array"
                   },
                   "start": {
+                    "description": "Gradient start point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from end.",
                     "items": {
                       "format": "double",
                       "type": "number"
@@ -3136,6 +3138,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "end": {
+                    "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
                     "items": {
                       "format": "double",
                       "type": "number"
@@ -3145,6 +3148,7 @@
                     "type": "array"
                   },
                   "start": {
+                    "description": "Gradient start point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from end.",
                     "items": {
                       "format": "double",
                       "type": "number"
@@ -3647,6 +3651,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "end": {
+                    "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
                     "items": {
                       "format": "double",
                       "type": "number"
@@ -3656,6 +3661,7 @@
                     "type": "array"
                   },
                   "start": {
+                    "description": "Gradient start point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from end.",
                     "items": {
                       "format": "double",
                       "type": "number"
@@ -6007,6 +6013,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "end": {
+                    "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
                     "items": {
                       "format": "double",
                       "type": "number"
@@ -6016,6 +6023,7 @@
                     "type": "array"
                   },
                   "start": {
+                    "description": "Gradient start point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from end.",
                     "items": {
                       "format": "double",
                       "type": "number"

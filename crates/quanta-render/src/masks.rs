@@ -4,7 +4,7 @@ use quanta_core::{Error, Frame, Mask, MaskKind, QResult, Recipe};
 
 use quanta_core::Affine;
 
-use crate::geometry::{Mapping, contains, point_to_source};
+use crate::geometry::{Mapping, contains, frame_mapping_error, point_to_source};
 use crate::hash_value;
 
 #[derive(Clone, Copy)]
@@ -26,7 +26,7 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             ))
         }
     };
-    Mapping::frame(frame)?;
+    let mapping = Mapping::frame(frame)?;
     let valid_points = |points: &[[f64; 2]]| -> QResult<()> {
         for &point in points {
             point_to_source(frame, point).map_err(|error| error.field("points"))?;
@@ -79,8 +79,17 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             valid_feather(*feather)?;
         }
         MaskKind::Gradient { start, end } => {
-            point_to_source(frame, *start).map_err(|error| error.field("start"))?;
-            point_to_source(frame, *end).map_err(|error| error.field("end"))?;
+            for (field, [x, y]) in [("start", *start), ("end", *end)] {
+                if !(0.0..=f64::from(frame.width)).contains(&x)
+                    || !(0.0..=f64::from(frame.height)).contains(&y)
+                {
+                    return Err(invalid(field, "Point lies outside the observed frame")
+                        .detail("frame", frame.id.as_str()));
+                }
+                mapping
+                    .to_source([x, y])
+                    .ok_or_else(|| frame_mapping_error(&frame.id).field(field))?;
+            }
             if start == end {
                 return Err(invalid("end", "Gradient endpoints must differ"));
             }

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use quanta_core::{
-    Alpha, Edit, InputDomain, Interpretation, MaskKind, MaskOperation, Node, Recipe, Rect,
-    SourceIdentity, Transfer,
+    Alpha, CanvasGeometry, Edit, InputDomain, Interpretation, MaskKind, MaskOperation, Node,
+    Recipe, Rect, SourceIdentity, Transfer,
 };
 use quanta_io::{DecodedImage, DecodedPixels, ImageInfo, RawLayout, RawPlane};
 use quanta_render::{
@@ -60,6 +60,47 @@ fn working() -> RenderSpec {
     RenderSpec {
         profile: OutputProfile::Working,
         ..RenderSpec::default()
+    }
+}
+
+#[test]
+fn gradient_endpoints_include_frame_edges() {
+    let image = raster(600, 800, 1, vec![[0.125, 0.25, 0.375, 1.0]; 600 * 800]);
+    let rendered = render(
+        &image,
+        &baseline(&image),
+        "base",
+        &working(),
+        MaskResources {
+            masks: &BTreeMap::new(),
+            rasters: &BTreeMap::new(),
+            recipes: &BTreeMap::new(),
+        },
+    )
+    .unwrap();
+    let frame = rendered.frame;
+    let mut explicit = frame.clone();
+    explicit.source_to_frame = None;
+    explicit.geometry = Some(CanvasGeometry::oriented(600, 800, 1).unwrap().map);
+
+    for frame in [&frame, &explicit] {
+        for (start, end) in [
+            ([300.0, 800.0], [300.0, 0.0]),
+            ([0.0, 400.0], [600.0, 400.0]),
+        ] {
+            let kind = MaskKind::Gradient { start, end };
+            assert_eq!(create_mask(frame, kind.clone()).unwrap().kind, kind);
+        }
+        for (start, end, field) in [
+            ([300.0, 800.01], [300.0, 0.0], "start"),
+            ([300.0, 800.0], [-0.01, 0.0], "end"),
+            ([300.0, 800.0], [300.0, 800.0], "end"),
+        ] {
+            let error = create_mask(frame, MaskKind::Gradient { start, end }).unwrap_err();
+            assert_eq!(error.code, "invalid_parameter");
+            assert_eq!(error.field.as_deref(), Some(field));
+        }
+        assert!(point_to_source(frame, [300.0, 800.0]).is_err());
     }
 }
 

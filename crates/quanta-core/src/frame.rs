@@ -85,7 +85,9 @@ pub enum MaskKind {
         feather: f64,
     },
     Gradient {
+        /// Gradient start point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from end.
         start: [f64; 2],
+        /// Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.
         end: [f64; 2],
     },
     Brush {
