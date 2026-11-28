@@ -1,0 +1,854 @@
+{
+  "schema_version": 1,
+  "allocation": "Held-out photographs and hand-traced labels. Freeze prompts and thresholds before any prediction. Do not fit model-wide priors or tune cut settings on this set.",
+  "stage": "sRGB RGB8 photographic input frame after a pinned Pillow 13.0.0 Lanczos resize, with no inference-derived preprocessing of reference labels.",
+  "label_license": "CC0-1.0",
+  "label_derivation": "Trace visible target silhouettes on the resized upstream photograph before inference and rasterize the outlines with Pillow ImageDraw.polygon.",
+  "protocol": {
+    "minimum_positive_points": 1,
+    "maximum_positive_points": 6,
+    "minimum_negative_points": 1,
+    "maximum_negative_points": 5,
+    "coordinates": "pixel centers in the full input frame",
+    "seed": 0,
+    "metric": "hard binary foreground intersection over union over the entire frame"
+  },
+  "model_revision": "1",
+  "weights_sha256": "ee09def4e3938c0a582359435a141d006ff46da2085e945d74f812b38a999607",
+  "cases": [
+    {
+      "id": "lunar-astronaut",
+      "category": "low-contrast",
+      "target": "Aldrin’s visible suit, helmet and boots, excluding the cast shadow",
+      "source_url": "https://images-assets.nasa.gov/image/as11-40-5903/as11-40-5903~small.jpg",
+      "source_revision": "AS11-40-5903 small JPEG",
+      "asset_page": "https://images.nasa.gov/details/as11-40-5903",
+      "license": "Public domain (NASA image)",
+      "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "credit": "NASA / Neil Armstrong",
+      "outline": [
+        [
+          150,
+          0
+        ],
+        [
+          179,
+          0
+        ],
+        [
+          184,
+          8
+        ],
+        [
+          187,
+          34
+        ],
+        [
+          196,
+          42
+        ],
+        [
+          205,
+          48
+        ],
+        [
+          211,
+          60
+        ],
+        [
+          214,
+          70
+        ],
+        [
+          212,
+          83
+        ],
+        [
+          207,
+          92
+        ],
+        [
+          206,
+          113
+        ],
+        [
+          211,
+          127
+        ],
+        [
+          217,
+          139
+        ],
+        [
+          220,
+          156
+        ],
+        [
+          219,
+          165
+        ],
+        [
+          203,
+          169
+        ],
+        [
+          194,
+          163
+        ],
+        [
+          190,
+          149
+        ],
+        [
+          184,
+          139
+        ],
+        [
+          180,
+          130
+        ],
+        [
+          173,
+          130
+        ],
+        [
+          169,
+          145
+        ],
+        [
+          165,
+          161
+        ],
+        [
+          156,
+          168
+        ],
+        [
+          145,
+          167
+        ],
+        [
+          141,
+          161
+        ],
+        [
+          142,
+          151
+        ],
+        [
+          146,
+          137
+        ],
+        [
+          147,
+          120
+        ],
+        [
+          145,
+          110
+        ],
+        [
+          136,
+          113
+        ],
+        [
+          129,
+          108
+        ],
+        [
+          128,
+          93
+        ],
+        [
+          130,
+          78
+        ],
+        [
+          132,
+          61
+        ],
+        [
+          137,
+          49
+        ],
+        [
+          139,
+          34
+        ],
+        [
+          138,
+          14
+        ],
+        [
+          143,
+          5
+        ]
+      ],
+      "minimum_iou": 0.55,
+      "source_sha256": "0e7ce68458401fba004093d4733b45822be8142733844648e2ce5a764da1bfb4",
+      "input": "lunar-astronaut.png",
+      "reference": "lunar-astronaut-mask.png",
+      "normalized_request": {
+        "model": "cpu-point-v1",
+        "positive_points": [
+          [
+            166.5,
+            31.5
+          ],
+          [
+            160.5,
+            54.5
+          ],
+          [
+            186.5,
+            75.5
+          ],
+          [
+            193.5,
+            104.5
+          ],
+          [
+            206.5,
+            146.5
+          ],
+          [
+            152.5,
+            147.5
+          ]
+        ],
+        "negative_points": [
+          [
+            123.5,
+            60.5
+          ],
+          [
+            220.5,
+            75.5
+          ],
+          [
+            181.5,
+            151.5
+          ],
+          [
+            229.5,
+            123.5
+          ],
+          [
+            119.5,
+            140.5
+          ]
+        ],
+        "seed": 0
+      },
+      "dimensions": [
+        320,
+        312
+      ],
+      "input_sha256": "5a2b0b3268a9eb79fb73b407fb4a3091ad9e3dda025c83f827409a84cbed1f69",
+      "reference_sha256": "bb81b98614f073245cd3a113e79f610ae1371c29e2c59115332c6d35a6176ed4"
+    },
+    {
+      "id": "espresso-saucer",
+      "category": "similar-colors",
+      "target": "The cup, espresso, saucer and spoon as one group, excluding the wood table",
+      "source_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/coffee.png",
+      "source_revision": "e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae",
+      "asset_page": "https://github.com/scikit-image/scikit-image/blob/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/_fetchers.py#L912-L928",
+      "license": "CC0-1.0",
+      "rights_url": "https://github.com/scikit-image/scikit-image/blob/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/_fetchers.py#L919-L921",
+      "credit": "Rachel Michetti / Pikolo Espresso Bar",
+      "outline": [
+        [
+          35,
+          121
+        ],
+        [
+          39,
+          97
+        ],
+        [
+          51,
+          77
+        ],
+        [
+          65,
+          61
+        ],
+        [
+          86,
+          49
+        ],
+        [
+          96,
+          33
+        ],
+        [
+          111,
+          20
+        ],
+        [
+          132,
+          11
+        ],
+        [
+          158,
+          9
+        ],
+        [
+          182,
+          13
+        ],
+        [
+          204,
+          24
+        ],
+        [
+          213,
+          35
+        ],
+        [
+          218,
+          37
+        ],
+        [
+          224,
+          36
+        ],
+        [
+          225,
+          45
+        ],
+        [
+          219,
+          59
+        ],
+        [
+          230,
+          66
+        ],
+        [
+          241,
+          80
+        ],
+        [
+          249,
+          99
+        ],
+        [
+          256,
+          121
+        ],
+        [
+          256,
+          145
+        ],
+        [
+          252,
+          161
+        ],
+        [
+          243,
+          175
+        ],
+        [
+          229,
+          187
+        ],
+        [
+          210,
+          197
+        ],
+        [
+          185,
+          203
+        ],
+        [
+          150,
+          207
+        ],
+        [
+          125,
+          204
+        ],
+        [
+          102,
+          197
+        ],
+        [
+          79,
+          186
+        ],
+        [
+          62,
+          171
+        ],
+        [
+          48,
+          154
+        ],
+        [
+          40,
+          138
+        ]
+      ],
+      "minimum_iou": 0.7,
+      "source_sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+      "input": "espresso-saucer.png",
+      "reference": "espresso-saucer-mask.png",
+      "normalized_request": {
+        "model": "cpu-point-v1",
+        "positive_points": [
+          [
+            58.5,
+            107.5
+          ],
+          [
+            147.5,
+            29.5
+          ],
+          [
+            151.5,
+            72.5
+          ],
+          [
+            138.5,
+            180.5
+          ],
+          [
+            199.5,
+            146.5
+          ]
+        ],
+        "negative_points": [
+          [
+            45.5,
+            66.5
+          ],
+          [
+            246.5,
+            63.5
+          ],
+          [
+            272.5,
+            144.5
+          ]
+        ],
+        "seed": 0
+      },
+      "dimensions": [
+        320,
+        213
+      ],
+      "input_sha256": "761215a97ce36d9c170a91f63512a084b9ac89ed90c7cb8cdc72c0a70f21d22e",
+      "reference_sha256": "b328929ac20b92fd4efc4ccbd8dcea75d9bb12c7420e163296f6e5e7384af92d"
+    },
+    {
+      "id": "camera-hair",
+      "category": "hair",
+      "target": "The visible scalp hair, excluding the face, ear and coat",
+      "source_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/camera.png",
+      "source_revision": "e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae",
+      "asset_page": "https://github.com/scikit-image/scikit-image/blob/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/_fetchers.py#L339-L361",
+      "license": "CC0-1.0",
+      "rights_url": "https://github.com/scikit-image/scikit-image/blob/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/_fetchers.py#L349-L351",
+      "credit": "Lav Varshney",
+      "outline": [
+        [
+          100,
+          68
+        ],
+        [
+          104,
+          57
+        ],
+        [
+          112,
+          48
+        ],
+        [
+          123,
+          41
+        ],
+        [
+          132,
+          40
+        ],
+        [
+          143,
+          43
+        ],
+        [
+          152,
+          48
+        ],
+        [
+          160,
+          53
+        ],
+        [
+          166,
+          62
+        ],
+        [
+          169,
+          72
+        ],
+        [
+          168,
+          78
+        ],
+        [
+          163,
+          83
+        ],
+        [
+          160,
+          89
+        ],
+        [
+          151,
+          88
+        ],
+        [
+          141,
+          84
+        ],
+        [
+          135,
+          82
+        ],
+        [
+          132,
+          86
+        ],
+        [
+          130,
+          95
+        ],
+        [
+          125,
+          96
+        ],
+        [
+          123,
+          88
+        ],
+        [
+          121,
+          79
+        ],
+        [
+          116,
+          78
+        ],
+        [
+          111,
+          83
+        ],
+        [
+          111,
+          91
+        ],
+        [
+          117,
+          100
+        ],
+        [
+          117,
+          106
+        ],
+        [
+          111,
+          102
+        ],
+        [
+          106,
+          96
+        ],
+        [
+          102,
+          91
+        ],
+        [
+          98,
+          80
+        ]
+      ],
+      "minimum_iou": 0.6,
+      "source_sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+      "input": "camera-hair.png",
+      "reference": "camera-hair-mask.png",
+      "normalized_request": {
+        "model": "cpu-point-v1",
+        "positive_points": [
+          [
+            133.5,
+            57.5
+          ],
+          [
+            156.5,
+            68.5
+          ],
+          [
+            108.5,
+            76.5
+          ]
+        ],
+        "negative_points": [
+          [
+            122.5,
+            31.5
+          ],
+          [
+            145.5,
+            98.5
+          ],
+          [
+            91.5,
+            91.5
+          ]
+        ],
+        "seed": 0
+      },
+      "dimensions": [
+        320,
+        320
+      ],
+      "input_sha256": "23a1150f166dcbde1f85a7e33aac8d9e85ae7e2846b4dd958631667ee5cc2cde",
+      "reference_sha256": "b96538e2838e972c7d98a326838b835f99f5ab62de23f6d5be1edc12460acd78"
+    },
+    {
+      "id": "earthrise",
+      "category": "small-subject",
+      "target": "The illuminated Earth, excluding the black sky and Moon horizon",
+      "source_url": "https://images-assets.nasa.gov/image/as08-14-2383/as08-14-2383~small.jpg",
+      "source_revision": "AS08-14-2383 small JPEG",
+      "asset_page": "https://images.nasa.gov/details/as08-14-2383",
+      "license": "Public domain (NASA image)",
+      "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "credit": "NASA / William Anders",
+      "outline": [
+        [
+          160,
+          156
+        ],
+        [
+          163,
+          150
+        ],
+        [
+          170,
+          146
+        ],
+        [
+          177,
+          144
+        ],
+        [
+          185,
+          144
+        ],
+        [
+          192,
+          146
+        ],
+        [
+          198,
+          150
+        ],
+        [
+          202,
+          155
+        ],
+        [
+          205,
+          162
+        ],
+        [
+          205,
+          170
+        ],
+        [
+          203,
+          178
+        ],
+        [
+          198,
+          179
+        ],
+        [
+          187,
+          177
+        ],
+        [
+          178,
+          175
+        ],
+        [
+          168,
+          171
+        ],
+        [
+          161,
+          167
+        ],
+        [
+          157,
+          162
+        ]
+      ],
+      "minimum_iou": 0.8,
+      "source_sha256": "5b06f8c9fcb26361ea6cef61ed74d83f7afe8f06255248b9b8752c948169a568",
+      "input": "earthrise.png",
+      "reference": "earthrise-mask.png",
+      "normalized_request": {
+        "model": "cpu-point-v1",
+        "positive_points": [
+          [
+            177.5,
+            153.5
+          ],
+          [
+            193.5,
+            168.5
+          ]
+        ],
+        "negative_points": [
+          [
+            146.5,
+            153.5
+          ],
+          [
+            182.5,
+            242.5
+          ]
+        ],
+        "seed": 0
+      },
+      "dimensions": [
+        320,
+        320
+      ],
+      "input_sha256": "e437ef5da2089db1c89027232620908a218268cd4a40f44c268ac062be648740",
+      "reference_sha256": "509511ce426b713e3adcf242a47ca86dcaf9f3cc0bad43585df6f4f5ce8ea606"
+    },
+    {
+      "id": "greek-coin",
+      "category": "negative-prompts",
+      "target": "The top-right coin, excluding the similar adjacent coin",
+      "source_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/coins.png",
+      "source_revision": "e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae",
+      "asset_page": "https://www.brooklynmuseum.org/opencollection/archives/image/51611",
+      "license": "No known copyright restrictions",
+      "rights_url": "https://github.com/scikit-image/scikit-image/blob/e8a42ba85aaf5fd9322ef9ca51bc21063b22fcae/skimage/data/_fetchers.py#L705-L711",
+      "credit": "Brooklyn Museum archival image 51611",
+      "outline": [
+        [
+          256,
+          34
+        ],
+        [
+          258,
+          25
+        ],
+        [
+          263,
+          18
+        ],
+        [
+          270,
+          14
+        ],
+        [
+          280,
+          13
+        ],
+        [
+          290,
+          15
+        ],
+        [
+          300,
+          19
+        ],
+        [
+          305,
+          26
+        ],
+        [
+          307,
+          36
+        ],
+        [
+          305,
+          45
+        ],
+        [
+          301,
+          53
+        ],
+        [
+          292,
+          58
+        ],
+        [
+          281,
+          59
+        ],
+        [
+          269,
+          57
+        ],
+        [
+          262,
+          52
+        ],
+        [
+          257,
+          44
+        ]
+      ],
+      "minimum_iou": 0.72,
+      "negative_region": {
+        "x": 216,
+        "y": 34,
+        "width": 20,
+        "height": 19,
+        "maximum_coverage": 0.15
+      },
+      "source_sha256": "f8d773fc9cfa6f4d8e5942dc34d0a0788fcaed2a4fefbbed0aef5398d7ef4cba",
+      "input": "greek-coin.png",
+      "reference": "greek-coin-mask.png",
+      "normalized_request": {
+        "model": "cpu-point-v1",
+        "positive_points": [
+          [
+            277.5,
+            38.5
+          ],
+          [
+            288.5,
+            49.5
+          ]
+        ],
+        "negative_points": [
+          [
+            226.5,
+            42.5
+          ],
+          [
+            267.5,
+            65.5
+          ]
+        ],
+        "seed": 0
+      },
+      "dimensions": [
+        320,
+        253
+      ],
+      "input_sha256": "73bc60c93a02f97a6737734fecd9e489e244d74047eedde308c8e66e5387ded4",
+      "reference_sha256": "3657e8d545ac3c8d1be7a87685238da608c6c23a151a2fa6986eb1cee0d58f0c"
+    }
+  ]
+}
