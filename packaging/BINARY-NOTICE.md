@@ -1,4 +1,4 @@
-# Quanta Linux x86-64 binaries
+# Quanta binaries
 
 The archive contains the Quanta command-line program, its stdio MCP server, the complete corresponding source archive, and the dependency license inventory. The bundled source archive carries the application source, build scripts, dependency sources, copyright notices and license texts required to rebuild and relink these binaries.
 
@@ -17,4 +17,4 @@ rawler = { path = "third_party/rawler" }
 
 With the pinned toolchain installed, run `cargo update --offline -p rawler` followed by `cargo build --release --frozen -p quanta-cli -p quanta-mcp`. This relinks both executables with the modified library. The outputs are in `target/release/`. A locally modified renderer needs a distinct version before it creates documents intended for reproducible replay.
 
-The executable build target is x86_64-unknown-linux-gnu with Rust's baseline CPU flags. BUILDINFO records the compiler, revision, and build-host libc. The published Linux binaries are qualified on Ubuntu 24.04 x86-64. The source distribution supports the pinned offline build independently of those binaries.
+The executable targets are `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin` with Rust's baseline CPU flags. BUILDINFO records the compiler, revision, and build-host libc or macOS version. The release workflow checks the downloads on Ubuntu 24.04 x86-64 and macOS 15 on Apple Silicon. The source distribution supports a pinned offline build on either platform.

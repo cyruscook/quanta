@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # Rehearse installation using only release downloads in a temporary directory.
 set -euo pipefail
-if [[ $# != 2 ]]; then
-  echo 'Usage: verify-distribution ASSET_DIRECTORY VERSION' >&2
+if [[ $# != 3 ]]; then
+  echo 'Usage: verify-distribution ASSET_DIRECTORY VERSION PLATFORM' >&2
   exit 2
 fi
 assets=$(cd "$1" && pwd)
 version=$2
 : "${QUANTA_RENDERER_0_0_1:?Point to the verified historical renderer}"
-linux="quanta-$version-linux-x86_64"
+binary="quanta-$version-$3"
 source="quanta-$version-source"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-(cd "$assets" && sha256sum -c "$linux.tar.gz.sha256" "$source.tar.gz.sha256")
-tar -xzf "$assets/$linux.tar.gz" -C "$stage"
+(cd "$assets" && shasum -a 256 -c "$binary.tar.gz.sha256" "$source.tar.gz.sha256")
+tar -xzf "$assets/$binary.tar.gz" -C "$stage"
 tar -xzf "$assets/$source.tar.gz" -C "$stage"
-cmp "$assets/$source.tar.gz" "$stage/$linux/$source.tar.gz"
+cmp "$assets/$source.tar.gz" "$stage/$binary/$source.tar.gz"
 cd "$stage/$source"
-scripts/smoke-install "$stage/$linux" "$PWD"
+scripts/smoke-install "$stage/$binary" "$PWD"
 export CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="$stage/target"
 cargo build --workspace --frozen
