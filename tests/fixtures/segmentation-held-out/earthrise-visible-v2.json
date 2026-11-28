@@ -1,0 +1,80 @@
+{
+  "cases": [
+    {
+      "id": "earthrise-visible-v2",
+      "category": "small-subject",
+      "target": "The illuminated Earth, excluding the black sky and Moon horizon",
+      "source_url": "https://images-assets.nasa.gov/image/as08-14-2383/as08-14-2383~small.jpg",
+      "source_revision": "AS08-14-2383 small JPEG",
+      "asset_page": "https://images.nasa.gov/details/as08-14-2383",
+      "license": "Public domain (NASA image)",
+      "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "credit": "NASA / William Anders",
+      "minimum_iou": 0.8,
+      "source_sha256": "5b06f8c9fcb26361ea6cef61ed74d83f7afe8f06255248b9b8752c948169a568",
+      "input": "earthrise.png",
+      "reference": "earthrise-visible-v2-mask.png",
+      "normalized_request": {
+        "model": "cpu-point-v1",
+        "positive_points": [
+          [
+            177.5,
+            153.5
+          ],
+          [
+            193.5,
+            168.5
+          ]
+        ],
+        "negative_points": [
+          [
+            146.5,
+            153.5
+          ],
+          [
+            182.5,
+            242.5
+          ]
+        ],
+        "seed": 0
+      },
+      "dimensions": [
+        320,
+        320
+      ],
+      "input_sha256": "e437ef5da2089db1c89027232620908a218268cd4a40f44c268ac062be648740",
+      "reference_sha256": "74cfa231ad3dc88365689e1cd4a6f02dfc5970db600721a83b8f80cc837b2256",
+      "visible_label": {
+        "region": [
+          145,
+          136,
+          216,
+          194
+        ],
+        "minimum_rgb_maximum": 15
+      },
+      "original_id": "earthrise",
+      "original_reference_sha256": "509511ce426b713e3adcf242a47ca86dcaf9f3cc0bad43585df6f4f5ce8ea606",
+      "annotation_review": "The x/y grid was transcribed with a vertical offset: the visibly illuminated top begins at y=147, the registered trace crossed black sky at y=144, and the visible lower contour continues through y=183. Restrict the independent RGB maximum >15 test to an Earth-only box with no horizon. Pure black sky, unlit or occulted portions, and the lunar horizon are outside the visible subject.",
+      "approval": "Independent image-coordinate audit; original label, prompts and threshold retained as diagnostic evidence.",
+      "area_px": {
+        "original": 1257,
+        "corrected": 1352
+      },
+      "bounds_inclusive": {
+        "original": [
+          157,
+          144,
+          205,
+          179
+        ],
+        "corrected": [
+          157,
+          147,
+          205,
+          183
+        ]
+      }
+    }
+  ]
+}
