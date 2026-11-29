@@ -39,6 +39,7 @@ const state = {
   side: "b",
   sideBySide: false,
   fullscreenSide: null,
+  fullscreenPreview: null,
   fullTree: false,
   railParent: null,
   railOpen: !compact.matches,
@@ -132,7 +133,7 @@ function renderNotice() {
   const stale = storageStatus.state === "stale";
   if (reviewLinkError) {
     write("notice-message", errorMessage(reviewLinkError));
-  } else if (storageStatus.error?.code === "project_mismatch") {
+  } else if (reviewLink && storageStatus.error?.code === "project_mismatch") {
     write("notice-message", `This selection does not match ${reviewLink.name}. Choose the linked folder or a snapshot of it.`);
   } else if (permission) {
     write("notice-message", `Folder access needs to be restored. ${project ? "Showing the last readable project." : "Reconnect or import a snapshot."}`);
@@ -214,6 +215,8 @@ function useProject(project, status) {
   if (reviewLinkError || !matches || state.linkedRevisionMissing) {
     if (previous) {
       state.project = null;
+      state.selected = null;
+      state.baseline = null;
       if (state.fullscreenSide) closeFullscreen();
       clearPair();
       renderer.setProject(null);
@@ -596,6 +599,25 @@ function switchSide(side) {
   renderVisible();
 }
 
+function writeRevisionCaption(id, text, label) {
+  const labelId = `${id}-assigned`;
+  write(id, text);
+  write(labelId, label);
+  show(labelId, Boolean(label));
+  byId(labelId).title = label;
+}
+
+function renderRevisionReference(side, role, revision) {
+  const label = revision?.label?.trim() ?? "";
+  const reference = revision ? prefix(revision.id) : "—";
+  writeRevisionCaption(`name-${side}`, role, label);
+  write(`id-${side}`, reference);
+  byId(`id-${side}`).title = revision?.id ?? "";
+  byId(`view-${side}`).setAttribute("aria-label", [
+    side.toUpperCase(), role, label, revision ? `revision ${reference}` : "",
+  ].filter(Boolean).join(", "));
+}
+
 function renderReviewControls() {
   const revisions = availableRevisions();
   const selected = revisions[state.selected];
@@ -605,12 +627,8 @@ function renderReviewControls() {
   const isParent = Boolean(baseline && baseline.id === selected.parent);
   const isSaved = baseline?.id === head;
   const baselineText = [isParent ? "Parent" : "", isSaved ? "Saved" : ""].filter(Boolean).join(" / ");
-  write("name-a", baselineText || (baseline ? "Baseline" : "No baseline"));
-  write("name-b", selected.id === head ? "Selected · Saved" : "Selected");
-  write("id-a", baseline ? prefix(baseline.id) : "—");
-  write("id-b", prefix(selected.id));
-  byId("id-a").title = baseline?.id ?? "";
-  byId("id-b").title = selected.id;
+  renderRevisionReference("a", baselineText || (baseline ? "Baseline" : "No baseline"), baseline);
+  renderRevisionReference("b", selected.id === head ? "Selected · Saved" : "Selected", selected);
   byId("view-a").disabled = !baseline;
   byId("copy-a").disabled = !baseline;
   if (!baseline) state.sideBySide = false;
@@ -784,12 +802,24 @@ function clearPair() {
   state.pair = null;
   state.visible = null;
   clearMask();
+  clearFullscreenPreview();
   photo.replaceChildren();
   photo.hidden = true;
   for (const pane of [...Object.values(comparisonPanes), fullscreenPane]) {
     pane.photo.replaceChildren();
     pane.photo.hidden = true;
   }
+}
+
+function previewSlot(id, longEdge, frame) {
+  const canvas = make("canvas");
+  canvas.dataset.preview = "";
+  canvas.dataset.revision = id;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
+  drawFrame(canvas, frame);
+  const { width, height, receipt, source, reduced, fallbackReason } = frame;
+  return { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason }, longEdge };
 }
 
 function requestPair(force = false) {
@@ -825,18 +855,12 @@ function requestPair(force = false) {
     try {
       const frame = await renderer.render(id, { long_edge: longEdge }, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      const canvas = make("canvas");
-      canvas.dataset.preview = "";
-      canvas.dataset.revision = id;
-      canvas.setAttribute("role", "img");
-      canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
-      drawFrame(canvas, frame);
-      const { width, height, receipt, source, reduced, fallbackReason } = frame;
-      pair.slots[side] = { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason }, longEdge };
+      const slot = previewSlot(id, longEdge, frame);
+      pair.slots[side] = slot;
       const thumb = thumbSlots.get(id);
       if (thumb?.active && !thumb.done) {
         try {
-          thumbnailFromPreview(thumb, canvas, frame);
+          thumbnailFromPreview(thumb, slot.canvas, frame);
           thumb.active.abort();
         } catch {
           // Keep the worker thumbnail request if the browser could not resize the display canvas.
@@ -888,7 +912,7 @@ function renderImagePane(pane, side, slots) {
   const id = side === "a" ? state.baseline : state.selected;
   const candidate = slots?.[side];
   const slot = candidate?.id === id ? candidate : null;
-  const failure = state.pair?.errors[side];
+  const failure = slot ? null : state.pair?.errors[side];
   const loading = !state.pair?.settled && !failure && !slot;
   const message = previewFailure(id, failure) || (loading ? `Rendering ${prefix(id)}…` : "");
   if (slot) {
@@ -917,10 +941,11 @@ function renderComparison(slots, stale) {
   const parts = [];
   let loading = false;
   let failure = false;
+  for (const side of Object.keys(comparisonPanes)) {
+    renderPaneCaption(`comparison-caption-${side}`, side);
+  }
   for (const [side, pane] of Object.entries(comparisonPanes)) {
     const key = side.toUpperCase();
-    const id = byId(`id-${side}`).textContent;
-    write(`comparison-label-${side}`, `${key} · ${byId(`name-${side}`).textContent} · ${id}`);
     const result = renderImagePane(pane, side, slots);
     parts.push(`${key} · ${result.slot ? describePreview(result.slot) : result.message}`);
     loading ||= result.loading;
@@ -929,16 +954,29 @@ function renderComparison(slots, stale) {
   updatePreviewStatus(parts.join(" / "), failure ? "error" : loading ? "loading" : stale ? "stale" : "ready");
 }
 
+function renderPaneCaption(id, side) {
+  const role = byId(`name-${side}`).textContent;
+  const reference = byId(`id-${side}`).textContent;
+  const label = byId(`name-${side}-assigned`).textContent;
+  writeRevisionCaption(id, `${side.toUpperCase()} · ${role} · ${reference}`, label);
+}
+
+function fullscreenSide() {
+  return state.fullscreenSide === "a" && state.baseline ? "a" : "b";
+}
+
 function renderVisible() {
-  const { pair, side, storageStatus, fullscreenSide } = state;
+  const { pair, side, storageStatus } = state;
   const activeId = side === "a" ? state.baseline : state.selected;
   if (!activeId) return;
   const slots = pair?.refit && !pair.settled ? pair.refit : pair?.slots;
-  if (fullscreenSide) {
-    const viewingSide = fullscreenSide === "a" && !state.baseline ? "b" : fullscreenSide;
-    const id = viewingSide === "a" ? state.baseline : state.selected;
-    write("fullscreen-heading", `${viewingSide.toUpperCase()} · ${byId(`name-${viewingSide}`).textContent} · ${prefix(id)}`);
-    renderImagePane(fullscreenPane, viewingSide, slots);
+  if (state.fullscreenSide) {
+    const viewingSide = fullscreenSide();
+    renderPaneCaption("fullscreen-caption", viewingSide);
+    const preview = state.fullscreenPreview?.slot;
+    const revision = viewingSide === "a" ? state.baseline : state.selected;
+    const fullscreenSlots = preview?.id === revision ? { [viewingSide]: preview } : slots;
+    renderImagePane(fullscreenPane, viewingSide, fullscreenSlots);
     return;
   }
 
@@ -1027,10 +1065,39 @@ function layoutChanged() {
   resizeTimer = setTimeout(() => {
     if (!state.project) return;
     const edge = fitEdge();
+    if (state.fullscreenSide) {
+      requestFullscreenPreview(edge);
+      return;
+    }
     if (state.longEdge >= edge) return;
     state.longEdge = edge;
     requestPair();
   }, 240);
+}
+
+function clearFullscreenPreview() {
+  state.fullscreenPreview?.controller.abort();
+  state.fullscreenPreview = null;
+}
+
+function requestFullscreenPreview(longEdge) {
+  const id = fullscreenSide() === "a" ? state.baseline : state.selected;
+  const previous = state.fullscreenPreview;
+  if (longEdge <= state.longEdge || (previous?.id === id && previous.longEdge >= longEdge)) return;
+  clearFullscreenPreview();
+  const controller = new AbortController();
+  const slot = previous?.id === id ? previous.slot : null;
+  const request = { controller, id, longEdge, slot };
+  state.fullscreenPreview = request;
+  renderer.render(id, { long_edge: longEdge }, { signal: controller.signal })
+    .then((frame) => {
+      if (controller.signal.aborted) return;
+      request.slot = previewSlot(id, longEdge, frame);
+      renderVisible();
+    })
+    .catch(() => {
+      // The fitted review preview remains available if the larger frame fails.
+    });
 }
 
 function renderPanels() {
@@ -1100,6 +1167,7 @@ function closeFullscreen() {
 function finishFullscreen() {
   if (!fullscreenDialog.open) return;
   fullscreenDialog.close();
+  clearFullscreenPreview();
   state.fullscreenSide = null;
   nativeFullscreen = false;
   fullscreenPane.photo.replaceChildren();
@@ -1231,7 +1299,7 @@ async function downloadExport(event) {
   updateExportControls();
   try {
     const { bytes, receipt } = await renderer.exportImage(session.revision, options, { signal: controller.signal });
-    if (exportSession !== session) return;
+    if (exportSession !== session || !byId("export-dialog").open) return;
     const format = options.encoding.format;
     const url = URL.createObjectURL(new Blob([bytes], { type: exportFormats[format].type }));
     const link = make("a");
@@ -1263,7 +1331,7 @@ async function copyExport() {
   const { profile, encoding } = exportOptions();
   const request = {
     document: session.project.name, revision: session.revision,
-    settings: { profile }, encoding, destination: exportFilename(session, encoding.format),
+    profile, ...encoding, destination: exportFilename(session, encoding.format),
   };
   const message = "Use Quanta to export this revision at full resolution. Resolve the project and destination paths on this system.\n\n"
     + JSON.stringify(request, null, 2);

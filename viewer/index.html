@@ -34,7 +34,7 @@
     <div class="notice-actions">
       <button id="reconnect" type="button" hidden>Reconnect folder</button>
       <button id="select-source" type="button" hidden>Select source</button>
-      <button id="clear-review-link" type="button" hidden>Open a different project</button>
+      <button id="clear-review-link" type="button" hidden>Leave linked review</button>
     </div>
   </div>
 
@@ -80,13 +80,15 @@
         <div class="reference-group" role="group" aria-label="A/B comparison">
           <div class="reference" id="reference-a">
             <button id="view-a" class="reference-view" type="button" aria-label="A, view baseline" aria-pressed="false">
-              <span class="side-key" aria-hidden="true">A</span><span class="reference-text"><span id="name-a">Baseline</span><code id="id-a"></code></span>
+              <span class="side-key" aria-hidden="true">A</span>
+              <span class="reference-text"><span id="name-a">Baseline</span><span class="assigned-name" id="name-a-assigned" hidden></span><code id="id-a"></code></span>
             </button>
             <button id="copy-a" class="icon-button copy" type="button" aria-label="Copy A revision ID" title="Copy A revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
           </div>
           <div class="reference" id="reference-b">
             <button id="view-b" class="reference-view" type="button" aria-label="B, view selected revision" aria-pressed="true">
-              <span class="side-key" aria-hidden="true">B</span><span class="reference-text"><span id="name-b">Candidate</span><code id="id-b"></code></span>
+              <span class="side-key" aria-hidden="true">B</span>
+              <span class="reference-text"><span id="name-b">Candidate</span><span class="assigned-name" id="name-b-assigned" hidden></span><code id="id-b"></code></span>
             </button>
             <button id="copy-b" class="icon-button copy" type="button" aria-label="Copy B revision ID" title="Copy B revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
           </div>
@@ -106,14 +108,20 @@
         </div>
         <div class="comparison-photos" id="comparison-photos" aria-label="Side-by-side revision previews" role="group" hidden>
           <section class="comparison-pane" aria-labelledby="comparison-label-a">
-            <h2 id="comparison-label-a" class="pane-label"></h2>
+            <h2 id="comparison-label-a" class="pane-label">
+              <span id="comparison-caption-a"></span>
+              <span class="assigned-name" id="comparison-caption-a-assigned" hidden></span>
+            </h2>
             <div class="image-area" id="comparison-area-a">
               <div id="comparison-photo-a" class="photo" data-alpha="neutral" hidden></div>
               <p id="comparison-message-a" class="preview-message" role="status" hidden></p>
             </div>
           </section>
           <section class="comparison-pane" aria-labelledby="comparison-label-b">
-            <h2 id="comparison-label-b" class="pane-label"></h2>
+            <h2 id="comparison-label-b" class="pane-label">
+              <span id="comparison-caption-b"></span>
+              <span class="assigned-name" id="comparison-caption-b-assigned" hidden></span>
+            </h2>
             <div class="image-area" id="comparison-area-b">
               <div id="comparison-photo-b" class="photo" data-alpha="neutral" hidden></div>
               <p id="comparison-message-b" class="preview-message" role="status" hidden></p>
@@ -177,7 +185,10 @@
   <dialog id="fullscreen" class="fullscreen-dialog" aria-labelledby="fullscreen-heading">
     <div class="fullscreen-stage" id="fullscreen-stage">
       <header class="fullscreen-header">
-        <h2 id="fullscreen-heading" class="pane-label"></h2>
+        <h2 id="fullscreen-heading" class="pane-label">
+          <span id="fullscreen-caption"></span>
+          <span class="assigned-name" id="fullscreen-caption-assigned" hidden></span>
+        </h2>
         <button id="exit-fullscreen" type="button" autofocus>Exit fullscreen</button>
       </header>
       <div class="viewport" id="fullscreen-viewport" data-surround="neutral">

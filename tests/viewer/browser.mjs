@@ -287,6 +287,7 @@ async function review(page, project, screenshot, metrics) {
 }
 
 async function verifyDisplayModes(page, project) {
+  const original = await canvasData(page);
   const compare = page.locator('#side-by-side');
   const left = page.locator('#comparison-photo-a canvas');
   const right = page.locator('#comparison-photo-b canvas');
@@ -325,6 +326,14 @@ async function verifyDisplayModes(page, project) {
   if (['chromium', 'firefox'].includes(page.context().browser().browserType().name())) {
     await page.waitForFunction(() => document.fullscreenElement?.id === 'fullscreen-stage');
   }
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#fullscreen-photo canvas');
+    const area = document.querySelector('#fullscreen-area');
+    const bounds = Math.max(area.clientWidth, area.clientHeight);
+    const density = Math.min(2, window.devicePixelRatio || 1);
+    const edge = Math.max(192, Math.min(1984, Math.ceil(bounds * density / 64) * 64));
+    return canvas && Math.max(canvas.width, canvas.height) === edge;
+  });
   await fullscreen.getByRole('button', { name: 'Exit fullscreen' }).click();
   await fullscreen.waitFor({ state: 'hidden' });
   await left.waitFor();
@@ -348,6 +357,7 @@ async function verifyDisplayModes(page, project) {
   });
   await page.locator('#view-b').click();
   await frame(page, project.selected);
+  assert.deepEqual(await canvasData(page), original, 'Leaving fullscreen restores the ordinary review render');
   await page.locator('#compare-saved').click();
 }
 
@@ -373,6 +383,33 @@ async function verifyCopy(page, readClipboard, project) {
   assert.equal(await readClipboard(), project.selected);
 }
 
+async function verifyExport(page, project, options, directory) {
+  const { format, profile = 'srgb', bit_depth = 8, alpha_handling = 'auto',
+    compression = 'auto', metadata = 'color_only', jpeg_quality = 90 } = options;
+  await page.locator('#show-export').click();
+  await matches(page, '#export-revision', project.selected.slice(0, 7));
+  await page.locator('#export-format').selectOption(format);
+  if (format === 'tiff') await page.locator('#export-profile').selectOption(profile);
+  if (profile === 'srgb' && format !== 'jpeg') await page.locator('#export-depth').selectOption(String(bit_depth));
+  await page.locator('#export-alpha').selectOption(alpha_handling);
+  if (format === 'jpeg') await page.locator('#export-quality').fill(String(jpeg_quality));
+  else await page.locator('#export-compression').selectOption(compression);
+  await page.locator('#export-metadata').selectOption(metadata);
+  const download = page.waitForEvent('download', { timeout });
+  await page.locator('#download-export').click();
+  const output = await download;
+  const extension = { jpeg: 'jpg', png: 'png', tiff: 'tif' }[format];
+  assert.match(output.suggestedFilename(), new RegExp(`-${project.selected.slice(0, 7)}\\.${extension}$`));
+  const destination = join(directory, `native-${format}.${extension}`);
+  const native = cli(binary, 'export', { document: project.document, revision: project.selected, destination, ...options });
+  await matches(page, '#export-status', `Download started.*${native.frame.width} × ${native.frame.height}`);
+  const actual = await readFile(await output.path());
+  const expected = await readFile(destination);
+  assert.ok(actual.equals(expected), 'Browser and native export bytes diverged for ' + format);
+  await page.locator('#close-export').click();
+  return { format, width: native.frame.width, height: native.frame.height, bytes: actual.length };
+}
+
 async function snapshotFlow(browser, capability, url, project, location, screenshot, metrics) {
   const { context, verifyTraffic } = await browserContext(browser, url);
   try {
@@ -387,6 +424,18 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     metrics.openMs = Math.round(performance.now() - started);
     await review(page, project, screenshot, metrics);
     await verifyCopy(page, readClipboard, project);
+    await page.locator('#view-a').click();
+    await frame(page, project.saved);
+    const encodings = project.mask
+      ? [{ format: 'png', bit_depth: 16, compression: 'high' },
+        { format: 'tiff', profile: 'linear_srgb', bit_depth: 16, compression: 'deflate' }]
+      : [{ format: 'jpeg', jpeg_quality: 83, alpha_handling: 'composite_white', metadata: 'strip' }];
+    metrics.exports = [];
+    for (const encoding of encodings) {
+      metrics.exports.push(await verifyExport(page, project, encoding, location));
+    }
+    await page.locator('#view-b').click();
+    await frame(page, project.selected);
     assert.deepEqual(await fingerprintTree(initial), before, 'Snapshot review must leave every file unchanged');
 
     const [firstCollision] = project.collision ?? [];
@@ -537,10 +586,22 @@ async function liveFlow(browser, url, project, screenshot, metrics) {
     }
 
     const label = 'Lifted coastal highlights';
+    const savedLabel = 'Reference look';
     assert.equal(project.labelRevision(project.selected, label).label, label);
+    assert.equal(project.labelRevision(project.saved, savedLabel).label, savedLabel);
     await first.locator('#refresh').click();
     await matches(first, `.revision-card[data-revision="${project.selected}"] .revision-summary`, label);
     assert.equal((await canvasData(first)).digest, image.digest);
+    await matches(first, '#name-a-assigned', savedLabel);
+    await matches(first, '#name-b-assigned', label);
+    await first.locator('#side-by-side').click();
+    await matches(first, '#comparison-caption-a-assigned', savedLabel);
+    await matches(first, '#comparison-caption-b-assigned', label);
+    await first.locator('#fullscreen-view').click();
+    await matches(first, '#fullscreen-caption-assigned', label);
+    await first.locator('#exit-fullscreen').click();
+    await first.locator('#fullscreen').waitFor({ state: 'hidden' });
+    await first.locator('#view-b').click();
 
     const next = project.addFollowup();
     await first.bringToFront();
@@ -587,6 +648,23 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     await importSnapshot(page, folder);
     await frame(page, project.saved, { fallback: true });
     await page.locator('#select-source').waitFor();
+    await page.locator('#show-export').click();
+    await matches(page, '#export-status', /Select the original photograph/);
+    assert.ok(await page.locator('#download-export').isDisabled());
+    // Exercise the manual-copy path, which also keeps the full CLI request visible.
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => { throw new Error('Clipboard denied'); };
+    });
+    await page.locator('#copy-export').click();
+    const request = page.locator('#export-request');
+    await request.waitFor();
+    const [, json] = (await request.inputValue()).split('\n\n');
+    assert.deepEqual(JSON.parse(json), {
+      document: basename(project.document), revision: project.saved, profile: 'srgb', format: 'png',
+      bit_depth: 8, alpha_handling: 'auto', compression: 'auto', metadata: 'color_only',
+      destination: 'png16-' + project.saved.slice(0, 7) + '.png',
+    });
+    await page.locator('#close-export').click();
     await page.screenshot({ path: screenshot });
     await page.locator('#source-input').setInputFiles({
       name: basename(project.source), mimeType: 'image/png', buffer: Buffer.from('unrelated bytes'),
