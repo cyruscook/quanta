@@ -619,6 +619,13 @@ function requestPair(force = false) {
   previous?.controller.abort();
   const controller = new AbortController();
   const pair = { key, controller, slots: {}, errors: {}, settled: false };
+  const previousSlots = previous?.refit ?? previous?.slots;
+  const previousA = previousSlots?.a;
+  const previousB = previousSlots?.b;
+  if ((previousA?.id ?? null) === (baseline ?? null) && previousB?.id === selected
+      && previousB.longEdge < longEdge) {
+    pair.refit = previousSlots;
+  }
   state.pair = pair;
   renderVisible();
 
@@ -662,6 +669,7 @@ function requestPair(force = false) {
   void Promise.all([renderSide(side), renderSide(otherSide)]).then(() => {
     if (controller.signal.aborted || state.pair !== pair) return;
     pair.settled = true;
+    pair.refit = null;
     renderVisible();
   });
 }
@@ -680,7 +688,7 @@ function renderVisible() {
   if (!activeId) return;
   const { pair, side, storageStatus } = state;
   const failure = pair?.errors[side];
-  let slot = pair?.slots[side];
+  let slot = pair?.refit && !pair.settled ? pair.refit[side] : pair?.slots[side];
   if (pair?.settled && !slot && !state.visible) slot = pair.slots[side === "a" ? "b" : "a"];
   if (slot && state.visible !== slot) {
     clearMask();

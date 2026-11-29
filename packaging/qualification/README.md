@@ -21,3 +21,7 @@ The optimized acceptance command is `scripts/check-release`. It fetches checksum
 | Agentic benchmark | Golden reconstruction scoring | Run synthetic same-size image comparisons covering missed exact blacks and unintended clipping. [Manual benchmark](../../benchmarks/agentic-drive/README.md) |
 | Transports | Public requests and results, retry and recovery | Compare CLI and MCP to `schemas/v1/commands.json`; verify missing/corrupt blobs, write interruptions, permission errors, full disk, cancellation and retries. [Recovery](../../docs/RECOVERY.md) |
 | Release | Resource use, distribution and installation | Check per-operation budgets, bounded malformed inputs and RustSec advisories. Verify both downloaded archives, build offline, replace and relink the RAW library, then run new and historical workflows on the packaged binaries. [Distribution](../DISTRIBUTION.md) |
+
+## Browser rendering qualification
+
+`scripts/check-viewer-browser` compares browser frame receipts, float pixel digests and displayed SDR sRGB samples to native renders. The PNG decoder's nonstandard gamma path uses platform power functions. For the representative `gAMA=0.65` case, the frame receipt and every RGBA8 sample match, while the float pixel digest may vary across targets. Keep the recorded decoder identity for existing projects.

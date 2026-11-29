@@ -366,6 +366,7 @@ pub fn validate_geometry(recipe: &Recipe) -> QResult<()> {
     recipe.resolve_plan().map(|_| ())
 }
 
+/// Resolve the requested preview grid using the renderer's aspect-ratio rounding.
 pub fn output_dimensions(spec: &RenderSpec, geometry: &CanvasGeometry) -> QResult<(u32, u32)> {
     let (w, h) = (geometry.width, geometry.height);
     let aspect_dimension = |size: u32, numerator: u32, denominator: u32| {
