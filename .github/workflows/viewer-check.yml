@@ -1,10 +1,6 @@
 name: Check review viewer
 on:
   workflow_call:
-    inputs:
-      upload-pages-artifact:
-        type: boolean
-        default: false
 permissions:
   contents: read
 env:
@@ -49,14 +45,13 @@ jobs:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
         run: scripts/check-viewer-browser dist/viewer target/release/quanta
       - name: Upload the viewer for native Safari tests
-        if: inputs.upload-pages-artifact == false
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: safari-viewer
           path: dist/viewer
           if-no-files-found: error
       - name: Package the tested viewer for the draft release
-        if: github.ref_type == 'tag' && !inputs.upload-pages-artifact
+        if: github.ref_type == 'tag'
         run: |
           cd dist
           package="quanta-${GITHUB_REF_NAME#v}-viewer.zip"
@@ -64,7 +59,7 @@ jobs:
           unzip -t "$package"
           sha256sum "$package" > "$package.sha256"
       - name: Upload the draft viewer downloads
-        if: github.ref_type == 'tag' && !inputs.upload-pages-artifact
+        if: github.ref_type == 'tag'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: draft-viewer-downloads
@@ -73,8 +68,3 @@ jobs:
             dist/quanta-*-viewer.zip
             dist/quanta-*-viewer.zip.sha256
           if-no-files-found: error
-      - name: Upload the tested Pages viewer
-        if: inputs.upload-pages-artifact
-        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
-        with:
-          path: dist/viewer

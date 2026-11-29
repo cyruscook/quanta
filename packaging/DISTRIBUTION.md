@@ -37,7 +37,7 @@ gh release view "$tag" --json assets --jq '.assets[].name'
 
 In the repository's Pages settings, use GitHub Actions as the publishing source. If the `github-pages` environment limits deployment refs, allow version tags matching `v*`.
 
-Publishing a release triggers `viewer-pages.yml` for that release's commit. The workflow builds and tests the viewer under `/quanta/`, then deploys the tested application files. It checks the release version and commit in the live `version.json`. Drafts, pull requests and ordinary pushes leave the current Pages deployment in place. Published prereleases also trigger deployment. If deployment fails, rerun the workflow for that release.
+Publishing a release triggers `viewer-pages.yml` for that release's commit. The workflow downloads the viewer ZIP qualified by the tag checks. It verifies the published checksum and the embedded version and commit before deploying those exact files under `/quanta/`. It checks the release version and commit in the live `version.json`. Drafts, pull requests and ordinary pushes leave the current Pages deployment in place. Published prereleases also trigger deployment. If deployment fails, rerun the workflow for that release.
 
 ```sh
 gh run list --workflow viewer-pages.yml --branch "$tag" --commit "$commit" --event release

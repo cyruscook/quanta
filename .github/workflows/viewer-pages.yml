@@ -9,9 +9,31 @@ concurrency:
   cancel-in-progress: false
 jobs:
   viewer:
-    uses: ./.github/workflows/viewer-check.yml
-    with:
-      upload-pages-artifact: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the qualified viewer from the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+          test "$RELEASE_TAG" = "v$version"
+          name="quanta-$version-viewer.zip"
+          gh release download "$RELEASE_TAG" --dir dist --pattern "$name" --pattern "$name.sha256"
+          cd dist
+          sha256sum -c "$name.sha256"
+          unzip -q "$name"
+          jq -e --arg version "$version" --arg commit "$GITHUB_SHA" \
+            '.version == $version and .commit == $commit' viewer/version.json
+      - name: Upload the release files to Pages
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+        with:
+          path: dist/viewer
   deploy:
     needs: viewer
     runs-on: ubuntu-24.04
