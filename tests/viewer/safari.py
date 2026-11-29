@@ -80,6 +80,9 @@ def run():
 
     try:
         command(prefix + "/url", {"url": f"http://127.0.0.1:{server.server_port}/viewer/"})
+        until(lambda: evaluate("""
+          return !!document.querySelector('#version-welcome')?.textContent;
+        """), "the Viewer to finish initializing")
         manifest = json.loads(PROJECT.read_bytes())
         manifest["version"] = 2
         manifest["project_id"] = hashlib.sha256(PROJECT.read_bytes()).hexdigest()
