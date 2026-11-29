@@ -1,0 +1,42 @@
+name: Deploy the released review viewer
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  viewer:
+    uses: ./.github/workflows/viewer-check.yml
+    with:
+      upload-pages-artifact: true
+  deploy:
+    needs: viewer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy the tested viewer
+        id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+      - name: Verify the live release stamp
+        env:
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          for _ in {1..12}; do
+            if curl --fail --silent --show-error --max-time 10 "${PAGE_URL%/}/version.json?commit=$GITHUB_SHA" \
+              | jq -e --arg version "${GITHUB_REF_NAME#v}" --arg commit "$GITHUB_SHA" \
+                '.version == $version and .commit == $commit'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The live viewer has not reported the released version and commit." >&2
+          exit 1

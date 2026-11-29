@@ -1,26 +1,34 @@
 //! Source interpretation and export for verified RAW and raster codecs.
 
+#[cfg(feature = "native")]
 mod camera_dng;
+#[cfg(feature = "native")]
 mod color;
+#[cfg(feature = "native")]
 mod export;
+#[cfg(feature = "native")]
 mod linear_tiff;
 mod raster;
+#[cfg(feature = "native")]
 mod raw;
 
 use quanta_core::{Error, Interpretation, QResult};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "native")]
 use serde_json::{Value, json};
 
+#[cfg(feature = "native")]
 pub use color::ExportColor;
+#[cfg(feature = "native")]
 pub use export::{
     AlphaHandling, ExportCompression, ExportFormat, ExportOptions, ExportReceipt, MetadataPolicy,
-    encode, encoder_version, export, export_with_color, export_with_transfer, quantize_sample,
-    validate_encoding,
+    encode, encoder_version, export, export_with_color, export_with_transfer, validate_encoding,
 };
 
 const MAX_PIXELS: u64 = 64_000_000;
 pub(crate) const SRGB: &str = "srgb-v1";
 pub(crate) const LINEAR_SRGB: &str = "scene-linear-srgb-v1";
+#[cfg(feature = "native")]
 pub(crate) const DISPLAY_LINEAR_SRGB: &str = "display-linear-srgb-v1";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -101,17 +109,28 @@ pub fn decode(
     plane: Option<u32>,
     interpretation: Option<&str>,
 ) -> QResult<DecodedImage> {
-    if plane.unwrap_or_default() != 0 {
-        return Err(
-            Error::new("unsupported_plane", "The supported photographic plane is 0").field("plane"),
-        );
+    #[cfg(feature = "native")]
+    if bytes.starts_with(b"II\x2a\x00") || bytes.starts_with(b"MM\x00\x2a") {
+        check_plane(plane)?;
+        return raw::decode(bytes, interpretation);
     }
+    decode_raster(bytes, plane, interpretation, MAX_PIXELS)
+}
+
+/// Decode JPEG or PNG using the native source interpretation and a caller-supplied pixel limit.
+/// The limit is checked against the encoded dimensions before allocating decoded pixels.
+pub fn decode_raster(
+    bytes: &[u8],
+    plane: Option<u32>,
+    interpretation: Option<&str>,
+    max_pixels: u64,
+) -> QResult<DecodedImage> {
+    check_plane(plane)?;
+    let max_pixels = max_pixels.min(MAX_PIXELS);
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        raster::decode_png(bytes, interpretation)
+        raster::decode_png(bytes, interpretation, max_pixels)
     } else if bytes.starts_with(b"\xff\xd8") {
-        raster::decode_jpeg(bytes, interpretation)
-    } else if bytes.starts_with(b"II\x2a\x00") || bytes.starts_with(b"MM\x00\x2a") {
-        raw::decode(bytes, interpretation)
+        raster::decode_jpeg(bytes, interpretation, max_pixels)
     } else {
         Err(unsupported(
             "Input bytes do not identify a supported source format",
@@ -119,6 +138,16 @@ pub fn decode(
     }
 }
 
+fn check_plane(plane: Option<u32>) -> QResult<()> {
+    if plane.unwrap_or_default() != 0 {
+        return Err(
+            Error::new("unsupported_plane", "The supported photographic plane is 0").field("plane"),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "native")]
 pub fn codec_support() -> Value {
     json!({
         "input": [
@@ -142,9 +171,14 @@ pub fn codec_support() -> Value {
     })
 }
 
+#[cfg(feature = "native")]
 fn check_dimensions(width: u32, height: u32) -> QResult<usize> {
+    check_raster_dimensions(width, height, MAX_PIXELS)
+}
+
+fn check_raster_dimensions(width: u32, height: u32, max_pixels: u64) -> QResult<usize> {
     let count = u64::from(width) * u64::from(height);
-    if count == 0 || count > MAX_PIXELS {
+    if count == 0 || count > max_pixels {
         return Err(Error::new(
             "unsupported_dimensions",
             "Image dimensions lie outside the supported pixel limits",
@@ -152,9 +186,14 @@ fn check_dimensions(width: u32, height: u32) -> QResult<usize> {
         .field("dimensions")
         .detail("width", width)
         .detail("height", height)
-        .detail("max_pixels", MAX_PIXELS));
+        .detail("max_pixels", max_pixels));
     }
     Ok(count as usize)
+}
+
+/// Clamp and round a normalized sample to the integer range used by raster exports.
+pub fn quantize_sample(sample: f32, max_value: u16) -> u16 {
+    (sample.clamp(0.0, 1.0) * f32::from(max_value)).round() as u16
 }
 
 fn unsupported(message: impl Into<String>) -> Error {

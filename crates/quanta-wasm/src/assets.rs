@@ -1,0 +1,308 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use quanta_core::{
+    Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe, ResolvedPlan, Revision,
+    retouch_sample_revision,
+};
+
+use crate::{MAX_RASTER_BYTES, MAX_RENDER_BYTES, MAX_SOURCE_PIXELS, ViewerSource, memory_limit};
+
+const MAX_DEPENDENCY_DEPTH: usize = 64;
+
+#[derive(serde::Deserialize)]
+pub(super) struct Manifest {
+    pub version: u32,
+    pub source: ViewerSource,
+    pub head: String,
+    pub revisions: BTreeMap<String, Revision>,
+    #[serde(default)]
+    pub masks: BTreeMap<String, Mask>,
+    #[serde(default)]
+    frames: BTreeMap<String, Frame>,
+}
+
+pub(super) struct Dependencies<'a> {
+    manifest: &'a Manifest,
+    fingerprint: String,
+    icc_digest: Option<&'a str>,
+    pub recipes: BTreeMap<String, Recipe>,
+    pub rasters: BTreeMap<String, u64>,
+    mask_pins: BTreeMap<String, MaskPins>,
+    active_revisions: BTreeSet<String>,
+    active_masks: BTreeSet<String>,
+    luminance: BTreeSet<String>,
+    retouch: BTreeSet<(String, String)>,
+    scratch_bytes_per_pixel: u64,
+}
+
+struct MaskPins {
+    digests: BTreeSet<String>,
+    upstream_digests: BTreeSet<String>,
+}
+
+impl<'a> Dependencies<'a> {
+    pub fn new(manifest: &'a Manifest, icc_digest: Option<&'a str>) -> Self {
+        Self {
+            manifest,
+            fingerprint: manifest.source.identity.fingerprint(),
+            icc_digest,
+            recipes: BTreeMap::new(),
+            rasters: BTreeMap::new(),
+            mask_pins: BTreeMap::new(),
+            active_revisions: BTreeSet::new(),
+            active_masks: BTreeSet::new(),
+            luminance: BTreeSet::new(),
+            retouch: BTreeSet::new(),
+            scratch_bytes_per_pixel: 0,
+        }
+    }
+
+    pub fn add_revision(&mut self, id: &str, depth: usize) -> QResult<()> {
+        if self.recipes.contains_key(id) {
+            return Ok(());
+        }
+        check_depth(depth)?;
+        if !self.active_revisions.insert(id.to_owned()) {
+            return Err(
+                Error::new("revision_cycle", "A working revision depends on itself")
+                    .field("revision")
+                    .detail("revision", id),
+            );
+        }
+        let revision = self.manifest.revisions.get(id).ok_or_else(|| {
+            Error::new(
+                "revision_not_found",
+                "Revision is unavailable in this document",
+            )
+            .field("revision")
+            .detail("revision", id)
+        })?;
+        let recipe = &revision.recipe;
+        let canonical = Revision::new(revision.parent.clone(), recipe.clone());
+        if canonical.id != id
+            || revision.id != id
+            || canonical.recipe_digest != revision.recipe_digest
+        {
+            return Err(Error::new(
+                "revision_digest_mismatch",
+                "Revision contents differ from their recorded identity",
+            )
+            .field("revision")
+            .detail("revision", id));
+        }
+        recipe.require_renderer()?;
+        if recipe.source != self.manifest.source.identity {
+            return Err(
+                Error::new("source_mismatch", "Revision belongs to a different source")
+                    .field("revision")
+                    .detail("revision", id),
+            );
+        }
+        if let Some(profile) = self.icc_digest {
+            require_pin(recipe, id, profile)?;
+        }
+        for node in &recipe.operations {
+            if let Some(mask) = &node.mask {
+                self.add_mask(mask, depth + 1)?;
+                let pins = &self.mask_pins[mask];
+                let upstream = pins
+                    .upstream_digests
+                    .iter()
+                    .filter(|_| recipe.renderer_version == RENDERER_VERSION);
+                for pin in pins.digests.iter().chain(upstream) {
+                    require_pin(recipe, id, pin).map_err(|error| error.node(&node.id))?;
+                }
+            }
+            if let Some(sample) = retouch_sample_revision(node) {
+                self.add_revision(sample, depth + 1)?;
+                require_pin(recipe, id, &self.manifest.revisions[sample].recipe_digest)
+                    .map_err(|error| error.node(&node.id))?;
+                self.retouch
+                    .insert((sample.to_owned(), recipe.baseline.working_space.clone()));
+            }
+            let scratch = match node.kind.as_str() {
+                "denoise" => 32,
+                "clone" | "heal" | "lens_chromatic_aberration" => 16,
+                _ => 0,
+            };
+            self.scratch_bytes_per_pixel = self.scratch_bytes_per_pixel.max(scratch);
+        }
+        self.active_revisions.remove(id);
+        self.recipes.insert(id.to_owned(), recipe.clone());
+        Ok(())
+    }
+
+    pub fn add_mask(&mut self, id: &str, depth: usize) -> QResult<()> {
+        if self.mask_pins.contains_key(id) {
+            return Ok(());
+        }
+        check_depth(depth)?;
+        if !self.active_masks.insert(id.to_owned()) {
+            return Err(
+                Error::new("mask_cycle", "The mask definition contains a cycle")
+                    .field("mask")
+                    .detail("mask", id),
+            );
+        }
+        let mask = self.manifest.masks.get(id).ok_or_else(|| {
+            Error::new("mask_not_found", "The document does not retain this mask")
+                .field("mask")
+                .detail("mask", id)
+        })?;
+        let frame = self.manifest.frames.get(&mask.frame).ok_or_else(|| {
+            Error::new(
+                "frame_mismatch",
+                "The document does not retain the mask observation frame",
+            )
+            .field("mask")
+            .detail("mask", id)
+            .detail("frame", mask.frame.as_str())
+        })?;
+        if mask.source_fingerprint != self.fingerprint
+            || frame.source_fingerprint != self.fingerprint
+        {
+            return Err(
+                Error::new("frame_mismatch", "Mask belongs to a different source")
+                    .field("mask")
+                    .detail("mask", id),
+            );
+        }
+        let canonical = quanta_render::create_mask(frame, mask.kind.clone())?;
+        if canonical != *mask || canonical.id != id {
+            return Err(Error::new(
+                "mask_digest_mismatch",
+                "Mask contents differ from their recorded identity",
+            )
+            .field("mask")
+            .detail("mask", id));
+        }
+
+        let mut pins = MaskPins {
+            digests: BTreeSet::from([id.to_owned()]),
+            upstream_digests: BTreeSet::new(),
+        };
+        match &mask.kind {
+            MaskKind::Combine { left, right, .. } => {
+                for child in [left, right] {
+                    self.add_mask(child, depth + 1)?;
+                    let child_pins = &self.mask_pins[child];
+                    pins.digests.extend(child_pins.digests.iter().cloned());
+                    pins.upstream_digests
+                        .extend(child_pins.upstream_digests.iter().cloned());
+                }
+            }
+            MaskKind::LuminanceRange {
+                upstream_revision, ..
+            } => {
+                self.add_revision(upstream_revision, depth + 1)?;
+                self.luminance.insert(upstream_revision.clone());
+                pins.upstream_digests.insert(
+                    self.manifest.revisions[upstream_revision]
+                        .recipe_digest
+                        .clone(),
+                );
+            }
+            MaskKind::Raster {
+                digest,
+                width,
+                height,
+            } => {
+                let pixels = u64::from(*width) * u64::from(*height);
+                if pixels > MAX_SOURCE_PIXELS {
+                    return Err(
+                        memory_limit("Raster coverage exceeds the browser pixel limit")
+                            .field("mask")
+                            .detail("mask", id)
+                            .detail("digest", digest.as_str()),
+                    );
+                }
+                if let Some(prior) = self.rasters.insert(digest.clone(), pixels)
+                    && prior != pixels
+                {
+                    return Err(Error::new(
+                        "invalid_mask_data",
+                        "Raster coverage has inconsistent recorded dimensions",
+                    )
+                    .field("mask")
+                    .detail("digest", digest.as_str()));
+                }
+                pins.digests.insert(digest.clone());
+            }
+            _ => {}
+        }
+        self.active_masks.remove(id);
+        self.mask_pins.insert(id.to_owned(), pins);
+        Ok(())
+    }
+
+    pub fn check_memory(
+        &self,
+        plan: &ResolvedPlan,
+        output_pixels: u64,
+        coverage_only: bool,
+    ) -> QResult<()> {
+        // Bound the float raster set and the largest simultaneous buffers in the scalar pipeline.
+        let raster_bytes: u64 = self.rasters.values().map(|pixels| pixels * 4).sum();
+        let source_pixels = u64::from(plan.source_grid.width) * u64::from(plan.source_grid.height);
+        let resident = raster_bytes
+            + source_pixels
+                * (16 + self.retouch.len() as u64 * 16 + self.luminance.len() as u64 * 4);
+        let geometry = &plan.geometry;
+        let geometry_peak = if geometry.explicit_map && !coverage_only {
+            geometry
+                .map
+                .steps
+                .iter()
+                .map(|step| {
+                    let size = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
+                    size(step.input) + size(step.output)
+                })
+                .max()
+                .unwrap_or(0)
+                .max(u64::from(geometry.width) * u64::from(geometry.height) + output_pixels)
+                * 16
+        } else {
+            0
+        };
+        let develop_peak = if coverage_only && self.luminance.is_empty() {
+            0
+        } else {
+            let working_planes = 1 + u64::from(!self.luminance.is_empty() && !coverage_only);
+            source_pixels * (16 * working_planes + self.scratch_bytes_per_pixel)
+        };
+        let output_peak = (source_pixels * 16 + output_pixels * 16).max(output_pixels * 48);
+        let estimate = resident + geometry_peak.max(develop_peak).max(output_peak);
+        if raster_bytes > MAX_RASTER_BYTES || estimate > MAX_RENDER_BYTES {
+            return Err(memory_limit(
+                "The candidate's working buffers exceed the browser memory limit",
+            )
+            .field("resolution")
+            .detail("estimated_bytes", estimate)
+            .detail("max_bytes", MAX_RENDER_BYTES));
+        }
+        Ok(())
+    }
+}
+
+fn require_pin(recipe: &Recipe, id: &str, digest: &str) -> QResult<()> {
+    if !recipe.dependencies.contains(digest) {
+        return Err(Error::new(
+            "dependency_digest_mismatch",
+            "The revision does not pin its recorded dependency",
+        )
+        .field("revision")
+        .detail("revision", id)
+        .detail("digest", digest));
+    }
+    Ok(())
+}
+
+fn check_depth(depth: usize) -> QResult<()> {
+    if depth >= MAX_DEPENDENCY_DEPTH {
+        return Err(
+            memory_limit("The revision dependency chain exceeds the browser limit")
+                .field("revision"),
+        );
+    }
+    Ok(())
+}

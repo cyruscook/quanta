@@ -39,6 +39,12 @@ The following request bodies work with either transport. Substitute actual files
 
    To inspect a before-and-after pair, call `compare` with `revision` set to `BASE`, `other_revision` set to `CANDIDATE`, and `mode` set to `aligned`. Use `measure` on a named revision when the edit calls for numerical evidence.
 
+## Review a candidate with someone
+
+The reviewer can open the same local document in the [Quanta viewer](https://cyruscook.github.io/quanta/). Ask them to copy a revision ID when a request refers to a particular side of a comparison. Use that full ID as `base_revision` to branch from the intended candidate. Live folders pick up edits on refresh. For a snapshot, the reviewer reimports the directory. Save only when asked, using the observed head as `expected_head`.
+
+To make a preview available when the browser cannot render a candidate, run the native `render` command on that revision with a suitable `long_edge` such as 1600 and the default sRGB profile. Quanta records the clean full-image preview in the document’s cache with its revision and renderer version. Keep the cache in a snapshot if the reviewer needs these previews.
+
 ## Make a local adjustment
 
 Use the frame ID from the preview on which you chose the region. Coordinates are continuous pixels measured from the upper-left edge of that frame, with the first pixel center at (0.5, 0.5). A cropped preview has its own local coordinates.

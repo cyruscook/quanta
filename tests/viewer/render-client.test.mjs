@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { drawFrame, RenderClient } from '../../viewer/render-client.js';
+
+const [A, B, C, D, BLOB, MASK] = ['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => letter.repeat(64));
+const RGBA = [25, 50, 75, 255];
+const NATIVE_FRAME = { id: A, revision: A, width: 1, height: 1 };
+const RENDERER = '2.0.0';
+
+function fakeWorker(t, { failRender, needBlob = false } = {}) {
+  const original = globalThis.Worker;
+  const calls = [];
+  let count = 0;
+  globalThis.Worker = class extends EventTarget {
+    #terminated = false;
+    #hasBlob = false;
+
+    constructor() {
+      super();
+      count += 1;
+    }
+
+    postMessage({ id, type, payload }, transfer) {
+      const input = structuredClone(payload, { transfer });
+      queueMicrotask(() => {
+        if (this.#terminated) return;
+        const response = { id };
+        if (type === 'render') {
+          const { revision, settings } = JSON.parse(input.requestJson);
+          calls.push(revision);
+          if (failRender) {
+            response.error = failRender;
+          } else if (needBlob && revision === B && !this.#hasBlob) {
+            response.error = { code: 'missing_dependency', message: 'Requires mask', details: { digest: BLOB } };
+          } else {
+            response.result = {
+              width: 1, height: 1, pixels: new Uint8ClampedArray(RGBA),
+              receipt: {
+                frame: { revision },
+                settings: { renderer_version: RENDERER, profile: 'srgb', overlay: settings.overlay ?? null,
+                  coverage: settings.coverage ?? null },
+              },
+            };
+          }
+        } else {
+          calls.push(type);
+          if (type === 'blob') this.#hasBlob = true;
+          if (type === 'preview') response.result = { pixels: new Uint8ClampedArray(RGBA) };
+        }
+        this.dispatchEvent(new MessageEvent('message', { data: response }));
+      });
+    }
+
+    terminate() { this.#terminated = true; }
+  };
+  t.after(() => { globalThis.Worker = original; });
+  return { calls, count: () => count };
+}
+
+function projectFixture({ state = 'ready', readSource, readBlob, readPreview } = {}) {
+  const revision = { recipe: { renderer_version: RENDERER } };
+  return {
+    key: 'test-project', source: { state }, manifestText: '{}',
+    manifest: {
+      source: { identity: { digest: BLOB } },
+      revisions: { [A]: revision, [B]: revision, [C]: revision, [D]: revision },
+      frames: { [A]: NATIVE_FRAME },
+    },
+    reader: {
+      readSource: readSource ?? (async () => new ArrayBuffer(2)),
+      readBlob: readBlob ?? (async () => new ArrayBuffer(1)),
+      readPreview: readPreview ?? (async () => ({
+        bytes: new ArrayBuffer(2),
+        receipt: { width: 1, height: 1, renderer_version: RENDERER, revision: A, frame: A, profile: 'srgb-v1' },
+      })),
+    },
+  };
+}
+
+test('display jobs overtake queued thumbnails and render dependencies on demand', async (t) => {
+  const worker = fakeWorker(t, { needBlob: true });
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  let blobReads = 0;
+  const project = projectFixture({ readBlob: async (id) => {
+    assert.equal(id, BLOB);
+    blobReads += 1;
+    return new ArrayBuffer(1);
+  } });
+  client.setProject(project);
+
+  const aborted = new AbortController();
+  const first = client.render(A, {}, { priority: 'thumbnail' });
+  const second = client.render(B, {}, { priority: 'thumbnail' });
+  const skipped = assert.rejects(client.render(C, {}, { signal: aborted.signal }), { name: 'AbortError' });
+  const display = client.render(D);
+  const duplicate = client.render(D);
+  aborted.abort();
+
+  const [firstFrame, blobFrame, displayFrame, duplicateFrame] = await Promise.all([first, second, display, duplicate]);
+  await skipped;
+  assert.strictEqual(displayFrame, duplicateFrame);
+  assert.equal(firstFrame.source, 'wasm');
+  assert.equal(blobFrame.receipt.frame.revision, B);
+  assert.equal(blobReads, 1);
+  assert.deepEqual(worker.calls, ['open', 'manifest', A, D, B, 'blob', B]);
+
+  client.setProject({
+    ...project, manifestText: '{"head":"updated"}',
+    manifest: { ...project.manifest, revisions: { ...project.manifest.revisions, [MASK]: project.manifest.revisions[A] } },
+  });
+  assert.strictEqual(await client.render(A), firstFrame);
+  await client.render(MASK);
+  assert.deepEqual(worker.calls.slice(-2), ['manifest', MASK]);
+  assert.equal(worker.count(), 1);
+});
+
+test('a late source read from a closed project cannot replace the new worker source', async (t) => {
+  const worker = fakeWorker(t);
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const original = Promise.withResolvers();
+  client.setProject(projectFixture({ readSource: () => original.promise }));
+  const first = assert.rejects(client.render(A), { name: 'AbortError' });
+  const queued = assert.rejects(client.render(B), { name: 'AbortError' });
+  client.setProject({ ...projectFixture(), key: 'another-project' });
+  const current = client.render(C);
+  original.resolve(new ArrayBuffer(3));
+  await Promise.all([first, queued, current]);
+  assert.deepEqual(worker.calls, ['open', 'manifest', C]);
+});
+
+test('a verified native preview retains its own geometry and cannot substitute for a mask', async (t) => {
+  const worker = fakeWorker(t);
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  client.setProject(projectFixture({ state: 'missing' }));
+
+  const frame = await client.render(A, { long_edge: 32 });
+  assert.equal(frame.source, 'native');
+  assert.equal(frame.reduced, true);
+  assert.equal(frame.fallbackReason.code, 'source_missing');
+  assert.strictEqual(frame.receipt.frame, NATIVE_FRAME);
+  assert.deepEqual([...frame.pixels], RGBA);
+  await assert.rejects(client.render(A, { coverage: MASK }), { code: 'source_missing' });
+  assert.deepEqual(worker.calls, ['preview']);
+});
+
+test('an unusable native preview leaves the original capability error visible', async (t) => {
+  fakeWorker(t, { failRender: { code: 'renderer_unavailable', message: 'Renderer 1.2.3 is required' } });
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const unreadable = Object.assign(new Error('Digest mismatch'), { code: 'preview_digest_mismatch' });
+  client.setProject(projectFixture({ readPreview: async () => { throw unreadable; } }));
+  await assert.rejects(client.render(A), {
+    code: 'renderer_unavailable', message: 'Renderer 1.2.3 is required',
+    details: { preview_code: 'preview_digest_mismatch', preview_message: 'Digest mismatch' },
+  });
+});
+
+test('canvas presentation requests and verifies sRGB pixels', (t) => {
+  const original = globalThis.ImageData;
+  const pixels = new Uint8ClampedArray(RGBA);
+  const frame = { pixels, width: 1, height: 1 };
+  globalThis.ImageData = class {
+    constructor(data, width, height, { colorSpace }) {
+      assert.strictEqual(data, pixels);
+      assert.deepEqual([width, height, colorSpace], [1, 1, 'srgb']);
+      this.colorSpace = colorSpace;
+    }
+  };
+  t.after(() => { globalThis.ImageData = original; });
+  let drawn = false;
+  const canvas = {
+    getContext(type, options) {
+      assert.deepEqual([type, options], ['2d', { alpha: true, colorSpace: 'srgb' }]);
+      return { getContextAttributes: () => ({ colorSpace: 'srgb' }), putImageData: () => { drawn = true; } };
+    },
+  };
+  drawFrame(canvas, frame);
+  assert.equal(drawn, true);
+  assert.throws(() => drawFrame({ getContext: () => ({ getContextAttributes: () => ({ colorSpace: 'display-p3' }) }) }, frame),
+    { code: 'color_space_unavailable' });
+});

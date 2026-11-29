@@ -4,9 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["native"]
+native = ["quanta-io/native"]
+
 [dependencies]
 quanta-core = { path = "../quanta-core" }
-quanta-io = { path = "../quanta-io" }
+quanta-io = { path = "../quanta-io", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true

@@ -1,0 +1,145 @@
+const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
+const MAX_BLOB_BYTES = 24_000_000;
+const MAX_FRAME_PIXELS = 4_000_000;
+const MAX_FRAME_EDGE = 4096;
+
+let modulePromise;
+let renderer;
+let decodeMs;
+
+function renderError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function loadModule() {
+  modulePromise ??= import('./wasm/quanta_wasm.js')
+    .then(async (bindings) => ({ bindings, wasm: await bindings.default() }))
+    .catch(() => {
+      throw renderError('wasm_unavailable', 'The Quanta browser renderer could not load.');
+    });
+  return modulePromise;
+}
+
+function bytesWithin(buffer, limit, code, message) {
+  if (!(buffer instanceof ArrayBuffer) || !buffer.byteLength || buffer.byteLength > limit) {
+    throw renderError(code, message);
+  }
+  return new Uint8Array(buffer);
+}
+
+function errorReceipt(error) {
+  const message = error?.message ?? String(error);
+  // wasm-bindgen exposes the serialized Quanta error as Error.message.
+  if (message.startsWith('{')) {
+    try {
+      const receipt = JSON.parse(message);
+      if (typeof receipt.code === 'string' && typeof receipt.message === 'string') return receipt;
+    } catch {
+      // Fall back to the JavaScript error below.
+    }
+  }
+  return {
+    code: typeof WebAssembly === 'object' && error instanceof WebAssembly.RuntimeError
+      ? 'wasm_runtime' : error?.code ?? 'render_failed',
+    message,
+  };
+}
+
+function validateFrame(width, height, pixels) {
+  if (!Number.isSafeInteger(width) || width < 1 || width > MAX_FRAME_EDGE
+      || !Number.isSafeInteger(height) || height < 1 || height > MAX_FRAME_EDGE
+      || width * height > MAX_FRAME_PIXELS || pixels.byteLength !== width * height * 4) {
+    throw renderError('invalid_frame', 'The renderer returned invalid display dimensions.');
+  }
+}
+
+async function openSource({ sourceJson, sourceBytes }) {
+  const bytes = bytesWithin(sourceBytes, MAX_SOURCE_BYTES, 'source_size_limit',
+    'This source exceeds the 128 MiB browser input limit.');
+  const { bindings } = await loadModule();
+  renderer?.free();
+  renderer = undefined;
+  const started = performance.now();
+  renderer = new bindings.ViewerRenderer(sourceJson, bytes);
+  decodeMs = performance.now() - started;
+}
+
+async function renderFrame({ requestJson }) {
+  const { wasm } = await loadModule();
+  const started = performance.now();
+  const frame = renderer.render(requestJson);
+  try {
+    const receipt = JSON.parse(frame.receipt);
+    const pixels = frame.takePixels();
+    const { width, height } = receipt.frame;
+    validateFrame(width, height, pixels);
+    return {
+      receipt,
+      pixels: new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength),
+      width,
+      height,
+      timings: {
+        decodeMs,
+        renderMs: performance.now() - started,
+        wasmMemoryBytes: wasm.memory.buffer.byteLength,
+      },
+    };
+  } finally {
+    frame.free();
+  }
+}
+
+async function decodePreview({ previewBytes, width, height }) {
+  const bytes = bytesWithin(previewBytes, MAX_BLOB_BYTES, 'invalid_preview',
+    'The indexed native preview exceeds the browser input limit.');
+  if (!Number.isSafeInteger(width) || width < 1 || width > MAX_FRAME_EDGE
+      || !Number.isSafeInteger(height) || height < 1 || height > MAX_FRAME_EDGE
+      || width * height > MAX_FRAME_PIXELS) {
+    throw renderError('invalid_preview', 'The indexed native preview dimensions exceed the browser limit.');
+  }
+  const module = await loadModule().catch((error) => {
+    if (error.code === 'wasm_unavailable') return null;
+    throw error;
+  });
+  if (module) {
+    const pixels = module.bindings.decodePreview(bytes, width, height);
+    validateFrame(width, height, pixels);
+    return { pixels: new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength) };
+  }
+
+  // The indexed digest already verified these bytes. Bound PNG decode by checking IHDR first.
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.byteLength < 33 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a
+      || header.getUint32(8) !== 13 || header.getUint32(12) !== 0x49484452
+      || header.getUint32(16) !== width || header.getUint32(20) !== height
+      || bytes[24] !== 8 || ![2, 6].includes(bytes[25])) {
+    throw renderError('invalid_preview', 'The indexed native preview is not a matching RGB or RGBA PNG.');
+  }
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
+    premultiplyAlpha: 'none',
+  });
+  if (bitmap.width !== width || bitmap.height !== height) {
+    bitmap.close();
+    throw renderError('invalid_preview', 'The indexed native preview dimensions did not match.');
+  }
+  return { bitmap };
+}
+
+const handlers = {
+  open: openSource,
+  manifest: ({ manifestText }) => renderer.setManifest(manifestText),
+  blob: ({ digest, blobBytes }) => renderer.addBlob(digest, bytesWithin(blobBytes, MAX_BLOB_BYTES,
+    'dependency_size_limit', 'A render dependency exceeds the 24 MB browser input limit.')),
+  render: renderFrame,
+  preview: decodePreview,
+};
+
+self.onmessage = async ({ data: { id, type, payload } }) => {
+  try {
+    const result = await handlers[type](payload);
+    const transfer = result?.pixels ? [result.pixels.buffer] : result?.bitmap ? [result.bitmap] : [];
+    self.postMessage({ id, result }, transfer);
+  } catch (error) {
+    self.postMessage({ id, error: errorReceipt(error) });
+  }
+};

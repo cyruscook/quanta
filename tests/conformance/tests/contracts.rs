@@ -978,3 +978,43 @@ fn assert_region_pixels(width: usize, height: usize, expected: &[u8], actual: &[
         directory.display()
     );
 }
+
+#[tokio::test]
+async fn native_preview_receipt_keeps_the_last_clean_whole_image() {
+    let temp = tempfile::tempdir().unwrap();
+    let doc = temp.path().join("preview.quanta");
+    let env = ProcessEnvironment::default();
+    let project = open_chart(Transport::Cli, &doc, &env).await;
+    let revision = project["head"].as_str().unwrap();
+    let render = |settings: Value| {
+        let mut args = json!({ "document": doc, "revision": revision });
+        args.as_object_mut()
+            .unwrap()
+            .extend(settings.as_object().unwrap().clone());
+        Transport::Cli.call(Command::Render, args, &env)
+    };
+    let full = render(json!({})).await.success();
+    let receipt = doc.join("cache").join(format!("preview-{revision}.json"));
+    let original = fs::read(&receipt).unwrap();
+    let index: Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(index["version"], 1);
+    assert_eq!(index["revision"], revision);
+    assert_eq!(index["digest"], full["preview"]["digest"]);
+    assert_eq!(
+        index["renderer_version"],
+        full["settings"]["renderer_version"]
+    );
+    assert_eq!(index["frame"], full["frame"]["id"]);
+    assert_eq!(
+        index["source_fingerprint"],
+        full["frame"]["source_fingerprint"]
+    );
+    assert_eq!(
+        index["digest"],
+        sha256(&fs::read(full["preview"]["path"].as_str().unwrap()).unwrap())
+    );
+    render(json!({"region":{"x":0,"y":0,"width":1,"height":1}}))
+        .await
+        .success();
+    assert_eq!(fs::read(receipt).unwrap(), original);
+}

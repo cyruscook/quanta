@@ -1,0 +1,80 @@
+name: Check review viewer
+on:
+  workflow_call:
+    inputs:
+      upload-pages-artifact:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned WebAssembly tools
+        run: |
+          rustup target add wasm32-unknown-unknown
+          name=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$name.tar.gz" \
+            --output "$name.tar.gz"
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $name.tar.gz" | sha256sum -c
+          tar -xzf "$name.tar.gz" "$name/wasm-bindgen"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - name: Install the browser test tools
+        run: |
+          npm ci --prefix tests/viewer
+          tests/viewer/node_modules/.bin/playwright install --with-deps chrome msedge firefox webkit
+      - name: Build tagged application and native fixture tools
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            export QUANTA_VIEWER_TAG="$GITHUB_REF_NAME"
+          fi
+          scripts/build-viewer
+          cargo build --locked -p quanta-cli
+      - name: Verify project storage and worker behavior
+        run: node --test tests/viewer/*.test.mjs
+      - name: Smoke test under the GitHub Pages project path
+        env:
+          QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
+        run: scripts/check-viewer-browser dist/viewer target/debug/quanta
+      - name: Upload the viewer for native Safari tests
+        if: inputs.upload-pages-artifact == false
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: safari-viewer
+          path: dist/viewer
+          if-no-files-found: error
+      - name: Package the tested viewer for the draft release
+        if: github.ref_type == 'tag' && !inputs.upload-pages-artifact
+        run: |
+          cd dist
+          package="quanta-${GITHUB_REF_NAME#v}-viewer.zip"
+          zip -q -X -r "$package" viewer
+          unzip -t "$package"
+          sha256sum "$package" > "$package.sha256"
+      - name: Upload the draft viewer downloads
+        if: github.ref_type == 'tag' && !inputs.upload-pages-artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: draft-viewer-downloads
+          compression-level: 0
+          path: |
+            dist/quanta-*-viewer.zip
+            dist/quanta-*-viewer.zip.sha256
+          if-no-files-found: error
+      - name: Upload the tested Pages viewer
+        if: inputs.upload-pages-artifact
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+        with:
+          path: dist/viewer

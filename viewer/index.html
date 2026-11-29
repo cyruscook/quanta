@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Quanta Viewer</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23252525'/%3E%3Ccircle cx='19' cy='19' r='9' fill='none' stroke='%23e6e6e6' stroke-width='2'/%3E%3Cpath d='m23 23 8 8' stroke='%23e6e6e6' stroke-width='2'/%3E%3C/svg%3E">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Quanta Viewer home"><span class="brand-mark" aria-hidden="true"></span>Quanta <span class="brand-subtitle">Viewer</span></a>
+    <div class="project-context" id="project-context" hidden>
+      <h1 id="project-name"></h1>
+      <span id="project-mode" class="mode"></span>
+    </div>
+    <div class="top-indicator" id="update-status" role="status" aria-live="polite"></div>
+    <div class="top-actions">
+      <button id="open-folder" type="button" hidden>Open folder</button>
+      <button id="import-snapshot" type="button" hidden>Import snapshot</button>
+      <button id="refresh" type="button" hidden>Refresh</button>
+      <button id="show-help" type="button" aria-label="Viewer help" class="icon-button">?</button>
+    </div>
+  </header>
+
+  <input id="snapshot-input" type="file" webkitdirectory multiple hidden>
+  <input id="source-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" hidden>
+
+  <div class="notice" id="notice" hidden>
+    <span id="notice-message" role="alert"></span>
+    <div class="notice-actions">
+      <button id="reconnect" type="button" hidden>Reconnect folder</button>
+      <button id="select-source" type="button" hidden>Select source</button>
+    </div>
+  </div>
+
+  <main id="welcome" class="welcome">
+    <section class="welcome-card" aria-labelledby="welcome-title">
+      <div class="welcome-art" aria-hidden="true"><span></span></div>
+      <h1 id="welcome-title">Review a photograph</h1>
+      <p>Open a local <code>.quanta</code> project to compare the saved photograph with its retained revisions.</p>
+      <div class="welcome-actions">
+        <button id="welcome-open" class="primary" type="button">Open folder</button>
+        <button id="welcome-import" type="button">Import snapshot</button>
+      </div>
+      <p class="welcome-footnote" id="welcome-footnote">Quanta Viewer reads your project on this device. Edits and saves happen in your existing agent conversation.</p>
+    </section>
+    <span class="build build-welcome" id="version-welcome"></span>
+  </main>
+
+  <main id="workspace" class="workspace" hidden>
+    <aside class="history" id="history" aria-labelledby="history-heading">
+      <div class="panel-heading">
+        <h2 id="history-heading">Revisions</h2><span class="muted" id="revision-count"></span>
+      </div>
+      <div class="segmented rail-tabs" role="group" aria-label="Revision filter">
+        <button id="all-revisions" type="button" aria-pressed="true">All revisions</button>
+        <button id="lineage" type="button" aria-pressed="false">Lineage</button>
+      </div>
+      <ul class="revision-list" id="revision-list" aria-label="Retained revisions"></ul>
+    </aside>
+
+    <section class="review" aria-label="Photograph review">
+      <div class="comparison" id="comparison" aria-label="Comparison controls">
+        <div class="reference-group" role="group" aria-label="A/B comparison">
+          <div class="reference" id="reference-a">
+            <button id="view-a" class="reference-view" type="button" aria-label="A, view baseline" aria-pressed="false">
+              <span class="side-key" aria-hidden="true">A</span><span class="reference-text"><span id="name-a">Baseline</span><code id="id-a"></code></span>
+            </button>
+            <button id="copy-a" class="icon-button copy" type="button" aria-label="Copy A revision ID" title="Copy A revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
+          </div>
+          <div class="reference" id="reference-b">
+            <button id="view-b" class="reference-view" type="button" aria-label="B, view selected revision" aria-pressed="true">
+              <span class="side-key" aria-hidden="true">B</span><span class="reference-text"><span id="name-b">Candidate</span><code id="id-b"></code></span>
+            </button>
+            <button id="copy-b" class="icon-button copy" type="button" aria-label="Copy B revision ID" title="Copy B revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="baseline-controls" role="group" aria-label="Select comparison baseline">
+          <button id="compare-parent" type="button" aria-pressed="false">Compare with Parent</button>
+          <button id="compare-saved" type="button" aria-pressed="false">Compare with Saved</button>
+          <label class="visually-hidden" for="baseline">Other baseline</label>
+          <select id="baseline" title="Select another baseline"></select>
+        </div>
+      </div>
+
+      <div class="viewport" id="viewport" data-surround="neutral">
+        <div class="photo-inner" id="photo-inner">
+          <div id="photo" class="photo" data-alpha="neutral" hidden></div>
+        </div>
+        <div id="preview-message" class="preview-message" role="status" hidden></div>
+      </div>
+
+      <div class="view-toolbar" id="view-toolbar">
+        <label class="compact-control">Surround
+          <select id="surround" aria-label="Surround">
+            <option value="neutral">Neutral</option><option value="dark">Dark gray</option>
+            <option value="white">White</option><option value="black">Black</option>
+          </select>
+        </label>
+        <label class="compact-control">Transparency
+          <select id="alpha" aria-label="Transparency background">
+            <option value="neutral">Neutral</option><option value="checkerboard">Checkerboard</option>
+            <option value="white">White</option><option value="black">Black</option>
+          </select>
+        </label>
+        <button id="clean-view" type="button">Clean view <kbd aria-hidden="true">F</kbd></button>
+        <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
+        <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
+      </div>
+      <div class="preview-footer">
+        <span id="preview-status" aria-live="polite"></span>
+        <span id="geometry-status"></span>
+        <span id="version" class="build"></span>
+      </div>
+    </section>
+
+    <aside class="inspector" id="inspector" aria-labelledby="inspector-heading">
+      <div class="panel-heading"><h2 id="inspector-heading">Inspector</h2></div>
+      <div class="segmented inspector-tabs" role="group" aria-label="Inspector view">
+        <button id="show-changes" type="button" aria-controls="changes" aria-pressed="true">Changes</button>
+        <button id="show-masks" type="button" aria-controls="masks" aria-pressed="false">Masks</button>
+      </div>
+      <div class="inspector-body" id="changes"></div>
+      <div class="inspector-body" id="masks" hidden>
+        <p class="inspector-detail" id="mask-context"></p>
+        <label for="mask-select">Stored mask</label>
+        <select id="mask-select"></select>
+        <p class="inspector-detail" id="mask-type"></p>
+        <label for="mask-style">Display</label>
+        <select id="mask-style">
+          <option value="outline">Outline</option><option value="tint">Tint</option><option value="coverage">Coverage</option>
+        </select>
+        <label class="opacity" id="mask-opacity-label" for="mask-opacity" hidden>
+          <span>Opacity <output id="mask-opacity-value">45%</output></span>
+          <input id="mask-opacity" type="range" min="0" max="100" value="45">
+        </label>
+        <button id="hide-mask" type="button" disabled>Hide mask</button>
+        <p class="inspector-detail" id="mask-status" role="status"></p>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="help" aria-labelledby="help-heading">
+    <header class="dialog-heading"><h2 id="help-heading">Viewer help</h2><form method="dialog"><button type="submit" aria-label="Close help">Close</button></form></header>
+    <h3>Keyboard</h3>
+    <dl class="key-list">
+      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Browse revisions</dd></div>
+      <div><dt><kbd>A</kbd> <kbd>B</kbd> <kbd>Space</kbd></dt><dd>View either side or switch between them</dd></div>
+      <div><dt><kbd>F</kbd> <kbd>Esc</kbd></dt><dd>Enter or exit clean view</dd></div>
+      <div><dt><kbd>M</kbd></dt><dd>Open Masks or hide the visible mask</dd></div>
+    </dl>
+    <h3>Color viewing</h3>
+    <p>For critical color work, use a calibrated, profiled display. Keep room lighting stable, avoid glare and turn off screen tinting while judging color.</p>
+    <h3>Snapshot import</h3>
+    <p>Select a copied <code>.quanta</code> folder. Reimport it to see changes made after you opened it.</p>
+  </dialog>
+  <dialog id="copy-dialog" aria-labelledby="copy-heading">
+    <header class="dialog-heading"><h2 id="copy-heading">Copy revision ID</h2><form method="dialog"><button type="submit">Close</button></form></header>
+    <label class="visually-hidden" for="copy-value">Full revision ID</label>
+    <input id="copy-value" type="text" readonly>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

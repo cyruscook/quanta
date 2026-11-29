@@ -9,15 +9,19 @@ use quanta_core::{Alpha, Error, InputDomain, Interpretation, QResult, Transfer, 
 use zune_core::{bytestream::ZCursor, options::DecoderOptions};
 
 use crate::{
-    DecodedImage, DecodedPixels, ImageInfo, LINEAR_SRGB, SRGB, check_dimensions, decode_error,
-    unsupported,
+    DecodedImage, DecodedPixels, ImageInfo, LINEAR_SRGB, SRGB, check_raster_dimensions,
+    decode_error, unsupported,
 };
 
 const JPEG_DECODER: &str = "image-0.25.10/zune-jpeg-0.5.15";
 const PNG_DECODER: &str = "image-0.25.10/png-0.18.1";
 const ICC_TRANSFORM: &str = "moxcms-0.8.1/relative-colorimetric-f32-v1";
 
-pub(crate) fn decode_jpeg(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> {
+pub(crate) fn decode_jpeg(
+    bytes: &[u8],
+    requested: Option<&str>,
+    max_pixels: u64,
+) -> QResult<DecodedImage> {
     let mut header_decoder = zune_jpeg::JpegDecoder::new_with_options(
         ZCursor::new(bytes),
         DecoderOptions::default()
@@ -49,14 +53,19 @@ pub(crate) fn decode_jpeg(bytes: &[u8], requested: Option<&str>) -> QResult<Deco
         8,
         PngColor::default(),
         requested,
+        max_pixels,
     )
 }
 
-pub(crate) fn decode_png(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> {
+pub(crate) fn decode_png(
+    bytes: &[u8],
+    requested: Option<&str>,
+    max_pixels: u64,
+) -> QResult<DecodedImage> {
     let mut png = png::Decoder::new(Cursor::new(bytes));
     png.set_ignore_text_chunk(true);
     let header = png.read_header_info().map_err(decode_error)?;
-    check_dimensions(header.width, header.height)?;
+    check_raster_dimensions(header.width, header.height, max_pixels)?;
     let reader = png.read_info().map_err(decode_error)?;
     let info = reader.info();
     if info.animation_control.is_some() {
@@ -91,7 +100,15 @@ pub(crate) fn decode_png(bytes: &[u8], requested: Option<&str>) -> QResult<Decod
     };
     let decoder =
         PngDecoder::with_limits(Cursor::new(bytes), Limits::default()).map_err(decode_error)?;
-    decode_raster(decoder, "png", PNG_DECODER, bit_depth, color, requested)
+    decode_raster(
+        decoder,
+        "png",
+        PNG_DECODER,
+        bit_depth,
+        color,
+        requested,
+        max_pixels,
+    )
 }
 
 // The PNG crate intentionally ignores decompression errors inside iCCP. Detect the
@@ -130,6 +147,7 @@ fn decode_raster(
     bit_depth: u8,
     color: PngColor,
     requested: Option<&str>,
+    max_pixels: u64,
 ) -> QResult<DecodedImage> {
     if !matches!(requested, None | Some(SRGB | LINEAR_SRGB)) {
         return Err(Error::new(
@@ -146,7 +164,7 @@ fn decode_raster(
         .field("interpretation"));
     }
     let (width, height) = decoder.dimensions();
-    check_dimensions(width, height)?;
+    check_raster_dimensions(width, height, max_pixels)?;
     let orientation = decoder.orientation().map_err(decode_error)?.to_exif();
     let alpha = if decoder.color_type().has_alpha() {
         Alpha::Straight
@@ -291,6 +309,7 @@ pub(crate) fn apply_icc(pixels: &mut [[f32; 4]], grayscale: bool, icc: &[u8]) ->
     Ok(())
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn from_srgb(value: f32) -> f32 {
     if value <= 0.04045 {
         value / 12.92

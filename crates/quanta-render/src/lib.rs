@@ -366,7 +366,7 @@ pub fn validate_geometry(recipe: &Recipe) -> QResult<()> {
     recipe.resolve_plan().map(|_| ())
 }
 
-fn output_dimensions(spec: &RenderSpec, geometry: &CanvasGeometry) -> QResult<(u32, u32)> {
+pub fn output_dimensions(spec: &RenderSpec, geometry: &CanvasGeometry) -> QResult<(u32, u32)> {
     let (w, h) = (geometry.width, geometry.height);
     let aspect_dimension = |size: u32, numerator: u32, denominator: u32| {
         let scaled = (u64::from(size) * u64::from(numerator) + u64::from(denominator) / 2)

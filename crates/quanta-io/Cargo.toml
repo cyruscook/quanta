@@ -4,17 +4,21 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["native"]
+native = ["dep:rawler", "dep:same-file", "dep:schemars", "dep:serde_json", "dep:tempfile", "dep:tiff"]
+
 [dependencies]
 image.workspace = true
 moxcms = { version = "=0.8.1", default-features = false }
 png = "=0.18.1"
 quanta-core = { path = "../quanta-core" }
-rawler = "=0.8.0"
-same-file = "1"
-schemars.workspace = true
+rawler = { version = "=0.8.0", optional = true }
+same-file = { version = "1", optional = true }
+schemars = { workspace = true, optional = true }
 serde.workspace = true
-serde_json.workspace = true
-tempfile.workspace = true
-tiff = { version = "=0.11.3", default-features = false, features = ["deflate"] }
+serde_json = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+tiff = { version = "=0.11.3", default-features = false, features = ["deflate"], optional = true }
 zune-core = "=0.5.3"
 zune-jpeg = "=0.5.15"
