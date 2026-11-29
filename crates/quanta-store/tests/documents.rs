@@ -151,31 +151,6 @@ fn concurrent_save_and_label_preserve_both_updates() {
 }
 
 #[test]
-fn legacy_manifest_is_describable_and_can_migrate_without_overwriting_history() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = create(directory.path(), "0.0.0");
-    let reopened = Store::open(store.root()).unwrap();
-    let manifest = reopened.read().unwrap();
-    let legacy = manifest.revision(&manifest.head).unwrap();
-    let error = legacy.recipe.require_renderer().unwrap_err();
-    assert_eq!(error.code, "renderer_unavailable");
-    assert_eq!(error.details["required_renderer_version"], "0.0.0");
-
-    let candidate = reopened.migrate(&legacy.id).unwrap();
-    assert!(candidate.recipe.renderer_available());
-    assert_eq!(candidate.parent.as_deref(), Some(legacy.id.as_str()));
-    assert_ne!(candidate.recipe_digest, legacy.recipe_digest);
-    let manifest = reopened.read().unwrap();
-    assert_eq!(manifest.head, legacy.id);
-    assert_eq!(manifest.revision(&legacy.id).unwrap(), legacy);
-
-    let labelled = reopened
-        .set_revision_label(&candidate.id, "Migrated candidate")
-        .unwrap();
-    assert_eq!(reopened.migrate(&legacy.id).unwrap(), labelled);
-}
-
-#[test]
 fn embedded_source_survives_moving_the_document_and_is_verified_on_read() {
     let directory = tempfile::tempdir().unwrap();
     let store = create(directory.path(), RENDERER_VERSION);
@@ -189,6 +164,11 @@ fn embedded_source_survives_moving_the_document_and_is_verified_on_read() {
         store.read_source(&original.source).unwrap(),
         b"the photographic source"
     );
+    let too_large = store.read_source_limited_from(&original, 1).unwrap_err();
+    assert_eq!(too_large.code, "object_too_large");
+    assert_eq!(too_large.field.as_deref(), Some("source"));
+    assert_eq!(too_large.details["limit"], 1);
+
     let path = store.source_path(&original.source).unwrap();
     fs::write(&path, b"different bytes").unwrap();
     assert_eq!(
@@ -207,7 +187,7 @@ fn materialized_mask_and_key_survive_reopen_and_enter_recipe_identity() {
     let directory = tempfile::tempdir().unwrap();
     let store = create(directory.path(), RENDERER_VERSION);
     let manifest = store.read().unwrap();
-    let coverage = 0.5_f32.to_le_bytes();
+    let coverage = [128];
     let digest = store.put_blob(&coverage).unwrap();
     let source_fingerprint = manifest.source.identity.fingerprint();
     let frame = Frame {
@@ -282,13 +262,30 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
     let directory = tempfile::tempdir().unwrap();
     let store = create(directory.path(), RENDERER_VERSION);
     let base = store.read().unwrap();
-    let raster = store.put_blob(&1.0_f32.to_le_bytes()).unwrap();
+    let raster = store.put_blob(&[255]).unwrap();
     let fingerprint = base.source.identity.fingerprint();
-    let make_mask = |id: &str, kind| Mask {
-        id: id.into(),
+    let frame = Frame {
+        id: digest_json(&("frame", &base.head)),
         source_fingerprint: fingerprint.clone(),
-        frame: "observed".into(),
+        revision: base.head.clone(),
+        width: 1,
+        height: 1,
+        region: Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        },
+        full_width: 1,
+        full_height: 1,
         source_to_frame: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        geometry: None,
+    };
+    let make_mask = |id: &str, kind| Mask {
+        id: digest_json(id),
+        source_fingerprint: fingerprint.clone(),
+        frame: frame.id.clone(),
+        source_to_frame: frame.source_to_frame,
         geometry: None,
         kind,
     };
@@ -299,12 +296,16 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
         height: 1.0,
         feather: 0.0,
     };
-    let foreign = Mask {
-        source_fingerprint: "another-source".into(),
-        ..make_mask("foreign", rectangle.clone())
-    };
+    let (target, replacement, raster_mask, luma, sampling) = (
+        digest_json("target"),
+        digest_json("replacement"),
+        digest_json("raster"),
+        digest_json("luma"),
+        digest_json("sampling"),
+    );
     store
         .transact(|manifest| {
+            manifest.frames.insert(frame.id.clone(), frame.clone());
             for mask in [
                 make_mask("target", rectangle.clone()),
                 make_mask("replacement", rectangle),
@@ -329,11 +330,10 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
                     "sampling",
                     MaskKind::Combine {
                         operation: MaskOperation::Union,
-                        left: "raster".into(),
-                        right: "luma".into(),
+                        left: raster_mask.clone(),
+                        right: luma.clone(),
                     },
                 ),
-                foreign,
             ] {
                 manifest.masks.insert(mask.id.clone(), mask);
             }
@@ -343,7 +343,7 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
 
     let insert = serde_json::from_value(json!({
         "action": "insert", "node": {"id": "spot", "type": "remove", "version": 1,
-            "mask": "target", "params": {"sampling_mask": "sampling", "protection_mask": "raster"}}
+            "mask": target, "params": {"sampling_mask": sampling, "protection_mask": raster_mask}}
     }))
     .unwrap();
     let later = serde_json::from_value(json!({
@@ -356,10 +356,10 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
     assert_eq!(
         pins,
         &[
-            "target".into(),
-            "sampling".into(),
-            "raster".into(),
-            "luma".into(),
+            target,
+            sampling,
+            raster_mask.clone(),
+            luma,
             raster.clone(),
             base_digest.clone(),
         ]
@@ -379,17 +379,17 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
     assert!(pins.is_subset(&step.dependencies));
     assert!(step.dependencies.contains(&base.head));
 
-    for (mask, code) in [("missing", "mask_not_found"), ("foreign", "frame_mismatch")] {
+    {
         let error = store
             .apply(
                 &candidate.id,
                 &[Edit::Set {
                     node_id: "spot".into(),
-                    params: [("protection_mask".into(), json!(mask))].into(),
+                    params: [("protection_mask".into(), json!(digest_json("missing")))].into(),
                 }],
             )
             .unwrap_err();
-        assert_eq!(error.code, code);
+        assert_eq!(error.code, "mask_not_found");
         assert_eq!(error.field.as_deref(), Some("params.protection_mask"));
         assert_eq!(error.node_id.as_deref(), Some("spot"));
         assert_eq!(store.read().unwrap(), manifest);
@@ -412,7 +412,7 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
             &[
                 Edit::SetMask {
                     node_id: "spot".into(),
-                    mask: Some("replacement".into()),
+                    mask: Some(replacement.clone()),
                 },
                 Edit::Set {
                     node_id: "spot".into(),
@@ -423,13 +423,292 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
         .unwrap();
     assert_eq!(
         child.recipe.dependencies,
-        ["replacement".into(), "raster".into(), raster].into()
+        [replacement.clone(), raster_mask, raster].into()
     );
     assert_eq!(child.recipe.operations[0].id, "spot");
     assert_eq!(
         child.recipe.operations[0].mask.as_deref(),
-        Some("replacement")
+        Some(replacement.as_str())
     );
     assert_eq!(child.recipe.operations[1], candidate.recipe.operations[1]);
     assert_eq!(manifest.revision(&candidate.id).unwrap(), &candidate);
+}
+
+fn root_record(store: &Store) -> Value {
+    serde_json::from_slice(&fs::read(store.root().join("manifest.json")).unwrap()).unwrap()
+}
+
+fn object_path(store: &Store, digest: &str) -> std::path::PathBuf {
+    store
+        .root()
+        .join("objects/sha256")
+        .join(&digest[..2])
+        .join(&digest[2..4])
+        .join(digest)
+}
+
+#[test]
+fn root_is_small_and_every_commit_keeps_prior_catalog_immutable() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let initial = root_record(&store);
+    assert_eq!(initial["version"], quanta_store::CAS_MANIFEST_VERSION);
+    assert_eq!(initial["generation"], 1);
+    assert!(initial.get("revisions").is_none());
+    let prior_root = initial["root"].as_str().unwrap();
+    let prior_path = object_path(&store, prior_root);
+    let prior_bytes = fs::read(&prior_path).unwrap();
+    assert_eq!(sha256(&prior_bytes), prior_root);
+    let parsed: Value = serde_json::from_slice(&prior_bytes).unwrap();
+    assert_eq!(parsed["type"], "catalog");
+    let head = store.read().unwrap().head;
+    store.save(&head, &head).unwrap();
+    assert_eq!(initial, root_record(&store));
+    let candidate = store.apply(&head, &[exposure("lift", 0.3, None)]).unwrap();
+    let second = root_record(&store);
+    assert_eq!(second["generation"], 2);
+    assert_ne!(second["root"], initial["root"]);
+    store.set_revision_label(&candidate.id, "Lighter").unwrap();
+    assert_eq!(root_record(&store)["generation"], 3);
+    assert_eq!(fs::read(prior_path).unwrap(), prior_bytes);
+}
+
+#[test]
+fn failed_backup_does_not_publish_or_overwrite_a_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let occupied = directory.path().join("existing.quanta");
+    fs::create_dir(&occupied).unwrap();
+    fs::write(occupied.join("sentinel"), b"owned independently").unwrap();
+    assert_eq!(
+        store.snapshot(&occupied, false).unwrap_err().code,
+        "destination_exists"
+    );
+    assert_eq!(
+        fs::read(occupied.join("sentinel")).unwrap(),
+        b"owned independently"
+    );
+    let manifest = store.read().unwrap();
+    let source_path = store.source_path_from(&manifest).unwrap();
+    fs::write(source_path, b"corrupt").unwrap();
+    let incomplete = directory.path().join("incomplete.quanta");
+    assert_eq!(store.verify().unwrap_err().code, "blob_digest_mismatch");
+    assert_eq!(
+        store.snapshot(&incomplete, false).unwrap_err().code,
+        "blob_digest_mismatch"
+    );
+    assert!(!incomplete.exists());
+}
+
+#[test]
+fn backup_and_restore_capture_authority_and_selected_reviews() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let before = store.read().unwrap();
+    let fingerprint = before.source.identity.fingerprint();
+    let frame = Frame {
+        id: digest_json(&("frame", &before.head)),
+        source_fingerprint: fingerprint.clone(),
+        revision: before.head.clone(),
+        width: 1,
+        height: 1,
+        region: Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        },
+        full_width: 1,
+        full_height: 1,
+        source_to_frame: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        geometry: None,
+    };
+    let raster = store.put_blob(&[128]).unwrap();
+    let mask = Mask {
+        id: digest_json(&("mask", &frame.id, &raster)),
+        source_fingerprint: fingerprint.clone(),
+        frame: frame.id.clone(),
+        source_to_frame: frame.source_to_frame,
+        geometry: None,
+        kind: MaskKind::Raster {
+            digest: raster.clone(),
+            width: 1,
+            height: 1,
+        },
+    };
+    let before_update = root_record(&store);
+    let error = store
+        .transact(|manifest| {
+            manifest.frames.insert(frame.id.clone(), frame.clone());
+            let invalid_raster = Mask {
+                kind: MaskKind::Raster {
+                    digest: "0".repeat(64),
+                    width: 1,
+                    height: 1,
+                },
+                ..mask.clone()
+            };
+            manifest.masks.insert(mask.id.clone(), invalid_raster);
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "blob_missing");
+    assert_eq!(root_record(&store), before_update);
+    store
+        .transact(|manifest| {
+            manifest.frames.insert(frame.id.clone(), frame.clone());
+            manifest.masks.insert(mask.id.clone(), mask.clone());
+            Ok(())
+        })
+        .unwrap();
+    let pixels = hex::decode(concat!(
+        "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02",
+        "0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082"
+    ))
+    .unwrap();
+    let cached = store.root().join("cache");
+    fs::create_dir(&cached).unwrap();
+    let digest = sha256(&pixels);
+    let receipt = format!("preview-{}.json", before.head);
+    let png = format!("{digest}.png");
+    fs::write(cached.join(&png), &pixels).unwrap();
+    let preview = json!({
+        "version": 1, "revision": before.head, "renderer_version": RENDERER_VERSION,
+        "source_digest": before.source.identity.digest, "source_fingerprint": fingerprint,
+        "width": 1, "height": 1, "profile": "srgb-v1", "digest": digest, "frame": frame.id,
+    });
+    fs::write(cached.join(&receipt), serde_json::to_vec(&preview).unwrap()).unwrap();
+    fs::write(cached.join("discard-me"), b"unrelated cache").unwrap();
+
+    let backup = store
+        .snapshot_with_reviews(
+            directory.path().join("backup.quanta"),
+            false,
+            std::slice::from_ref(&before.head),
+        )
+        .unwrap();
+    assert_eq!(backup.verify().unwrap().masks, 1);
+    assert_eq!(backup.read_raster(&mask).unwrap(), [128]);
+    assert_eq!(backup.read().unwrap(), store.read().unwrap());
+    assert!(!backup.root().join("cache").exists());
+    assert_eq!(
+        fs::read(backup.root().join("review").join(&png)).unwrap(),
+        pixels
+    );
+    let review: Value =
+        serde_json::from_slice(&fs::read(backup.root().join("review").join(&receipt)).unwrap())
+            .unwrap();
+    assert_eq!(review, preview);
+
+    let restored = backup
+        .snapshot_with_reviews(
+            directory.path().join("restored.quanta"),
+            false,
+            &[before.head],
+        )
+        .unwrap();
+    assert_eq!(restored.read().unwrap(), store.read().unwrap());
+    assert_eq!(restored.read_raster(&mask).unwrap(), [128]);
+    assert_eq!(
+        fs::read(restored.root().join("review").join(png)).unwrap(),
+        pixels
+    );
+}
+
+#[test]
+fn linked_source_requires_authorization_and_can_be_relinked_or_bundled() {
+    use quanta_store::SourceStorage;
+
+    let directory = tempfile::tempdir().unwrap();
+    let template = create(directory.path(), RENDERER_VERSION);
+    let template_manifest = template.read().unwrap();
+    let original = directory.path().join("original.jpg");
+    let replacement = directory.path().join("replacement.jpg");
+    let content = template.read_source_from(&template_manifest).unwrap();
+    fs::write(&original, &content).unwrap();
+    fs::write(&replacement, &content).unwrap();
+    let store = Store::create_with_storage(
+        directory.path().join("linked.quanta"),
+        template_manifest.source.clone(),
+        &content,
+        template_manifest
+            .revision(&template_manifest.head)
+            .unwrap()
+            .recipe
+            .clone(),
+        SourceStorage::Linked {
+            locator: original.clone(),
+        },
+    )
+    .unwrap();
+    let before = store.read().unwrap();
+    assert!(!object_path(&store, &before.source.identity.digest).exists());
+    let reopened = Store::open(store.root()).unwrap();
+    assert_eq!(
+        reopened.read_source_from(&before).unwrap_err().code,
+        "source_unavailable"
+    );
+    assert_eq!(
+        reopened.relink(&replacement).unwrap().source_storage,
+        SourceStorage::Linked {
+            locator: replacement.clone()
+        }
+    );
+    assert_eq!(
+        reopened.guard_source(&before, || Ok(())).unwrap_err().code,
+        "source_conflict"
+    );
+    let authorized = reopened.authorize_linked_source(&replacement).unwrap();
+    assert!(authorized.verify().unwrap().source_verified);
+    let linked_copy = authorized
+        .snapshot(directory.path().join("linked-copy.quanta"), false)
+        .unwrap();
+    assert_eq!(
+        linked_copy.read().unwrap().source_storage,
+        SourceStorage::Linked {
+            locator: replacement.clone()
+        }
+    );
+    fs::write(&replacement, b"changed").unwrap();
+    assert_eq!(
+        authorized.verify().unwrap_err().code,
+        "source_digest_mismatch"
+    );
+    fs::write(&replacement, &content).unwrap();
+    let bundled = authorized
+        .snapshot(directory.path().join("bundled.quanta"), true)
+        .unwrap();
+    fs::remove_file(&replacement).unwrap();
+    assert!(bundled.verify().unwrap().source_verified);
+    let bundled_manifest = bundled.read().unwrap();
+    assert_eq!(
+        bundled_manifest.source_storage,
+        SourceStorage::Managed {
+            byte_length: Some(content.len() as u64),
+            provenance: Some(replacement)
+        }
+    );
+    assert_eq!(
+        bundled.read_source_from(&bundled_manifest).unwrap(),
+        content
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn document_objects_cannot_redirect_to_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let manifest = store.read().unwrap();
+    let payload = store.source_path_from(&manifest).unwrap();
+    let outside = directory.path().join("outside");
+    fs::rename(&payload, &outside).unwrap();
+    symlink(&outside, &payload).unwrap();
+    assert_eq!(
+        store.read_source_from(&manifest).unwrap_err().code,
+        "store_io"
+    );
+    assert_eq!(fs::read(outside).unwrap(), b"the photographic source");
 }

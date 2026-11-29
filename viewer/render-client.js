@@ -5,6 +5,7 @@ const MAX_FRAME_EDGE = 4096;
 const MAX_CACHE_BYTES = 48 * 1024 * 1024;
 const MAX_CACHE_FRAMES = 128;
 const MAX_DEPENDENCIES_PER_RENDER = 128;
+const MAX_DEPENDENCY_BATCH_BYTES = 48 * 1024 * 1024;
 const EXPORT_WORKER_RECYCLE_BYTES = 512 * 1024 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/;
 const USE_NATIVE_FOR = new Set([
@@ -13,7 +14,7 @@ const USE_NATIVE_FOR = new Set([
   'decoder_unavailable', 'decoder_mismatch', 'decode_failed',
   'viewer_memory_limit', 'viewer_output_limit', 'dependency_size_limit', 'source_size_limit',
   'source_unavailable', 'source_missing', 'source_mismatch', 'source_digest_mismatch', 'missing_source',
-  'missing_dependency', 'blob_missing', 'wasm_unavailable', 'wasm_runtime', 'worker_unavailable',
+  'missing_dependency', 'blob_missing', 'blob_digest_mismatch', 'wasm_unavailable', 'wasm_runtime', 'worker_unavailable',
   'worker_crashed', 'render_timeout', 'permission_denied',
 ]);
 
@@ -66,7 +67,7 @@ function frameStillMatches(previous, next, collection) {
 function compatibleRefresh(previous, next) {
   if (previous === next) return true;
   if (!previous || !next || (previous.key ?? previous.reader) !== (next.key ?? next.reader)
-      || previous.source.state !== next.source.state) return false;
+      || previous.readerScope !== next.readerScope || previous.source.state !== next.source.state) return false;
   if (previous.manifestText === next.manifestText) return true;
   const left = previous.manifest;
   const right = next.manifest;
@@ -326,7 +327,7 @@ export class RenderClient {
       throw source.error ?? renderError(mismatch ? 'source_mismatch' : 'source_missing',
         mismatch ? 'The project’s embedded source is damaged.' : 'The project’s embedded source is missing.');
     }
-    const sourceBytes = await reader.readSource();
+    const sourceBytes = await (reader.readRenderSource?.() ?? reader.readSource());
     this.#assertActive(job);
     validateInput(sourceBytes, MAX_SOURCE_BYTES, 'source_size_limit', 'This source exceeds the 128 MiB browser input limit.');
     const sourceJson = JSON.stringify(manifest.source);
@@ -379,7 +380,7 @@ export class RenderClient {
     const dependencies = new Set();
     for (;;) {
       try {
-        const result = await this.#send(type, { requestJson });
+        const result = await this.#send(type, { requestJson, displayResidentBytes: this.#cacheBytes });
         this.#assertActive(job);
         const { frame, settings: actual } = result.receipt;
         const renderer = project.manifest.revisions[revision].recipe.renderer_version;
@@ -398,31 +399,74 @@ export class RenderClient {
         }
         return { ...result, source: 'wasm', reduced: false };
       } catch (error) {
-        const digest = error.details?.digest;
-        if (error.code !== 'missing_dependency' || !SHA256.test(digest) || dependencies.has(digest)) throw error;
         this.#assertActive(job);
         if (!job.waiters.size) throw abortError();
-        if (dependencies.size >= MAX_DEPENDENCIES_PER_RENDER) {
+        if (error.code === 'viewer_memory_limit' && this.#cacheBytes > 0) {
+          this.#cache.clear();
+          this.#cacheBytes = 0;
+          continue;
+        }
+        if (error.code !== 'missing_dependency') throw error;
+        const missing = error.details?.missing ?? [error.details];
+        if (!Array.isArray(missing) || !missing.length
+            || missing.length + dependencies.size > MAX_DEPENDENCIES_PER_RENDER) {
           throw renderError('viewer_memory_limit', 'This revision exceeds the browser render dependency budget.');
         }
-        dependencies.add(digest);
-        let blobBytes;
-        try {
-          blobBytes = await project.reader.readBlob(digest);
-        } catch (cause) {
-          throw renderError(error.code, cause.message, { ...error.details, asset_code: cause.code });
+        let batch = [];
+        let bytes = 0;
+        const assets = missing.map((asset) => {
+          const { digest, expected_bytes: expected } = asset ?? {};
+          if (typeof digest !== 'string' || !SHA256.test(digest) || dependencies.has(digest)
+            || (expected != null && (!Number.isSafeInteger(expected) || expected < 1 || expected > MAX_BLOB_BYTES))) throw error;
+          dependencies.add(digest);
+          return { digest, expected };
+        });
+        for (const { digest, expected } of assets) {
+          const size = expected ?? MAX_BLOB_BYTES;
+          if (bytes + size > MAX_DEPENDENCY_BATCH_BYTES) {
+            await this.#supplyDependencies(job, batch, error);
+            batch = [];
+            bytes = 0;
+          }
+          batch.push({ digest, expected });
+          bytes += size;
         }
-        this.#assertActive(job);
-        validateInput(blobBytes, MAX_BLOB_BYTES, 'dependency_size_limit', 'A render dependency exceeds the browser input limit.');
-        await this.#send('blob', { digest, blobBytes }, [blobBytes]);
-        this.#assertActive(job);
+        await this.#supplyDependencies(job, batch, error);
       }
     }
   }
 
+  async #supplyDependencies(job, batch, error) {
+    this.#assertActive(job);
+    if (!job.waiters.size) throw abortError();
+    const reader = job.project.reader;
+    const loaded = await Promise.allSettled(batch.map(async ({ digest, expected }) => {
+      try {
+        const blobBytes = await (reader.readRenderBlob?.(digest, expected) ?? reader.readBlob(digest));
+        validateInput(blobBytes, MAX_BLOB_BYTES, 'dependency_size_limit', 'A render dependency exceeds the browser input limit.');
+        if (expected != null && blobBytes.byteLength !== expected) {
+          throw renderError('invalid_mask_data', 'Raster coverage differs from its recorded dimensions.');
+        }
+        return { digest, blobBytes };
+      } catch (cause) {
+        throw renderError(error.code, cause.message, { digest, asset_code: cause.code });
+      }
+    }));
+    this.#assertActive(job);
+    if (!job.waiters.size) throw abortError();
+    const assets = loaded.map((entry) => {
+      if (entry.status === 'rejected') throw entry.reason;
+      return entry.value;
+    });
+    const transfer = assets.map(({ blobBytes }) => blobBytes);
+    if (assets.length === 1) await this.#send('blob', assets[0], transfer);
+    else await this.#send('blobs', { assets }, transfer);
+    this.#assertActive(job);
+  }
+
   async #renderNative(job, fallbackReason) {
     if (!job.waiters.size) throw abortError();
-    const { bytes, receipt } = await job.project.reader.readPreview(job.revision);
+    const { bytes, receipt, origin = 'cache' } = await job.project.reader.readPreview(job.revision);
     this.#assertActive(job);
     const { width, height, renderer_version } = receipt;
     const frame = job.project.manifest.frames[receipt.frame];
@@ -434,9 +478,14 @@ export class RenderClient {
     const { settings } = job;
     const reduced = (settings.long_edge != null && Math.max(width, height) < settings.long_edge)
       || (settings.width != null && width < settings.width) || (settings.height != null && height < settings.height);
+    const dimensionsMatch = settings.long_edge != null ? Math.max(width, height) === settings.long_edge
+      : (settings.width != null || settings.height != null)
+        && (settings.width == null || width === settings.width)
+        && (settings.height == null || height === settings.height);
     return {
       ...decoded, width, height, reduced, source: 'native',
       receipt: { frame, settings: { renderer_version, profile: 'srgb' }, native_preview: receipt },
+      provenance: { kind: 'verified-native-review', origin, dimensionsMatch, requested: { ...settings } },
       fallbackReason: { code: fallbackReason.code, message: fallbackReason.message },
     };
   }

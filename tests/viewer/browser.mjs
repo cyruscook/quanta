@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import { chromium, firefox, webkit } from 'playwright';
-import { cli, fingerprintTree, snapshot, stageProject } from './projects.mjs';
+import { cli, fingerprintTree, objectPath, readProject, snapshot, stageProject } from './projects.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const site = resolve(process.argv[2]);
@@ -878,8 +878,8 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     const folder = await snapshot(project, join(location, basename(project.document)), {
       includeCache: true,
     });
-    const manifest = JSON.parse(await readFile(join(folder, 'manifest.json'), 'utf8'));
-    await rm(join(folder, 'blobs', manifest.source.identity.digest));
+    const { manifest } = await readProject(folder);
+    await rm(join(folder, objectPath(manifest.source.identity.digest)));
     const before = await fingerprintTree(folder);
     await importSnapshot(page, folder);
     await frame(page, project.saved, { fallback: true });
@@ -909,6 +909,36 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     assert.deepEqual(await fingerprintTree(folder), before);
     verifyTraffic();
     return { width: native.frame.width, height: native.frame.height, digest: native.preview.digest };
+  } finally {
+    await context.close();
+  }
+}
+
+async function linkedSourceFlow(browser, url, location) {
+  await mkdir(location, { recursive: true });
+  const document = join(location, 'working.quanta');
+  const folder = join(location, 'review.quanta');
+  const source = join(repository, 'tests/fixtures/orientation/portrait-6.jpg');
+  const { head } = cli(binary, 'open', { document, source, source_mode: 'linked' });
+  cli(binary, 'render', { document, revision: head, long_edge: 256 });
+  cli(binary, 'backup', { document, destination: folder, review_revisions: [head] });
+  const before = await fingerprintTree(folder);
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    await page.goto(url);
+    await importSnapshot(page, folder);
+    await frame(page, head, { fallback: true });
+    await matches(page, '#preview-status', 'Native preview fallback from review bundle');
+    await page.locator('#choose-linked-source').waitFor();
+    const picker = page.locator('#linked-source-input');
+    await picker.setInputFiles({ name: 'different.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('Different bytes') });
+    await matches(page, '#notice-message', 'differs from the recorded original');
+    await picker.setInputFiles(source);
+    await matches(page, '#preview-status', 'Browser preview');
+    await page.locator('#notice').waitFor({ state: 'hidden' });
+    assert.deepEqual(await fingerprintTree(folder), before);
+    verifyTraffic();
   } finally {
     await context.close();
   }
@@ -974,35 +1004,54 @@ async function rendererParity(browser, url, project, name, revision, settings = 
     const page = await context.newPage();
     await page.goto(url);
     const native = project.render(revision, settings);
-    const manifestText = await readFile(join(project.document, 'manifest.json'), 'utf8');
-    const manifest = JSON.parse(manifestText);
-    const bytes = (await readFile(join(project.document, 'blobs', manifest.source.identity.digest))).toString('base64');
+    const { manifest, manifestText, reader } = await readProject(project.document);
+    const bytes = Buffer.from(await reader.readSource()).toString('base64');
     const blobs = {};
     if (project.mask) {
       const mask = manifest.masks[project.mask];
-      blobs[mask.kind.digest] = (await readFile(join(project.document, 'blobs', mask.kind.digest))).toString('base64');
+      blobs[mask.kind.digest] = Buffer.from(await reader.readBlob(mask.kind.digest)).toString('base64');
     }
-    const result = await page.evaluate(async ({ manifest, manifestText, bytes, blobs, revision, settings }) => {
+    const alternatingBranch = name === 'crop' ? project.saved : null;
+    const result = await page.evaluate(async ({ manifest, manifestText, bytes, blobs, revision, settings, alternatingBranch }) => {
       const { RenderClient } = await import('./render-client.js');
       const decode = base64 => Uint8Array.from(atob(base64), character => character.charCodeAt(0)).buffer;
       const client = new RenderClient();
+      let sourceReads = 0;
+      let rasterReads = 0;
       client.setProject({
         key: 'qualification', manifest, manifestText, source: { state: 'ready' },
         reader: {
-          async readSource() { return decode(bytes); },
-          async readBlob(id) { return decode(blobs[id]); },
+          async readSource() { sourceReads++; return decode(bytes); },
+          async readBlob(id) { rasterReads++; return decode(blobs[id]); },
         },
       });
       const frame = await client.render(revision, settings, { priority: 'display' });
-      return { receipt: frame.receipt, width: frame.width, height: frame.height, timings: frame.timings, source: frame.source };
-    }, { manifest, manifestText, bytes, blobs, revision, settings });
+      let reuse;
+      if (alternatingBranch) {
+        const other = await client.render(alternatingBranch, { long_edge: 98 });
+        const repeated = await client.render(revision, { long_edge: 97 });
+        reuse = { sourceReads, rasterReads, inactive: other.timings.residency, repeated: repeated.timings.residency,
+          pixelDigest: repeated.receipt.pixel_digest };
+      }
+      client.dispose();
+      return { receipt: frame.receipt, width: frame.width, height: frame.height, timings: frame.timings, source: frame.source, reuse };
+    }, { manifest, manifestText, bytes, blobs, revision, settings, alternatingBranch });
     assert.equal(result.source, 'wasm');
     assert.equal(result.width, native.frame.width);
     assert.equal(result.height, native.frame.height);
     assert.equal(result.receipt.settings.renderer_version, native.settings.renderer_version);
     assert.equal(result.receipt.pixel_digest, native.pixel_digest, `Native vs WASM float pixel digest for ${name}`);
+    if (alternatingBranch) {
+      assert.equal(result.reuse.sourceReads, 1);
+      assert.equal(result.reuse.rasterReads, 1);
+      assert.equal(result.reuse.inactive.raster_count, 1);
+      assert.ok(result.reuse.repeated.checkpoints.hits > result.timings.residency.checkpoints.hits);
+      const repeated = project.render(revision, { long_edge: 97 });
+      assert.equal(result.reuse.pixelDigest, repeated.pixel_digest);
+    }
     verifyTraffic();
-    return { name, width: result.width, height: result.height, digest: native.pixel_digest, timings: result.timings };
+    return { name, width: result.width, height: result.height, digest: native.pixel_digest, timings: result.timings,
+      reuse: result.reuse };
   } finally {
     await context.close();
   }
@@ -1092,6 +1141,16 @@ try {
         }
       }
       if (browserName === browserNames[0]) {
+        const linked = { mode: 'linked-source-review' };
+        record.checks.push(linked);
+        try {
+          await linkedSourceFlow(browser, url, join(location, 'linked-source-review'));
+          linked.result = 'pass';
+        } catch (error) {
+          linked.error = error.stack;
+          console.error(error);
+          process.exitCode = 1;
+        }
         const author = { mode: 'remove-author' };
         record.checks.push(author);
         try {

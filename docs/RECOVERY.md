@@ -1,25 +1,22 @@
-# Back up, upgrade and recover a document
+# Back up and recover a project
 
-A portable backup contains the project directory, including `manifest.json` and `blobs/`. The blob store holds the exact source bytes and materialized masks. The cache can be regenerated.
+A project stores its committed history in `manifest.json` and `objects/`. The root manifest points to an immutable catalog. Managed originals and materialized masks live in the object store. Render results in `cache/` and the private action cache can be rebuilt.
 
-1. Finish active project commands and copy the directory, or take an atomic filesystem snapshot. Save the output of `describe`, including the head, renderer version, mask IDs and recipe digest. For a pixel reference, save the render settings and full-frame pixel digest.
-2. Reopen the copy using its `document` path and compare a render against the original receipt.
-3. To update a revision pinned to a supported older renderer, submit `migrate` with `document` and `base_revision`. Inspect the candidate and its migration report. Render or measure the affected region, then save the chosen candidate with the observed `expected_head`. To restore the historical appearance, save the retained historical revision using the current head as the expectation.
-4. Reopen once more with `QUANTA_DISABLE_INFERENCE=1`. Verify the head, materialized mask and full-frame pixel digest in a fresh process. A backup restore should pass the same checks. Keep the pre-upgrade copy until the delivered export has been independently decoded.
+Call `backup` with the project path in `document` and a new directory in `destination`. Quanta verifies the captured catalog and its payloads before publishing the snapshot. Use `restore` with a snapshot and a new destination to make a verified working copy. `verify` checks the committed catalog, source, and materialized masks without invoking the renderer or inference. The three commands are also available through MCP.
 
-Use an earlier Quanta release to open a version-1 project. To start a version-2 project, import the original photograph into Quanta 4.0.
+For a linked project, include the source path as `linked_source`. Set `bundle_source` to `true` to embed the verified original in the copy. Pass retained revision IDs in `review_revisions` to include their verified native preview receipts and PNGs in `review/`.
+
+Render the restored head with the same settings and compare its pixel digest to the original receipt. Materialized masks replay with `QUANTA_DISABLE_INFERENCE=1`.
 
 ## Respond to failures
 
 | Signal | Recovery |
 | --- | --- |
-| `head_conflict` | Read the observed head. Inspect both candidates, explicitly choose a new base or head, and send the corresponding request. |
-| `frame_mismatch` | Render the intended revision and obtain a fresh frame ID. Resolve the points in that frame. Regenerate or reproject affected masks explicitly where the stored mapping is incompatible. |
-| Missing/corrupt blob or manifest | Stop writes. Restore the manifest and its matching blobs, including the embedded source, from the same backup. Preserve the damaged copy for diagnosis. |
-| Interrupted segmentation reply | Retry the original normalized request with the same document-scoped key. Use a fresh key for a deliberate new inference. |
-| Interrupted export or filesystem error | Fix free space or access, inspect the destination and receipt, and retry with the intended collision policy. Reopen and hash the delivered file. |
-| Invalid field, node or operation | Inspect the reported field and schema for the selected input domain. Correct the entire patch and retry from the original base. |
+| `head_conflict` | Read the observed head. Inspect both candidates, choose the intended head, and submit the corresponding request. |
+| `source_unavailable` | Supply the authorized external path as `linked_source`. Use `open` with `source` and `relink: true` to record a moved original after digest verification. |
+| `frame_mismatch` | Render the intended revision to obtain a fresh frame and locate points within it. Recreate or reproject affected masks when their stored mapping is incompatible. |
+| Missing or corrupt authoritative object | Preserve the damaged copy and restore a verified snapshot. Use the digest in the error details to identify the affected object. |
+| Interrupted segmentation reply | Retry the original request with the same project-scoped idempotency key. Use a fresh key for another inference. |
+| Interrupted export or filesystem error | Check free space, access and the destination, then retry with the intended replacement policy. |
 
-## Release defects
-
-Retain the original tag, source, binaries, checksums and compatibility fixtures. Record affected renderer versions, inputs and operations. Publish the workaround with an example recovery request, then issue a new patch version after running the relevant corpus and the complete release gates. Recommend restoring an earlier head on a copy when a defect could have affected saved data.
+The previous committed root remains authoritative when a write fails before root publication. Objects left by an interrupted transaction may remain on disk. A backup copies the reachable committed snapshot.

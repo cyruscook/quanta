@@ -95,13 +95,17 @@ fn inline_preview(preview: &Value) -> Option<ContentBlock> {
         return None;
     }
     let path = preview.get("path")?.as_str()?;
+    let digest = preview.get("digest")?.as_str()?;
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
     let mut bytes = Vec::new();
     File::open(path)
         .ok()?
         .take(MAX_INLINE_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() <= MAX_INLINE_BYTES as usize)
+    (bytes.len() <= MAX_INLINE_BYTES as usize && quanta_core::sha256(&bytes) == digest)
         .then(|| ContentBlock::image(STANDARD.encode(bytes), mime_type))
 }
 

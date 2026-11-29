@@ -1,6 +1,6 @@
 # Quanta public schemas
 
-Run `quanta --schemas` to print the public API catalog. The current release snapshot is in [v2/commands.json](v2/commands.json).
+Run `quanta --schemas` to print the public API catalog. The current release snapshot is in [v3/commands.json](v3/commands.json).
 
 | Catalog field | Contents |
 | --- | --- |
@@ -18,6 +18,6 @@ The snapshot conformance test compares both transports against the checked-in co
 
 ```sh
 cargo run --locked -p quanta-cli -- --schemas \
-  | python3 -m json.tool --indent 2 > schemas/v2/commands.json
+  | python3 -m json.tool --indent 2 > schemas/v3/commands.json
 cargo test --locked -p quanta-conformance --test schema
 ```

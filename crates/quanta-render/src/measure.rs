@@ -218,6 +218,28 @@ pub fn measure(
     spec: &MeasureSpec,
     resources: MaskResources<'_>,
 ) -> QResult<Measurement> {
+    measure_with_checkpoints(decoded, rendered, spec, resources, None)
+}
+
+pub fn measure_with_checkpoints(
+    decoded: &DecodedImage,
+    rendered: &Rendered,
+    spec: &MeasureSpec,
+    resources: MaskResources<'_>,
+    checkpoints: Option<&crate::CheckpointCache>,
+) -> QResult<Measurement> {
+    measure_observation(Some(decoded), rendered, spec, resources, checkpoints)
+}
+
+/// Measure an admitted observation independently of source decoding when the target
+/// consumes only its output pixels.
+pub fn measure_observation(
+    decoded: Option<&DecodedImage>,
+    rendered: &Rendered,
+    spec: &MeasureSpec,
+    resources: MaskResources<'_>,
+    checkpoints: Option<&crate::CheckpointCache>,
+) -> QResult<Measurement> {
     let frame = &rendered.frame;
     let region = spec.region.unwrap_or(Rect {
         x: 0,
@@ -291,15 +313,33 @@ pub fn measure(
             "Sample point lies outside the requested frame region",
         ));
     }
-    let mut pipeline = Pipeline::for_frame(decoded, frame, resources);
-    if let Some(id) = spec.mask.as_deref() {
-        pipeline.prepare_masks([id])?;
+    let mask_program = if let Some(id) = spec.mask.as_deref() {
+        let source = decoded.ok_or_else(|| missing_measurement_source("measurement.mask"))?;
+        let interpretation = &source.info.interpretation;
+        let grid = quanta_core::PlanGrid {
+            space: quanta_core::GridSpace::Source,
+            width: interpretation.width,
+            height: interpretation.height,
+        };
+        let mut compiler =
+            crate::graph::Compiler::for_source(frame.source_fingerprint.clone(), grid, resources);
+        compiler.mask(id)?;
+        Some((id, source, compiler.inputs))
+    } else {
+        None
+    };
+    let mut mask_pipeline = None;
+    if let Some((id, source, inputs)) = &mask_program {
+        let mut pipeline = Pipeline::new(source, resources, inputs, checkpoints);
+        pipeline.prepare_masks([*id])?;
+        mask_pipeline = Some((*id, pipeline));
     }
-    let mask = pipeline.evaluator();
+    let mask = mask_pipeline
+        .as_ref()
+        .map(|(id, pipeline)| (*id, pipeline.evaluator()));
     let coverage = |source| {
-        spec.mask
-            .as_ref()
-            .map_or(1.0, |id| mask.coverage(id, source))
+        mask.as_ref()
+            .map_or(1.0, |(id, evaluator)| evaluator.coverage(id, source))
     };
     let mapping = Mapping::frame(frame)?;
     let source_point = spec
@@ -324,6 +364,7 @@ pub fn measure(
         });
     let units = match spec.stage {
         MeasureStage::Capture => {
+            let decoded = decoded.ok_or_else(|| missing_measurement_source("measurement.stage"))?;
             let DecodedPixels::Raw(plane) = &decoded.pixels else {
                 return Err(Error::new(
                     "unsupported_measurement",
@@ -437,6 +478,14 @@ pub fn measure(
     })
 }
 
+fn missing_measurement_source(field: &str) -> Error {
+    Error::new(
+        "unsupported_measurement",
+        "This measurement requires verified source samples",
+    )
+    .field(field)
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Comparison {
     pub frame: Frame,
@@ -471,26 +520,6 @@ pub fn compare(
     common_frame: Option<&Frame>,
     difference_scale: f32,
 ) -> QResult<Comparison> {
-    compare_in_frame(left, right, common_frame, difference_scale, false)
-}
-
-/// Compare two renderer versions in the same display profile, including view changes.
-pub fn compare_display_outputs(
-    left: &Rendered,
-    right: &Rendered,
-    common_frame: Option<&Frame>,
-    difference_scale: f32,
-) -> QResult<Comparison> {
-    compare_in_frame(left, right, common_frame, difference_scale, true)
-}
-
-fn compare_in_frame(
-    left: &Rendered,
-    right: &Rendered,
-    common_frame: Option<&Frame>,
-    difference_scale: f32,
-    allow_different_views: bool,
-) -> QResult<Comparison> {
     let mismatch = |message| Error::new("frame_mismatch", message).field("frame");
     if !difference_scale.is_finite() || difference_scale <= 0.0 {
         return Err(Error::new(
@@ -506,13 +535,7 @@ fn compare_in_frame(
     }
     let same_view = left.settings.view == right.settings.view
         && left.settings.working_domain == right.settings.working_domain;
-    let display_comparison = allow_different_views
-        && [left, right].iter().all(|render| {
-            render.settings.profile != OutputProfile::Working
-                && render.settings.overlay.is_none()
-                && render.settings.coverage.is_none()
-        });
-    if left.settings.profile != right.settings.profile || (!same_view && !display_comparison) {
+    if left.settings.profile != right.settings.profile || !same_view {
         return Err(Error::new(
             "invalid_parameter",
             "Comparison requires the same numeric domain and view",

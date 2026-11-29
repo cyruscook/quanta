@@ -8,7 +8,7 @@ const RGBA = [25, 50, 75, 255];
 const NATIVE_FRAME = { id: A, revision: A, width: 1, height: 1 };
 const RENDERER = '2.0.0';
 
-function fakeWorker(t, { failRender, needBlob = false } = {}) {
+function fakeWorker(t, { failRender, needBlob = false, batch = false } = {}) {
   const original = globalThis.Worker;
   const calls = [];
   let count = 0;
@@ -32,7 +32,10 @@ function fakeWorker(t, { failRender, needBlob = false } = {}) {
           if (failRender) {
             response.error = failRender;
           } else if (needBlob && revision === B && !this.#hasBlob) {
-            response.error = { code: 'missing_dependency', message: 'Requires mask', details: { digest: BLOB } };
+            const details = batch
+              ? { missing: [BLOB, MASK].map(digest => ({ digest, expected_bytes: 1 })) }
+              : { digest: BLOB };
+            response.error = { code: 'missing_dependency', message: 'Requires mask', details };
           } else {
             response.result = {
               width: 1, height: 1, pixels: new Uint8ClampedArray(RGBA),
@@ -63,7 +66,7 @@ function fakeWorker(t, { failRender, needBlob = false } = {}) {
           }
         } else {
           calls.push(type);
-          if (type === 'blob') this.#hasBlob = true;
+          if (type === 'blob' || type === 'blobs') this.#hasBlob = true;
           if (type === 'preview') response.result = { pixels: new Uint8ClampedArray(RGBA) };
         }
         this.dispatchEvent(new MessageEvent('message', { data: response }));
@@ -132,6 +135,18 @@ test('display jobs overtake queued thumbnails and render dependencies on demand'
   await client.render(MASK);
   assert.deepEqual(worker.calls.slice(-2), ['manifest', MASK]);
   assert.equal(worker.count(), 1);
+});
+
+test('multiple missing raster dependencies transfer together and resume rendering once', async (t) => {
+  const worker = fakeWorker(t, { needBlob: true, batch: true });
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const buffers = new Map([[BLOB, new ArrayBuffer(1)], [MASK, new ArrayBuffer(1)]]);
+  client.setProject(projectFixture({ readBlob: async id => buffers.get(id) }));
+  const preview = await client.render(B);
+  assert.equal(preview.source, 'wasm');
+  assert.deepEqual(worker.calls, ['open', 'manifest', B, 'blobs', B]);
+  assert.deepEqual([...buffers.values()].map(bytes => bytes.byteLength), [0, 0]);
 });
 
 test('editing a revision label keeps compatible WASM frames', async (t) => {

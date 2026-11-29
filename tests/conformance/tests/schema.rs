@@ -8,14 +8,14 @@ use std::{fs, path::Path};
 use tokio::process::Command as Process;
 
 #[tokio::test]
-async fn cli_and_mcp_match_the_published_v2_schemas() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v2/commands.json");
+async fn cli_and_mcp_match_the_published_v3_schemas() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/commands.json");
     let expected: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     let output = Process::new(CLI).arg("--schemas").output().await.unwrap();
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(cli["contract_version"], 2);
+    assert_eq!(cli["contract_version"], 3);
     assert!(
         cli == expected,
         "the CLI schema changed against the published contract"

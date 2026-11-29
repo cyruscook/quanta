@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
-import { cli } from './projects.mjs';
+import { cli, readProject } from './projects.mjs';
 
 function pngChunk(name, data = Buffer.alloc(0)) {
   const content = Buffer.concat([Buffer.from(name, 'ascii'), data]);
@@ -85,7 +85,7 @@ async function checkRemoval() {
   const destination = join(temp, 'blemish-repaired.png');
   const encoding = { format: 'png' };
   const exported = cli(binary, 'export', { document, revision: revision.id, destination, ...encoding });
-  const manifest = await readFile(join(document, 'manifest.json'), 'utf8');
+  const { manifestText: manifest } = await readProject(document);
   assert.deepEqual(JSON.parse(browser.exportDimensions(manifest, revision.id)), {
     width: exported.frame.width,
     height: exported.frame.height,
@@ -132,7 +132,7 @@ try {
     const settings = { long_edge: 160 };
     const native = cli(binary, 'render', { document, revision: revision.id, ...settings });
 
-    const manifest = await readFile(join(document, 'manifest.json'), 'utf8');
+    const { manifestText: manifest } = await readProject(document);
     const renderer = new browser.ViewerRenderer(JSON.stringify(JSON.parse(manifest).source), original);
     try {
       renderer.setManifest(manifest);

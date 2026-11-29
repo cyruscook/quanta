@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    Error, GridSpace, InputDomain, LEGACY_RENDERER_VERSION, Node, Parameters, RENDERER_VERSION,
-    Result, SignalState, Transfer,
+    Error, GridSpace, InputDomain, Node, Parameters, RENDERER_VERSION, Result, SignalState,
+    Transfer,
     operations_geometry::{GEOMETRY_OPERATIONS, geometry_schema},
     recipe::{renderer_available, unavailable_renderer},
 };
@@ -155,21 +155,6 @@ pub fn operation_schema_for_renderer(
     if !renderer_available(renderer_version) {
         return Err(unavailable_renderer(renderer_version));
     }
-    let legacy = renderer_version == LEGACY_RENDERER_VERSION;
-    if legacy
-        && matches!(
-            kind,
-            "rgb_matrix" | "hue_grade" | "luminance_curve" | "remove"
-        )
-    {
-        return Err(Error::new(
-            "unsupported_operation",
-            format!("{kind} requires the 2.0.0 renderer"),
-        )
-        .field("type")
-        .detail("type", kind)
-        .detail("version", version));
-    }
     let mut schema = schema_definition(kind, version)?;
     let requirement = match schema.kind.as_str() {
         "white_balance" | "highlight_reconstruction" => SignalRequirement::Camera,
@@ -185,8 +170,10 @@ pub fn operation_schema_for_renderer(
         | "denoise"
         | "clone"
         | "heal"
-        | "remove" => SignalRequirement::WorkingRgb,
-        "rgb_matrix" | "hue_grade" | "luminance_curve" => SignalRequirement::LinearWorkingRgb,
+        | "remove"
+        | "rgb_matrix"
+        | "hue_grade"
+        | "luminance_curve" => SignalRequirement::WorkingRgb,
         "lens_distortion" | "crop" | "rotate" | "flip" | "straighten" | "perspective" => {
             SignalRequirement::GeometryRgb
         }
@@ -202,13 +189,11 @@ pub fn operation_schema_for_renderer(
     schema.signal_contracts = schema
         .domains
         .iter()
-        .map(|&domain| requirement.contract(domain, legacy))
+        .map(|&domain| requirement.contract(domain))
         .collect();
-    schema.description = match (kind, legacy) {
-        ("exposure", true) => "Scale working RGB by 2 raised to EV and blend by mask coverage. Display-referred sources use sRGB-encoded values and scene and RAW sources use linear light.",
-        ("exposure", false) => "Scale linear working RGB by 2 raised to EV and blend by mask coverage.",
-        ("sharpen", true) => "Apply an unsharp mask to the resized image in its delivery transfer.",
-        ("sharpen", false) => "Apply an unsharp mask to the resized display-linear RGB image before delivery encoding.",
+    schema.description = match kind {
+        "exposure" => "Scale linear working RGB by 2 raised to EV and blend by mask coverage.",
+        "sharpen" => "Apply an unsharp mask to the resized display-linear RGB image before delivery encoding.",
         _ => return Ok(schema),
     }.into();
     Ok(schema)
@@ -218,39 +203,17 @@ pub fn operation_schema_for_renderer(
 enum SignalRequirement {
     Camera,
     WorkingRgb,
-    LinearWorkingRgb,
     GeometryRgb,
     DisplayRgb,
 }
 
 impl SignalRequirement {
-    fn contract(self, source_domain: InputDomain, legacy: bool) -> OperationSignalContract {
-        let display_transfer = if legacy {
-            Transfer::Srgb
-        } else {
-            Transfer::Linear
-        };
+    fn contract(self, source_domain: InputDomain) -> OperationSignalContract {
         let (input, grid) = match self {
             Self::Camera => (SignalState::camera(), GridSpace::Source),
-            Self::WorkingRgb => (
-                SignalState::working(source_domain, legacy),
-                GridSpace::Source,
-            ),
-            Self::LinearWorkingRgb => (
-                SignalState {
-                    transfer: Transfer::Linear,
-                    ..SignalState::working(source_domain, legacy)
-                },
-                GridSpace::Source,
-            ),
-            Self::GeometryRgb if legacy => {
-                (SignalState::display(display_transfer), GridSpace::Canvas)
-            }
-            Self::GeometryRgb => (
-                SignalState::working(source_domain, legacy),
-                GridSpace::Canvas,
-            ),
-            Self::DisplayRgb => (SignalState::display(display_transfer), GridSpace::Canvas),
+            Self::WorkingRgb => (SignalState::working(source_domain), GridSpace::Source),
+            Self::GeometryRgb => (SignalState::working(source_domain), GridSpace::Canvas),
+            Self::DisplayRgb => (SignalState::display(Transfer::Linear), GridSpace::Canvas),
         };
         OperationSignalContract {
             source_domain,

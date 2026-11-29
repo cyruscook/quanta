@@ -7,7 +7,6 @@ use serde_json::Value;
 use crate::{Error, Result, Stage, ViewTransform, digest_json, operation, operation_schema};
 
 // Packaging-only releases preserve the renderer identity used by saved recipes.
-pub const LEGACY_RENDERER_VERSION: &str = "1.0.0";
 pub const RENDERER_VERSION: &str = "2.0.0";
 pub type Parameters = BTreeMap<String, Value>;
 
@@ -86,13 +85,11 @@ impl Baseline {
         if !renderer_available(renderer_version) {
             return Err(unavailable_renderer(renderer_version));
         }
-        let legacy = renderer_version == LEGACY_RENDERER_VERSION;
-        let working_space = match (domain, legacy) {
-            (InputDomain::DisplayReferred, true) => "srgb-display",
-            (InputDomain::DisplayReferred, false) => "linear-srgb-display",
+        let working_space = match domain {
+            InputDomain::DisplayReferred => "linear-srgb-display",
             _ => "linear-srgb",
         };
-        let view = if domain == InputDomain::Raw && !legacy {
+        let view = if domain == InputDomain::Raw {
             ViewTransform::RawSdrV1.as_str()
         } else {
             "srgb"
@@ -105,7 +102,7 @@ impl Baseline {
 }
 
 pub(crate) fn renderer_available(renderer_version: &str) -> bool {
-    matches!(renderer_version, RENDERER_VERSION | LEGACY_RENDERER_VERSION)
+    renderer_version == RENDERER_VERSION
 }
 
 pub(crate) fn unavailable_renderer(renderer_version: &str) -> Error {
@@ -216,14 +213,6 @@ impl Recipe {
 
     pub fn patch(&self, edits: &[Edit]) -> Result<Self> {
         self.require_renderer()?;
-        if self.renderer_version == LEGACY_RENDERER_VERSION {
-            return Err(Error::new(
-                "migration_required",
-                "Create a candidate with the active renderer before editing this historical revision",
-            )
-            .field("base_revision")
-            .detail("required_renderer_version", self.renderer_version.as_str()));
-        }
         let mut candidate = self.clone();
         for (index, edit) in edits.iter().enumerate() {
             candidate

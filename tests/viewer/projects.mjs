@@ -3,8 +3,29 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, cp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
+import { ProjectStorage } from '../../viewer/storage.js';
 
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+export const objectPath = id => join('objects', 'sha256', id.slice(0, 2), id.slice(2, 4), id);
+
+export function readProject(folder) {
+  const handle = path => ({
+    name: basename(path),
+    queryPermission: async () => 'granted',
+    getDirectoryHandle: async part => handle(join(path, part)),
+    getFileHandle: async part => ({
+      async getFile() {
+        try {
+          return new File([await readFile(join(path, part))], part);
+        } catch (error) {
+          if (error.code === 'ENOENT') throw new DOMException('Missing file', 'NotFoundError');
+          throw error;
+        }
+      },
+    }),
+  });
+  return new ProjectStorage({ pickDirectory: async () => handle(folder), indexedDB: null }).openFolder();
+}
 
 export function cli(binary, command, input) {
   try {

@@ -40,6 +40,44 @@ pub(crate) fn apply(
     }
 }
 
+// Propagate a conservative absolute channel bound so that skipping pixels cannot
+// hide a nonfinite result from an operation outside the requested region.
+pub(crate) fn regional_bound(node: &Node, bound: f64) -> QResult<Option<f64>> {
+    if node.mask.is_some() {
+        return Ok(None);
+    }
+    let high = if node.kind == "exposure" {
+        // The exact binary32 factor is computed as 1 + (gain - 1).
+        let gain = libm::exp2f(number(node, "ev")? as f32);
+        bound * f64::from(1.0 + (gain - 1.0))
+    } else {
+        match PointAdjustment::new(node)? {
+            None => return Ok(Some(bound)),
+            Some(PointAdjustment::Levels { black, scale }) => (bound + black.abs()) * scale.abs(),
+            Some(PointAdjustment::Curve(_)) => bound + 1.0,
+            Some(PointAdjustment::Contrast { factor, pivot }) => {
+                pivot.abs() + (bound + pivot.abs()) * factor.abs()
+            }
+            Some(PointAdjustment::Saturation(factor)) => bound * (1.0 + 2.0 * factor.abs()),
+            Some(PointAdjustment::Hue { .. }) => bound * 16.0,
+            Some(PointAdjustment::Monochrome(weights)) => bound * row_sum(weights),
+            Some(PointAdjustment::RgbMatrix(matrix)) => {
+                bound * matrix.into_iter().map(row_sum).fold(0.0, f64::max)
+            }
+            Some(PointAdjustment::LuminanceCurve(_) | PointAdjustment::HueGrade(_)) => {
+                return Ok(None);
+            }
+        }
+    };
+    // Allow for binary32 rounding, and leave ample headroom for arithmetic near f32::MAX.
+    let high = (high * 1.000_001).max(1.0);
+    Ok((high.is_finite() && high <= f64::from(f32::MAX) / 4.0).then_some(high))
+}
+
+fn row_sum(weights: [f64; 3]) -> f64 {
+    weights.into_iter().map(f64::abs).sum()
+}
+
 fn exposure(node: &Node, pixels: &mut [[f32; 4]], coverage: impl Fn(usize) -> f32) -> QResult<()> {
     let gain = libm::exp2f(number(node, "ev")? as f32);
     // Keep the established binary32 exposure arithmetic, including masked blending.

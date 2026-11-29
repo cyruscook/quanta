@@ -7,7 +7,7 @@ import test from 'node:test';
 
 const bindings = `
 export const stats = { opens: 0, manifests: 0, frees: 0 };
-let digest;
+const digests = new Set();
 export default async () => ({ memory: { buffer: new ArrayBuffer(65536) } });
 export class ViewerRenderer {
   constructor(source, bytes) {
@@ -18,11 +18,14 @@ export class ViewerRenderer {
     if (!raw.includes('1.0')) throw Error('Original numeric spelling is required');
     stats.manifests += 1;
   }
-  addBlob(id, bytes) { if (bytes[0] === 2) digest = id; }
+  addBlob(id, bytes) { if (bytes[0] === 2) digests.add(id); }
+  setDisplayResidentBytes() {}
+  residency() { return JSON.stringify({ raster_count: digests.size }); }
   render(request) {
     const { revision } = JSON.parse(request);
-    if (revision === 'missing' && digest !== 'blob') {
-      throw Error(JSON.stringify({ code: 'missing_dependency', message: 'Requires mask', details: { digest: 'blob' } }));
+    if (revision === 'missing' && digests.size < 2) {
+      const missing = ['a', 'b'].map(part => ({ digest: part.repeat(64), expected_bytes: 1 }));
+      throw Error(JSON.stringify({ code: 'missing_dependency', message: 'Requires mask', details: { missing } }));
     }
     return {
       receipt: JSON.stringify({ frame: { revision, width: revision === 'bad-grid' ? 4097 : 2, height: 1 } }),
@@ -86,9 +89,14 @@ test('render worker transports native receipts, dependency errors, and owned RGB
   await worker.send('manifest', { manifestText: '{"a":1.0}' });
   const requestJson = '{"revision":"missing"}';
   const missing = await worker.send('render', { requestJson });
+  const digests = ['a'.repeat(64), 'b'.repeat(64)];
   assert.deepEqual(missing.data.error,
-    { code: 'missing_dependency', message: 'Requires mask', details: { digest: 'blob' } });
-  await worker.send('blob', { digest: 'blob', blobBytes: new Uint8Array([2]).buffer });
+    { code: 'missing_dependency', message: 'Requires mask', details: {
+      missing: digests.map(digest => ({ digest, expected_bytes: 1 })),
+    } });
+  const assets = digests.map(digest => ({ digest, blobBytes: new Uint8Array([2]).buffer }));
+  assert.equal((await worker.send('blobs', { assets: [assets[0], assets[0]] })).data.error.code, 'invalid_digest');
+  await worker.send('blobs', { assets });
   const frame = await worker.send('render', { requestJson });
   const { pixels, receipt, timings } = frame.data.result;
   assert.ok(pixels instanceof Uint8ClampedArray);
@@ -96,6 +104,7 @@ test('render worker transports native receipts, dependency errors, and owned RGB
   assert.strictEqual(frame.transfer[0], pixels.buffer);
   assert.equal(receipt.frame.revision, 'missing');
   assert.equal(timings.wasmMemoryBytes, 65536);
+  assert.equal(timings.residency.raster_count, 2);
   assert.ok(timings.renderMs >= 0 && timings.decodeMs >= 0);
 
   const invalid = await worker.send('render', { requestJson: '{"revision":"bad-grid"}' });

@@ -17,6 +17,53 @@ PROJECT = ROOT / "benchmarks/agentic-drive/runs/2.0.0/documents/photo-01/manifes
 PHOTO = ROOT / "benchmarks/agentic-drive/cases/photo-01/photo-01-source.jpg"
 
 
+def portable_files(manifest, photo, project_id, generation):
+    def encode(value):
+        return json.dumps(value, separators=(",", ":")).encode()
+
+    def path(digest):
+        return f"objects/sha256/{digest[:2]}/{digest[2:4]}/{digest}"
+
+    files = {}
+
+    def put(kind, value):
+        payload = encode({"type": kind, "value": value})
+        digest = hashlib.sha256(payload).hexdigest()
+        files[path(digest)] = payload
+        return digest
+
+    source_digest = hashlib.sha256(photo).hexdigest()
+    assert source_digest == manifest["source"]["identity"]["digest"]
+    files[path(source_digest)] = photo
+    source = put("source", {
+        "source": {key: value for key, value in manifest["source"].items() if key != "locator"},
+        "storage": {"mode": "managed", "byte_length": len(photo)},
+    })
+    revisions = {}
+    labels = {}
+    for uid, revision in manifest["revisions"].items():
+        if revision.get("label") is not None:
+            labels[uid] = revision["label"]
+        revisions[uid] = put("revision", {
+            "id": uid, "parent": revision["parent"], "recipe_digest": revision["recipe_digest"],
+            "recipe": put("recipe", revision["recipe"]),
+        })
+    frames = {
+        uid: put("frame", {"frame": frame, "settings": manifest["frame_settings"].get(uid)})
+        for uid, frame in manifest["frames"].items()
+    }
+    catalog = put("catalog", {
+        "source": source, "head": manifest["head"], "revision_index": revisions,
+        "mask_index": {uid: put("mask", mask) for uid, mask in manifest["masks"].items()},
+        "frame_index": frames, "idempotency_index": {}, "labels": labels,
+    })
+    files["manifest.json"] = encode({
+        "version": 3, "project_id": project_id, "root": catalog,
+        "generation": generation, "store_format": 1,
+    })
+    return [(name, base64.b64encode(payload).decode()) for name, payload in files.items()]
+
+
 def command(path, body=None, method=None):
     payload = json.dumps(body).encode() if body is not None else None
     request = Request(DRIVER + path, data=payload, method=method,
@@ -61,46 +108,42 @@ def run():
 
     # Supply the paths a directory picker returns. DataTransfer represents a
     # flat selection in Safari and can discard the nested folder path.
-    def import_snapshot(manifest, source_digest, source_bytes):
+    def import_snapshot(files):
         evaluate("""
-          const manifest = new File([arguments[0]], 'manifest.json');
-          const name = arguments[1];
-          const bytes = Uint8Array.from(atob(arguments[2]), c => c.charCodeAt(0));
-          const source = new File([bytes], name);
-          Object.defineProperty(manifest, 'webkitRelativePath', {value:'photo.quanta/manifest.json'});
-          Object.defineProperty(source, 'webkitRelativePath', {value:'photo.quanta/blobs/' + name});
+          const files = arguments[0].map(([name, serialized]) => {
+            const bytes = Uint8Array.from(atob(serialized), c => c.charCodeAt(0));
+            const file = new File([bytes], name.split('/').at(-1));
+            Object.defineProperty(file, 'webkitRelativePath', {value:'photo.quanta/' + name});
+            return file;
+          });
           const input = document.querySelector('#snapshot-input');
-          Object.defineProperty(input, 'files', {configurable:true, value:[manifest, source]});
+          Object.defineProperty(input, 'files', {configurable:true, value:files});
           try {
             input.dispatchEvent(new Event('change', {bubbles:true}));
           } finally {
             delete input.files;
           }
-        """, json.dumps(manifest, separators=(",", ":")), source_digest, source_bytes)
+        """, files)
 
     try:
         command(prefix + "/url", {"url": f"http://127.0.0.1:{server.server_port}/viewer/"})
         until(lambda: evaluate("""
           return !!document.querySelector('#version-welcome')?.textContent;
         """), "the Viewer to finish initializing")
-        manifest = json.loads(PROJECT.read_bytes())
-        manifest["version"] = 2
-        manifest["project_id"] = hashlib.sha256(PROJECT.read_bytes()).hexdigest()
-        manifest["source"].pop("locator", None)
+        raw = PROJECT.read_bytes()
+        manifest = json.loads(raw)
+        project_id = hashlib.sha256(raw).hexdigest()
         photo = PHOTO.read_bytes()
-        source_digest = hashlib.sha256(photo).hexdigest()
-        assert source_digest == manifest["source"]["identity"]["digest"]
-        source_bytes = base64.b64encode(photo).decode()
         final = manifest["head"]
         previous = manifest["revisions"][final]["parent"]
         manifest["head"] = previous
-        import_snapshot(manifest, source_digest, source_bytes)
+        import_snapshot(portable_files(manifest, photo, project_id, 1))
         until(lambda: inspect()["visible"], "the rendered photograph", inspect)
         state = inspect()
         print("First snapshot", state, flush=True)
         assert state["mode"] == "Snapshot" and previous.startswith(state["b"]) and state["b"]
         manifest["head"] = final
-        import_snapshot(manifest, source_digest, source_bytes)
+        import_snapshot(portable_files(manifest, photo, project_id, 2))
         evaluate("document.querySelector('#all-revisions').click()")
         until(lambda: evaluate("""
           const id = arguments[0].slice(0, 7);

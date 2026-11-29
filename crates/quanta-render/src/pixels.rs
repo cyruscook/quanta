@@ -1,8 +1,12 @@
-use quanta_core::{Alpha, Error, InputDomain, QResult, Recipe, Transfer};
+use quanta_core::{Alpha, Error, InputDomain, Interpretation, QResult, Recipe, Transfer};
 use quanta_io::{DecodedImage, DecodedPixels, RawLayout, RawPlane};
 
-use crate::{OutputProfile, SharpenSettings, number, pixel_center, pixel_count};
-use quanta_core::{Affine, CanvasGeometry, GeometryMap, GeometryTransform};
+use crate::{
+    SharpenSettings, checkpoint::WorkingPixels, extract_region, number, pixel_count,
+    region_pixel_center,
+};
+use quanta_core::{Affine, CanvasGeometry, GeometryMap, GeometryTransform, Rect};
+use std::sync::Arc;
 
 pub(crate) fn allocate_pixels(length: usize) -> QResult<Vec<[f32; 4]>> {
     let mut pixels = Vec::new();
@@ -24,79 +28,113 @@ pub(crate) fn allocation_error() -> Error {
 pub(crate) fn build_working_pixels(
     decoded: &DecodedImage,
     recipe: &Recipe,
-    working_transfer: Transfer,
 ) -> QResult<Vec<[f32; 4]>> {
     let input = &recipe.source.interpretation;
-    let count = pixel_count(input.width, input.height)?;
     match (&decoded.pixels, input.domain) {
         (
             DecodedPixels::Raster(samples),
             InputDomain::DisplayReferred | InputDomain::SceneLinear,
-        ) => {
-            if samples.len() != count {
-                return Err(invalid_source(
-                    "Decoded raster length does not match the recorded dimensions",
-                ));
-            }
-            let mut output = allocate_pixels(count)?;
-            // Standard JPEG and PNG samples reuse these exact scalar transfer results.
-            // ICC and gamma-adjusted samples fall through unless their bits match a table entry.
-            let srgb8 = (input.bit_depth <= 8
-                && input.transfer == Transfer::Srgb
-                && working_transfer == Transfer::Linear)
-                .then(|| {
-                    std::array::from_fn::<_, 256, _>(|index| {
-                        let sample = index as f32 / 255.0;
-                        (sample.to_bits(), srgb_to_linear(sample))
-                    })
-                });
-            for (source, pixel) in samples.iter().zip(&mut output) {
-                if !source.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&source[3]) {
-                    return Err(invalid_source(
-                        "Decoded raster contains a nonfinite sample or invalid alpha",
-                    ));
-                }
-                let alpha = if input.alpha == Alpha::None {
-                    1.0
-                } else {
-                    source[3]
-                };
-                let mut rgb = [source[0], source[1], source[2]];
-                if input.alpha == Alpha::Premultiplied {
-                    rgb = if alpha > 0.0 {
-                        rgb.map(|v| v / alpha)
-                    } else {
-                        [0.0; 3]
-                    };
-                }
-                rgb = match (input.transfer, working_transfer) {
-                    (Transfer::Srgb, Transfer::Linear) => rgb.map(|sample| {
-                        if let Some(table) = &srgb8 {
-                            let index = usize::from((sample * 255.0 + 0.5) as u8);
-                            let (bits, linear) = table[index];
-                            if sample.to_bits() == bits {
-                                return linear;
-                            }
-                        }
-                        srgb_to_linear(sample)
-                    }),
-                    (Transfer::Linear, Transfer::Srgb) => rgb.map(linear_to_srgb),
-                    _ => rgb,
-                };
-                if rgb.iter().any(|channel| !channel.is_finite()) {
-                    return Err(invalid_source(
-                        "Raster conversion produced a nonfinite working sample",
-                    ));
-                }
-                *pixel = [rgb[0], rgb[1], rgb[2], alpha];
-            }
-            Ok(output)
-        }
+        ) => raster_working_pixels(
+            samples,
+            input,
+            Rect {
+                x: 0,
+                y: 0,
+                width: input.width,
+                height: input.height,
+            },
+        ),
         (DecodedPixels::Raw(plane), InputDomain::Raw) => raw_working_pixels(plane, recipe),
         _ => Err(invalid_source(
             "Decoded pixel layout is incompatible with the recorded domain",
         )),
     }
+}
+
+pub(crate) fn bounded_raster_region(
+    decoded: &DecodedImage,
+    work: Rect,
+) -> QResult<Option<Vec<[f32; 4]>>> {
+    let input = &decoded.info.interpretation;
+    let DecodedPixels::Raster(samples) = &decoded.pixels else {
+        return Ok(None);
+    };
+    // Validate omitted samples too. Straight, unit-range samples cannot overflow
+    // during the working transfer conversion or the certified pointwise operations.
+    if samples.len() != pixel_count(input.width, input.height)?
+        || !samples
+            .iter()
+            .all(|p| (0.0..=1.0).contains(&p[3]) && p[..3].iter().all(|v| (-1.0..=1.0).contains(v)))
+    {
+        return Ok(None);
+    }
+    raster_working_pixels(samples, input, work).map(Some)
+}
+
+fn raster_working_pixels(
+    samples: &[[f32; 4]],
+    input: &Interpretation,
+    work: Rect,
+) -> QResult<Vec<[f32; 4]>> {
+    if samples.len() != pixel_count(input.width, input.height)? {
+        return Err(invalid_source(
+            "Decoded raster length does not match the recorded dimensions",
+        ));
+    }
+    let mut output = allocate_pixels(pixel_count(work.width, work.height)?)?;
+    // Standard JPEG and PNG samples reuse these exact scalar transfer results.
+    // ICC and gamma-adjusted samples fall through unless their bits match a table entry.
+    let srgb8 = (input.bit_depth <= 8 && input.transfer == Transfer::Srgb).then(|| {
+        std::array::from_fn::<_, 256, _>(|index| {
+            let sample = index as f32 / 255.0;
+            (sample.to_bits(), srgb_to_linear(sample))
+        })
+    });
+    let stride = input.width as usize;
+    for (dy, row) in output.chunks_exact_mut(work.width as usize).enumerate() {
+        let start = (work.y as usize + dy) * stride + work.x as usize;
+        let samples = &samples[start..start + row.len()];
+        for (source, pixel) in samples.iter().zip(row) {
+            if !source.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&source[3]) {
+                return Err(invalid_source(
+                    "Decoded raster contains a nonfinite sample or invalid alpha",
+                ));
+            }
+            let alpha = if input.alpha == Alpha::None {
+                1.0
+            } else {
+                source[3]
+            };
+            let mut rgb = [source[0], source[1], source[2]];
+            if input.alpha == Alpha::Premultiplied {
+                rgb = if alpha > 0.0 {
+                    rgb.map(|v| v / alpha)
+                } else {
+                    [0.0; 3]
+                };
+            }
+            rgb = match input.transfer {
+                Transfer::Srgb => rgb.map(|sample| {
+                    if let Some(table) = &srgb8 {
+                        let index = usize::from((sample * 255.0 + 0.5) as u8);
+                        let (bits, linear) = table[index];
+                        if sample.to_bits() == bits {
+                            return linear;
+                        }
+                    }
+                    srgb_to_linear(sample)
+                }),
+                Transfer::Linear => rgb,
+            };
+            if rgb.iter().any(|channel| !channel.is_finite()) {
+                return Err(invalid_source(
+                    "Raster conversion produced a nonfinite working sample",
+                ));
+            }
+            *pixel = [rgb[0], rgb[1], rgb[2], alpha];
+        }
+    }
+    Ok(output)
 }
 
 fn invalid_source(message: &str) -> Error {
@@ -327,34 +365,6 @@ pub(crate) fn linear_to_srgb(value: f32) -> f32 {
     }
 }
 
-pub(crate) fn convert_legacy_output(
-    pixels: &mut [[f32; 4]],
-    domain: InputDomain,
-    profile: OutputProfile,
-) {
-    if profile == OutputProfile::Working {
-        return;
-    }
-    for pixel in pixels {
-        for value in &mut pixel[..3] {
-            let bounded = value.clamp(0.0, 1.0);
-            *value = match (domain, profile) {
-                (InputDomain::DisplayReferred, OutputProfile::LinearSrgb) => {
-                    srgb_to_linear(bounded)
-                }
-                (InputDomain::SceneLinear | InputDomain::Raw, OutputProfile::Srgb) => {
-                    if bounded == 1.0 {
-                        1.0
-                    } else {
-                        linear_to_srgb(bounded)
-                    }
-                }
-                _ => bounded,
-            };
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct PixelBounds {
     pub left: u32,
@@ -367,8 +377,7 @@ pub(crate) fn resize(
     pixels: &[[f32; 4]],
     source_width: u32,
     geometry: &CanvasGeometry,
-    width: u32,
-    height: u32,
+    region: Rect,
     source_to_full: Affine,
 ) -> QResult<Vec<[f32; 4]>> {
     let canvas_to_source = geometry
@@ -384,9 +393,9 @@ pub(crate) fn resize(
         bottom: corner[1].max(opposite[1]) as u32,
     };
     let inverse = source_to_full.inverse().ok_or_else(invalid_geometry)?;
-    let mut result = allocate_pixels(pixel_count(width, height)?)?;
+    let mut result = allocate_pixels(pixel_count(region.width, region.height)?)?;
     for (index, pixel) in result.iter_mut().enumerate() {
-        let point = inverse.point(pixel_center(index, width));
+        let point = inverse.point(region_pixel_center(index, region));
         *pixel = sample_bilinear(pixels, source_width, bounds, point);
     }
     Ok(result)
@@ -401,18 +410,25 @@ fn invalid_geometry() -> Error {
 }
 
 pub(crate) fn resize_mapped(
-    mut pixels: Vec<[f32; 4]>,
+    mut pixels: WorkingPixels,
     map: &GeometryMap,
+    region: Rect,
 ) -> QResult<Vec<[f32; 4]>> {
-    for step in &map.steps {
+    let steps = map.steps.iter().filter(|step| {
+        !(step.input == step.output && matches!(
+            step.transform, GeometryTransform::Affine { coefficients } if Affine(coefficients) == Affine::IDENTITY
+        ))
+    });
+    let mut steps = steps.peekable();
+    while let Some(step) = steps.next() {
         let [input_width, input_height] = step.input;
         let [width, height] = step.output;
         let inverse_affine = if let GeometryTransform::Affine { coefficients } = step.transform {
-            let affine = Affine(coefficients);
-            if step.input == step.output && affine == Affine::IDENTITY {
-                continue;
-            }
-            Some(affine.inverse().ok_or_else(invalid_geometry)?)
+            Some(
+                Affine(coefficients)
+                    .inverse()
+                    .ok_or_else(invalid_geometry)?,
+            )
         } else {
             None
         };
@@ -422,9 +438,20 @@ pub(crate) fn resize_mapped(
             right: input_width,
             bottom: input_height,
         };
-        let mut output = allocate_pixels(pixel_count(width, height)?)?;
+        let final_step = steps.peek().is_none();
+        let work = if final_step {
+            region
+        } else {
+            Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            }
+        };
+        let mut output = allocate_pixels(pixel_count(work.width, work.height)?)?;
         for (index, pixel) in output.iter_mut().enumerate() {
-            let center = pixel_center(index, width);
+            let center = region_pixel_center(index, work);
             let source = if let Some(inverse) = inverse_affine {
                 let source = inverse.point(center);
                 crate::geometry::contains(input_width, input_height, source).then_some(source)
@@ -435,9 +462,22 @@ pub(crate) fn resize_mapped(
                 *pixel = sample_bilinear(&pixels, input_width, bounds, source);
             }
         }
-        pixels = output;
+        if final_step {
+            return Ok(output);
+        }
+        pixels = Arc::new(output);
     }
-    Ok(pixels)
+    let [width, height] = map.steps[0].input;
+    extract_region(
+        pixels,
+        Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        },
+        region,
+    )
 }
 
 pub(crate) fn sample_bilinear(
@@ -496,7 +536,7 @@ pub(crate) fn sharpen(
     height: u32,
     settings: &SharpenSettings,
 ) -> QResult<()> {
-    if settings.amount == 0.0 || (settings.radius_x == 0 && settings.radius_y == 0) {
+    if !settings.is_active() {
         return Ok(());
     }
     box_neighborhood(

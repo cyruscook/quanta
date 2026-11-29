@@ -62,9 +62,9 @@ function validateLineage(revisions) {
   }
 }
 
-export function validateManifest(value) {
+function validateManifest(value) {
   requireManifest(object(value) && Number.isSafeInteger(value.version), 'Missing version.');
-  if (value.version !== 2) {
+  if (value.version !== 3) {
     fail('unsupported_manifest', `Project manifest version ${value.version} is unavailable.`);
   }
   const { source, revisions, head } = value;
@@ -203,28 +203,126 @@ async function readManifest(files) {
   }
 }
 
-async function readEmbeddedSource(file, expected) {
+function objectPath(id) {
+  return `objects/sha256/${id.slice(0, 2)}/${id.slice(2, 4)}/${id}`;
+}
+
+async function portableManifest(files, root) {
+  requireManifest(digest(root.project_id) && digest(root.root) && root.store_format === 1
+    && Number.isSafeInteger(root.generation) && root.generation > 0, 'Invalid portable root.');
+  let readBytes = 0;
+  async function readObject(id, type) {
+    requireManifest(digest(id), 'Invalid portable object digest.');
+    const file = await files.get(objectPath(id));
+    requireManifest(file, `Missing portable ${type} object ${id}.`);
+    readBytes += file.size;
+    if (readBytes > MAX_MANIFEST_BYTES) fail('manifest_size_limit', 'Portable project metadata exceeds the 16 MiB browser limit.');
+    const bytes = await verifyFile(file, id, 'invalid_manifest', `Portable ${type} object ${id} is damaged.`);
+    let raw;
+    try {
+      raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (cause) {
+      fail('invalid_manifest', `Portable ${type} object is unreadable.`, cause);
+    }
+    const envelope = parseJson(raw, 'invalid_manifest', `Portable ${type} object`);
+    requireManifest(object(envelope) && Object.keys(envelope).length === 2 && envelope.type === type
+      && object(envelope.value), `Invalid portable ${type} object.`);
+    return { value: envelope.value, raw };
+  }
+  const { value: catalog } = await readObject(root.root, 'catalog');
+  const { value: original } = await readObject(catalog.source, 'source');
+  const { source, storage } = original;
+  requireManifest(object(storage) && (
+    (storage.mode === 'managed' && (storage.byte_length == null
+      || (Number.isSafeInteger(storage.byte_length) && storage.byte_length > 0)))
+    || (storage.mode === 'linked' && typeof storage.locator === 'string')
+  ), 'Invalid source storage mode.');
+  const { revision_index, mask_index, frame_index, labels = {} } = catalog;
+  requireManifest([revision_index, mask_index, frame_index, labels].every(object), 'Invalid portable catalog indexes.');
+  requireManifest(Object.entries(labels).every(([id, label]) => (
+    Object.hasOwn(revision_index, id) && typeof label === 'string'
+  )), 'Invalid portable revision label.');
+
+  const recipes = new Map();
+  const revisions = {};
+  const revisionText = [];
+  let revisionBytes = 0;
+  for (const [id, descriptor] of Object.entries(revision_index)) {
+    requireManifest(digest(id), 'Invalid portable revision ID.');
+    const { value } = await readObject(descriptor, 'revision');
+    const recipeId = value.recipe;
+    if (!recipes.has(recipeId)) {
+      const { value: recipe, raw } = await readObject(recipeId, 'recipe');
+      // Rust serializes the tagged envelope in this order. Preserve recipe JSON number spellings for hashing.
+      const match = /^\{\s*"type"\s*:\s*"recipe"\s*,\s*"value"\s*:\s*([\s\S]+)\}\s*$/u.exec(raw);
+      requireManifest(match, 'Invalid portable recipe envelope.');
+      recipes.set(recipeId, { recipe, text: match[1] });
+    }
+    const { recipe, text } = recipes.get(recipeId);
+    const revision = { id: value.id, parent: value.parent, recipe_digest: value.recipe_digest };
+    if (Object.hasOwn(labels, id)) revision.label = labels[id];
+    const entry = `"${id}":${JSON.stringify(revision).slice(0, -1)},"recipe":${text}}`;
+    revisionBytes += entry.length;
+    if (revisionBytes > MAX_MANIFEST_BYTES) fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');
+    revisionText.push(entry);
+    revisions[id] = { ...revision, recipe };
+  }
+  const masks = {};
+  const frames = {};
+  const frame_settings = {};
+  for (const [id, descriptor] of Object.entries(mask_index)) {
+    requireManifest(digest(id), 'Invalid portable mask ID.');
+    const { value } = await readObject(descriptor, 'mask');
+    masks[id] = value;
+  }
+  for (const [id, descriptor] of Object.entries(frame_index)) {
+    requireManifest(digest(id), 'Invalid portable frame ID.');
+    const { value } = await readObject(descriptor, 'frame');
+    requireManifest(object(value.frame) && value.frame.id === id, 'Invalid portable frame entry.');
+    frames[id] = value.frame;
+    if (value.settings != null) frame_settings[id] = value.settings;
+  }
+  const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings };
+  const manifest = validateManifest({ ...fields, revisions });
+  const manifestText = `${JSON.stringify(fields).slice(0, -1)},"revisions":{${revisionText.join(',')}}}`;
+  if (new TextEncoder().encode(manifestText).byteLength > MAX_MANIFEST_BYTES) {
+    fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');
+  }
+  return { manifest, manifestText, storage };
+}
+
+async function readSourceFile(file, expected) {
   checkSourceSize(file);
   try {
-    return await verifyFile(file, expected, 'source_digest_mismatch', 'The project’s embedded source is damaged.');
+    return await verifyFile(file, expected, 'source_digest_mismatch', 'The photograph differs from the recorded original.');
   } catch (error) {
-    throw accessError(error, 'source_unavailable', 'Could not read the project’s embedded source.');
+    throw accessError(error, 'source_unavailable', 'Could not read the project’s source photograph.');
   }
 }
 
-async function verifiedSource(files, expected, previous) {
-  const path = `blobs/${expected}`;
-  const file = await files.get(path);
-  if (!file) return { error: new ProjectAccessError('source_unavailable', `The project’s embedded source is missing (${path}).`) };
+async function verifiedSource(files, manifest, storage, previous, selected) {
+  const expected = manifest.source.identity.digest;
+  const path = objectPath(expected);
+  const linked = storage?.mode === 'linked';
+  const file = linked ? selected : await files.get(path);
+  if (!file) {
+    const message = linked ? 'Choose the original photograph to render this linked project.'
+      : `The project’s embedded source is missing (${path}).`;
+    return { linked, error: new ProjectAccessError('source_unavailable', message) };
+  }
   try {
-    if (previous?.digest !== expected || previous.file.size !== file.size
-        || previous.file.lastModified !== file.lastModified) {
-      await readEmbeddedSource(file, expected);
+    checkSourceSize(file);
+    if (storage?.byte_length != null && file.size !== storage.byte_length) {
+      fail('source_digest_mismatch', 'The embedded photograph differs from its recorded size.');
     }
-    return { file, digest: expected };
+    if (previous?.digest !== expected || previous.file.size !== file.size
+        || previous.file.lastModified !== file.lastModified || (linked && previous.file !== file)) {
+      await readSourceFile(file, expected);
+    }
+    return { file, digest: expected, linked };
   } catch (error) {
     if (error.code === 'permission_denied') throw error;
-    return { error };
+    return { error, linked };
   }
 }
 
@@ -266,18 +364,42 @@ function checkPng(bytes, width, height) {
 }
 
 function projectReader(files, manifest, source) {
+  async function dependencyFile(id, expectedBytes) {
+    if (!digest(id)) fail('invalid_digest', 'Expected a lowercase SHA-256 dependency digest.');
+    const path = objectPath(id);
+    const file = await files.get(path);
+    if (!file) fail('blob_missing', `Dependency blob ${id} is missing.`);
+    checkSize(file, MAX_ASSET_BYTES, 'dependency_size_limit', 'This dependency exceeds the browser input limit.');
+    if (expectedBytes != null && file.size !== expectedBytes) {
+      fail('invalid_mask_data', `Dependency blob ${id} differs from its recorded dimensions.`);
+    }
+    return file;
+  }
   return {
     async readSource() {
       if (!source.file) throw source.error;
-      return readEmbeddedSource(source.file, source.digest);
+      return readSourceFile(source.file, source.digest);
     },
     async readBlob(id) {
-      if (!digest(id)) fail('invalid_digest', 'Expected a lowercase SHA-256 dependency digest.');
-      const file = await files.get(`blobs/${id}`);
-      if (!file) fail('blob_missing', `Dependency blob ${id} is missing.`);
       try {
-        checkSize(file, MAX_ASSET_BYTES, 'dependency_size_limit', 'This dependency exceeds the browser input limit.');
+        const file = await dependencyFile(id);
         return await verifyFile(file, id, 'blob_digest_mismatch', `Dependency blob ${id} is damaged.`);
+      } catch (error) {
+        throw accessError(error, 'read_failed', `Could not read dependency blob ${id}.`);
+      }
+    },
+    // Render inputs transfer ownership to the worker. WASM verifies their digests before use.
+    async readRenderSource() {
+      if (!source.file) throw source.error;
+      try {
+        return await source.file.arrayBuffer();
+      } catch (error) {
+        throw accessError(error, 'source_unavailable', 'Could not read the project’s source photograph.');
+      }
+    },
+    async readRenderBlob(id, expectedBytes) {
+      try {
+        return await (await dependencyFile(id, expectedBytes)).arrayBuffer();
       } catch (error) {
         throw accessError(error, 'read_failed', `Could not read dependency blob ${id}.`);
       }
@@ -286,28 +408,35 @@ function projectReader(files, manifest, source) {
       if (!digest(revisionId) || !Object.hasOwn(manifest.revisions, revisionId)) {
         fail('revision_not_found', 'The preview revision is unavailable.');
       }
-      const index = await files.get(`cache/preview-${revisionId}.json`);
-      if (!index) fail('preview_missing', 'No native preview is available for this revision.');
-      try {
-        checkSize(index, MAX_PREVIEW_RECEIPT_BYTES, 'invalid_preview', 'The native preview receipt exceeds the browser limit.');
-        const receipt = parseJson(await index.text(), 'invalid_preview', 'The native preview receipt');
-        validatePreview(receipt, manifest, manifest.revisions[revisionId]);
-        const file = await files.get(`cache/${receipt.digest}.png`);
-        if (!file) fail('preview_missing', `Native preview ${receipt.digest} is missing.`);
-        checkSize(file, MAX_ASSET_BYTES, 'invalid_preview', 'The native preview exceeds the browser input limit.');
-        const bytes = await verifyFile(file, receipt.digest, 'preview_digest_mismatch', 'The native preview PNG is damaged.');
-        checkPng(bytes, receipt.width, receipt.height);
-        return { bytes, receipt };
-      } catch (error) {
-        throw accessError(error, 'read_failed', 'Could not read the native preview.');
+      let firstError;
+      for (const directory of ['cache', 'review']) {
+        try {
+          const index = await files.get(`${directory}/preview-${revisionId}.json`);
+          if (!index) continue;
+          checkSize(index, MAX_PREVIEW_RECEIPT_BYTES, 'invalid_preview', 'The native preview receipt exceeds the browser limit.');
+          const receipt = parseJson(await index.text(), 'invalid_preview', 'The native preview receipt');
+          validatePreview(receipt, manifest, manifest.revisions[revisionId]);
+          const file = await files.get(`${directory}/${receipt.digest}.png`);
+          if (!file) fail('preview_missing', `Native preview ${receipt.digest} is missing.`);
+          checkSize(file, MAX_ASSET_BYTES, 'invalid_preview', 'The native preview exceeds the browser input limit.');
+          const bytes = await verifyFile(file, receipt.digest, 'preview_digest_mismatch', 'The native preview PNG is damaged.');
+          checkPng(bytes, receipt.width, receipt.height);
+          return { bytes, receipt, origin: directory };
+        } catch (cause) {
+          const error = accessError(cause, 'read_failed', 'Could not read the native preview.');
+          if (error.code === 'permission_denied') throw error;
+          firstError ??= error;
+        }
       }
+      if (firstError) throw firstError;
+      fail('preview_missing', 'No native preview is available for this revision.');
     },
   };
 }
 
 function projectSource(source) {
   const state = source.file ? 'ready' : source.error?.code === 'source_digest_mismatch' ? 'mismatch' : 'missing';
-  return { state, error: source.error };
+  return { state, error: source.error, linked: source.linked };
 }
 
 function sameProject(previous, files, manifest) {
@@ -360,6 +489,8 @@ export class ProjectStorage {
   #listeners = new Set();
   #reconnectHandle = null;
   #verified = null;
+  #manifestRecord = null;
+  #linkedSource = null;
   #generation = 0;
   #selecting = false;
   #refreshing = null;
@@ -424,7 +555,7 @@ export class ProjectStorage {
     };
   }
 
-  async #load(files, generation, restoring = false) {
+  async #load(files, generation, restoring = false, selectedSource) {
     const previous = this.#project;
     const sameLocation = files.mode === 'snapshot' || await sameFolder(files.handle, this.#files?.handle);
     for (let attempt = 0; ; attempt += 1) {
@@ -434,15 +565,30 @@ export class ProjectStorage {
           fail('permission_denied', 'Read access to the folder is unavailable.');
         }
         const raw = await readManifest(files);
-        const manifest = raw === previous?.manifestText ? previous.manifest
-          : validateManifest(parseJson(raw, 'invalid_manifest', 'The project manifest'));
+        let record = files === this.#files && raw === this.#manifestRecord?.raw ? this.#manifestRecord : null;
+        if (!record) {
+          const root = parseJson(raw, 'invalid_manifest', 'The project manifest');
+          requireManifest(object(root) && Number.isSafeInteger(root.version), 'Missing version.');
+          if (root.version !== 3) fail('unsupported_manifest', `Project manifest version ${root.version} is unavailable.`);
+          if (this.#reviewTarget && root.project_id !== this.#reviewTarget.projectId) {
+            if (restoring) return null;
+            fail('project_mismatch', 'This folder does not match the project in the review link.');
+          }
+          record = await portableManifest(files, root);
+          record.raw = raw;
+        }
+        const { manifest, manifestText, storage } = record;
         if (this.#reviewTarget && manifest.project_id !== this.#reviewTarget.projectId) {
           if (restoring) return null;
           fail('project_mismatch', 'This folder does not match the project in the review link.');
         }
         const same = sameLocation && sameProject(previous, files, manifest);
-        const source = await verifiedSource(files, manifest.source.identity.digest,
-          same && files === this.#files ? this.#verified : null);
+        const chosen = selectedSource ?? this.#linkedSource;
+        const selected = chosen?.projectId === manifest.project_id && chosen.digest === manifest.source.identity.digest
+          ? chosen.file : undefined;
+        const prior = selectedSource && selected ? selectedSource
+          : same && files === this.#files ? this.#verified : null;
+        const source = await verifiedSource(files, manifest, storage, prior, selected);
         if (files.mode === 'live' && await readManifest(files) !== raw) {
           fail('document_changed', 'The project changed while it was being read.');
         }
@@ -456,7 +602,8 @@ export class ProjectStorage {
           mode: files.mode,
           name: files.name,
           manifest,
-          manifestText: raw,
+          manifestText,
+          readerScope: files === this.#files ? previous?.readerScope : Symbol(),
           reader: projectReader(files, manifest, source),
           source: projectSource(source),
           lastRead,
@@ -465,6 +612,8 @@ export class ProjectStorage {
         };
         this.#status = { state: 'ready', lastRead };
         this.#files = files;
+        this.#manifestRecord = record;
+        if (selectedSource && source.file === selectedSource.file) this.#linkedSource = selectedSource;
         this.#reconnectHandle = files.handle ?? null;
         this.#verified = source.file ? source : null;
         this.#publish();
@@ -563,6 +712,18 @@ export class ProjectStorage {
       throw error;
     }
     return this.#select((generation) => this.#load(files, generation));
+  }
+
+  async chooseLinkedSource(file) {
+    const project = this.#project;
+    const files = this.#files;
+    if (!project?.source.linked) return project;
+    return this.#select(async (generation) => {
+      const selected = { projectId: project.manifest.project_id, digest: project.manifest.source.identity.digest, file };
+      await readSourceFile(file, selected.digest);
+      if (generation !== this.#generation) return this.#project;
+      return this.#load(files, generation, false, selected);
+    });
   }
 
   refresh() {

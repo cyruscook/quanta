@@ -6,7 +6,7 @@ use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Stdio};
 
 use common::{
     CLI, DEADLINE, FakeWorker, McpProcess, ProcessEnvironment, Transport, fixture, open_chart,
-    sha256, until,
+    sha256, store_object, until,
 };
 use quanta_service::Command;
 use serde_json::{Value, json};
@@ -67,7 +67,7 @@ async fn missing_and_corrupt_materialized_mask_fail_without_displacing_head() {
     }), &normal).await.success();
 
     let digest = predicted["metadata"]["raster_digest"].as_str().unwrap();
-    let blob = document.join("blobs").join(digest);
+    let blob = store_object(&document, digest);
     let original = fs::read(&blob).unwrap();
     assert_eq!(sha256(&original), digest);
 
@@ -94,10 +94,13 @@ async fn missing_and_corrupt_materialized_mask_fail_without_displacing_head() {
         .await
         .success();
 
+    let mut wrong_bytes = original.clone();
+    wrong_bytes[0] ^= 1;
     fs::remove_file(&blob).unwrap();
     for (code, contents) in [
         ("blob_missing", None),
-        ("blob_digest_mismatch", Some(b"invalid coverage".as_slice())),
+        ("invalid_mask", Some(b"invalid coverage".as_slice())),
+        ("blob_digest_mismatch", Some(wrong_bytes.as_slice())),
     ] {
         if let Some(contents) = contents {
             fs::write(&blob, contents).unwrap();
@@ -135,10 +138,27 @@ async fn interrupted_save_and_export_keep_the_previous_publication() {
     let edited = masked_exposure(Transport::Cli, &document, initial, None, &config).await;
     let candidate = &edited["revision"]["id"];
 
+    Transport::Cli
+        .call(
+            Command::Label,
+            json!({
+                "document": document, "revision": candidate,
+                "label": "durability-contract".repeat(100),
+            }),
+            &config,
+        )
+        .await
+        .success();
     let save = json!({"document": document, "revision": candidate, "expected_head": initial});
     let manifest = document.join("manifest.json");
     let original_manifest = fs::read(&manifest).unwrap();
-    assert!(original_manifest.len() > 1024);
+    let catalog_digest = read_json(&manifest)["root"].as_str().unwrap().to_owned();
+    assert!(
+        fs::metadata(store_object(&document, &catalog_digest))
+            .unwrap()
+            .len()
+            > 1024
+    );
     fail_during_write(Command::Save, &save).await;
     assert_eq!(fs::read(&manifest).unwrap(), original_manifest);
     let before = Transport::Mcp
@@ -280,7 +300,7 @@ async fn denied_export_permissions_and_embedded_source_alias_preserve_the_source
         .await
         .success();
     let digest = open["source"]["identity"]["digest"].as_str().unwrap();
-    let embedded = document.join("blobs").join(digest);
+    let embedded = store_object(&document, digest);
     assert_eq!(fs::read(&embedded).unwrap(), source_bytes);
     fs::hard_link(&embedded, &alias).unwrap();
     fs::remove_file(&source).unwrap();
@@ -330,8 +350,12 @@ async fn worker_death_and_client_cancellation_recover_one_published_result() {
         "positive_points": [[1.5, 2.5]], "idempotency_key": "kill-and-recover"
     });
     let manifest_path = document.join("manifest.json");
-    let manifest =
-        || -> Value { serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap() };
+    let inferences = || {
+        let root = read_json(&manifest_path);
+        let catalog = read_json(&store_object(&document, root["root"].as_str().unwrap()));
+        assert_eq!(catalog["type"], "catalog");
+        catalog["value"]["idempotency_index"].clone()
+    };
 
     let mut connection = McpProcess::start(&fake.enabled).await;
     connection.call(2, Command::Segment, &request).await;
@@ -350,7 +374,7 @@ async fn worker_death_and_client_cancellation_recover_one_published_result() {
         rejected["result"]["structuredContent"]["error"]["code"],
         "inference_failed"
     );
-    assert!(manifest()["inferences"].as_object().unwrap().is_empty());
+    assert!(inferences().as_object().unwrap().is_empty());
 
     connection.call(3, Command::Segment, &request).await;
     until(|| (fake.pids().len() == 2).then_some(())).await;
@@ -367,9 +391,12 @@ async fn worker_death_and_client_cancellation_recover_one_published_result() {
     fake.release();
 
     let committed = until(|| {
-        manifest()["inferences"]["kill-and-recover"]
-            .as_object()
-            .cloned()
+        let index = inferences();
+        index["kill-and-recover"].as_str().map(|digest| {
+            let object = read_json(&store_object(&document, digest));
+            assert_eq!(object["type"], "inference");
+            object["value"].clone()
+        })
     })
     .await;
     assert_eq!(committed["mask_ids"].as_array().unwrap().len(), 1);
@@ -390,7 +417,7 @@ async fn worker_death_and_client_cancellation_recover_one_published_result() {
         .success();
     assert_eq!(replay, replay_mcp);
     assert_eq!(replay["mask_ids"], committed["mask_ids"]);
-    assert_eq!(manifest()["inferences"].as_object().unwrap().len(), 1);
+    assert_eq!(inferences().as_object().unwrap().len(), 1);
     assert_eq!(fake.pids().len(), 2);
     let mut changed = request;
     changed["positive_points"] = json!([[3.5, 2.5]]);
@@ -399,4 +426,8 @@ async fn worker_death_and_client_cancellation_recover_one_published_result() {
         .await;
     assert!(conflict.error);
     assert_eq!(conflict.body["error"]["code"], "idempotency_conflict");
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }

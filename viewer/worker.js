@@ -1,6 +1,9 @@
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
 const MAX_BLOB_BYTES = 24_000_000;
+const MAX_BLOB_BATCH_BYTES = 48 * 1024 * 1024;
+const MAX_BLOB_BATCH_COUNT = 128;
+const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_FRAME_PIXELS = 4_000_000;
 const MAX_FRAME_EDGE = 4096;
 
@@ -65,8 +68,9 @@ async function openSource({ sourceJson, sourceBytes }) {
   decodeMs = performance.now() - started;
 }
 
-async function renderFrame({ requestJson }) {
+async function renderFrame({ requestJson, displayResidentBytes = 0 }) {
   const { wasm } = await loadModule();
+  renderer.setDisplayResidentBytes(displayResidentBytes);
   const started = performance.now();
   const frame = renderer.render(requestJson);
   try {
@@ -83,6 +87,7 @@ async function renderFrame({ requestJson }) {
         decodeMs,
         renderMs: performance.now() - started,
         wasmMemoryBytes: wasm.memory.buffer.byteLength,
+        residency: JSON.parse(renderer.residency()),
       },
     };
   } finally {
@@ -90,8 +95,9 @@ async function renderFrame({ requestJson }) {
   }
 }
 
-async function exportImage({ requestJson }) {
+async function exportImage({ requestJson, displayResidentBytes = 0 }) {
   const { wasm } = await loadModule();
+  renderer.setDisplayResidentBytes(displayResidentBytes);
   const image = renderer.exportImage(requestJson);
   try {
     const receipt = JSON.parse(image.receipt);
@@ -151,11 +157,33 @@ async function decodePreview({ previewBytes, width, height }) {
   return { bitmap };
 }
 
+function addBlobs(assets) {
+  if (!Array.isArray(assets) || !assets.length || assets.length > MAX_BLOB_BATCH_COUNT) {
+    throw renderError('dependency_size_limit', 'This dependency batch exceeds the browser input limit.');
+  }
+  const digests = new Set();
+  let total = 0;
+  const verified = assets.map(({ digest, blobBytes }) => {
+    if (!SHA256.test(digest) || digests.has(digest)) {
+      throw renderError('invalid_digest', 'The dependency batch contains an invalid or duplicate digest.');
+    }
+    digests.add(digest);
+    const bytes = bytesWithin(blobBytes, MAX_BLOB_BYTES, 'dependency_size_limit',
+      'A render dependency exceeds the 24 MB browser input limit.');
+    total += bytes.byteLength;
+    return { digest, bytes };
+  });
+  if (total > MAX_BLOB_BATCH_BYTES) {
+    throw renderError('dependency_size_limit', 'This dependency batch exceeds the browser input limit.');
+  }
+  for (const { digest, bytes } of verified) renderer.addBlob(digest, bytes);
+}
+
 const handlers = {
   open: openSource,
   manifest: ({ manifestText }) => renderer.setManifest(manifestText),
-  blob: ({ digest, blobBytes }) => renderer.addBlob(digest, bytesWithin(blobBytes, MAX_BLOB_BYTES,
-    'dependency_size_limit', 'A render dependency exceeds the 24 MB browser input limit.')),
+  blob: (asset) => addBlobs([asset]),
+  blobs: ({ assets }) => addBlobs(assets),
   render: renderFrame,
   export: exportImage,
   exportDimensions,

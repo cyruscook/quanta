@@ -30,11 +30,11 @@ RAW probing selects the supported recording mode from container and decoder meta
 
 `describe` exposes the resolved signal and grid at each step for full-resolution sRGB delivery. In renderer 2.0.0 the view follows working-light geometry and resizing. Output sharpening and mask overlays operate on linear display samples. The `srgb` profile applies the sRGB transfer at the end. `linear_srgb` delivers the same bounded display view with linear transfer. `working` preserves working values and bypasses the display view and output sharpening.
 
-Luminance masks evaluate the named revision before its output view using that revision's pinned working signal. Retouch converts a named revision's samples to the target working transfer before mixing.
+Luminance masks evaluate the named revision before its output view using that revision's pinned working signal. Retouch reads a named revision’s samples in the same linear working transfer before mixing.
 
 RAW uses `raw-sdr-v1`. The transform computes luminance from linear sRGB with weights 0.2126, 0.7152 and 0.0722. Luminance at or below zero maps to black. The curve preserves positive luminance through 0.75. Above 0.75 it approaches 1 with a continuous shoulder given by `0.75 + 0.25 * (Y - 0.75) / (Y - 0.50)`, where `Y` is the input luminance. The view first scales RGB by the luminance ratio. If the resulting RGB falls outside the display gamut, it reduces chroma uniformly toward a neutral of the same luminance until all three channels fit. This preserves luminance and the linear RGB hue direction. Highlight detail that the working signal contains remains distinguishable above scene white.
 
-Scene-linear raster sources, including explicit scene-linear TIFF, use `scene-clip-v1`. This view bounds RGB to the display interval. Display-referred raster sources use `srgb` to bound RGB after explicit edits while preserving the input display intent. Historical recipes use their pinned renderer and view behavior.
+Scene-linear raster sources, including explicit scene-linear TIFF, use `scene-clip-v1`. This view bounds RGB to the display interval. Display-referred raster sources use `srgb` to bound RGB after explicit edits while preserving the input display intent.
 
 ## Black measurements
 
@@ -44,7 +44,7 @@ Weights follow the existing output measurement and use alpha multiplied by optio
 
 ## Export settings
 
-`profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Linear-sRGB TIFF from renderer 2.0.0 contains bounded display output. It carries the Quanta display-linear sRGB ICC by default and reopens as display-referred RGB with linear transfer. For a stripped 2.0.0 linear TIFF, pass `display-linear-srgb-v1` to `open`. Historical linear TIFF exports retain their original `scene-linear-srgb-v1` profile and stripped-file selector. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
+`profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Linear-sRGB TIFF from renderer 2.0.0 contains bounded display output. It carries the Quanta display-linear sRGB ICC by default and reopens as display-referred RGB with linear transfer. For a stripped 2.0.0 linear TIFF, pass `display-linear-srgb-v1` to `open`. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
 
 | Format | Alpha handling | Compression |
 | --- | --- | --- |

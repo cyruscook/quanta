@@ -25,7 +25,10 @@ pub use export::{
     encode_with_color, encoder_version, validate_encoding,
 };
 #[cfg(feature = "native")]
-pub use export::{ExportReceipt, export, export_with_color, export_with_transfer};
+pub use export::{
+    ExportReceipt, PreparedExport, export, export_with_color, export_with_transfer,
+    protect_export_original, validate_export_destination,
+};
 
 const MAX_PIXELS: u64 = 64_000_000;
 pub(crate) const SRGB: &str = "srgb-v1";
@@ -167,8 +170,7 @@ pub fn codec_support() -> Value {
             {"format":"jpeg", "bit_depths":[8], "profile":SRGB, "alpha_handling":["composite_white"], "compression":["baseline_4_4_4"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Jpeg)},
             {"format":"png", "bit_depths":[8,16], "profile":SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","fast","balanced","high"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Png)},
             {"format":"tiff", "bit_depths":[8,16], "profile":SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Tiff)},
-            {"format":"tiff", "bit_depths":[16], "profile":DISPLAY_LINEAR_SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":export::DISPLAY_LINEAR_TIFF_ENCODER, "renderer_versions":[quanta_core::RENDERER_VERSION]},
-            {"format":"tiff", "bit_depths":[16], "profile":LINEAR_SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Tiff), "renderer_versions":["0.0.1",quanta_core::LEGACY_RENDERER_VERSION]}
+            {"format":"tiff", "bit_depths":[16], "profile":DISPLAY_LINEAR_SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":export::DISPLAY_LINEAR_TIFF_ENCODER, "renderer_versions":[quanta_core::RENDERER_VERSION]}
         ]
     })
 }

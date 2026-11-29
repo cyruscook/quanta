@@ -10,7 +10,7 @@ pub(crate) fn apply_view(pixels: &mut [[f32; 4]], view: ViewTransform) {
         let rgb = [pixel[0], pixel[1], pixel[2]];
         let display = match view {
             ViewTransform::RawSdrV1 => raw_sdr_v1(rgb),
-            ViewTransform::Srgb | ViewTransform::SceneClipV1 | ViewTransform::RawClipV1 => {
+            ViewTransform::Srgb | ViewTransform::SceneClipV1 => {
                 rgb.map(|value| value.clamp(0.0, 1.0))
             }
         };
