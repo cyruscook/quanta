@@ -21,7 +21,12 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "denoise",
     "clone",
     "heal",
+    "remove",
 ];
+
+const MAX_GUIDES: usize = 16;
+const MAX_GUIDE_VERTICES: usize = 64;
+const MAX_TOTAL_GUIDE_VERTICES: usize = 256;
 
 pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
     let (description, stage, neighborhood, parameters) = match kind {
@@ -225,6 +230,46 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
                 number("amount", "blend fraction", 0.0, 1.0, Some(json!(1))),
             ],
         ),
+        "remove" => (
+            "Fill the required target mask from nearby source pixels. Sampling and protection masks constrain the fill, and guides follow structures through the target. Destination alpha is preserved.",
+            Stage::Detail,
+            "mask-defined neighborhood in full-resolution source pixels",
+            vec![
+                structured(
+                    "frame",
+                    "observed frame ID or source for the unoriented source grid",
+                    ParameterType::Text,
+                    Some(json!("source")),
+                ),
+                ParameterSchema {
+                    required: false,
+                    ..structured(
+                        "sampling_mask",
+                        "retained mask ID restricting eligible donor pixels",
+                        ParameterType::Text,
+                        None,
+                    )
+                },
+                ParameterSchema {
+                    required: false,
+                    ..structured(
+                        "protection_mask",
+                        "retained mask ID protecting pixels from replacement and sampling",
+                        ParameterType::Text,
+                        None,
+                    )
+                },
+                structured(
+                    "guides",
+                    &format!(
+                        "up to {MAX_GUIDES} polylines of 2 to {MAX_GUIDE_VERTICES} [x, y] vertices, at most {MAX_TOTAL_GUIDE_VERTICES} vertices total in the named frame"
+                    ),
+                    ParameterType::Polylines,
+                    Some(json!([])),
+                ),
+                number("grain", "texture strength", 0.0, 1.0, Some(json!(1))),
+            ],
+        ),
         _ => return None,
     };
     let raw = kind == "highlight_reconstruction";
@@ -311,6 +356,36 @@ pub(super) fn normalize_curve(value: &Value) -> std::result::Result<Value, Strin
     Ok(Value::Array(normalized))
 }
 
+/// Validates and canonicalizes removal guide geometry before resolving its frame.
+pub fn normalize_remove_guides(value: &Value) -> std::result::Result<Value, String> {
+    let guides = value
+        .as_array()
+        .filter(|guides| guides.len() <= MAX_GUIDES)
+        .ok_or_else(|| format!("Expected an array of up to {MAX_GUIDES} guide polylines"))?;
+    let mut total_vertices = 0;
+    let mut normalized = Vec::with_capacity(guides.len());
+    for guide in guides {
+        let vertices = guide
+            .as_array()
+            .filter(|vertices| (2..=MAX_GUIDE_VERTICES).contains(&vertices.len()))
+            .ok_or_else(|| {
+                format!("Expected 2 to {MAX_GUIDE_VERTICES} vertices per guide polyline")
+            })?;
+        total_vertices += vertices.len();
+        if total_vertices > MAX_TOTAL_GUIDE_VERTICES {
+            return Err(format!(
+                "Expected at most {MAX_TOTAL_GUIDE_VERTICES} guide vertices total"
+            ));
+        }
+        let guide = vertices
+            .iter()
+            .map(|point| normalize_point(point, 0.0, f64::from(u32::MAX)))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        normalized.push(Value::Array(guide));
+    }
+    Ok(Value::Array(normalized))
+}
+
 pub(super) fn normalize_adjustment(node: &mut Node) -> Result<()> {
     if node.kind == "rgb_matrix"
         && let Some(gains) = node.params.get("gains")
@@ -331,6 +406,13 @@ pub(super) fn normalize_adjustment(node: &mut Node) -> Result<()> {
             "matrix".into(),
             json!([[r, 0.0, 0.0], [0.0, g, 0.0], [0.0, 0.0, b]]),
         );
+    }
+    if node.kind == "remove" {
+        for name in ["sampling_mask", "protection_mask"] {
+            if node.params.get(name).is_some_and(Value::is_null) {
+                node.params.remove(name);
+            }
+        }
     }
     Ok(())
 }
@@ -379,7 +461,7 @@ pub(super) fn validate_adjustment(node: &mut Node) -> Result<()> {
 }
 
 pub(crate) fn validate_retouch_coordinates(node: &Node, width: u32, height: u32) -> Result<()> {
-    if !matches!(node.kind.as_str(), "clone" | "heal") {
+    if !matches!(node.kind.as_str(), "clone" | "heal" | "remove") {
         return Ok(());
     }
     if node.params["frame"].as_str() != Some("source") {
@@ -389,11 +471,32 @@ pub(crate) fn validate_retouch_coordinates(node: &Node, width: u32, height: u32)
             "Retouch points must be resolved to the source frame",
         ));
     }
+    if node.kind == "remove" {
+        let guides = node.params["guides"].as_array().expect("normalized guides");
+        for (guide_index, guide) in guides.iter().enumerate() {
+            for (vertex_index, point) in guide
+                .as_array()
+                .expect("normalized guide")
+                .iter()
+                .enumerate()
+            {
+                if point_outside(point, width, height) {
+                    return Err(parameter_error(
+                        &node.id,
+                        "guides",
+                        "Guide vertex lies outside the full-resolution source frame",
+                    )
+                    .detail("guide_index", guide_index)
+                    .detail("vertex_index", vertex_index)
+                    .detail("source_width", width)
+                    .detail("source_height", height));
+                }
+            }
+        }
+        return Ok(());
+    }
     for name in ["source", "target"] {
-        let point = &node.params[name];
-        let x = point[0].as_f64().expect("normalized x coordinate");
-        let y = point[1].as_f64().expect("normalized y coordinate");
-        if x >= f64::from(width) || y >= f64::from(height) {
+        if point_outside(&node.params[name], width, height) {
             return Err(parameter_error(
                 &node.id,
                 name,
@@ -404,6 +507,12 @@ pub(crate) fn validate_retouch_coordinates(node: &Node, width: u32, height: u32)
         }
     }
     Ok(())
+}
+
+fn point_outside(point: &Value, width: u32, height: u32) -> bool {
+    let x = point[0].as_f64().expect("normalized x coordinate");
+    let y = point[1].as_f64().expect("normalized y coordinate");
+    x >= f64::from(width) || y >= f64::from(height)
 }
 
 /// A retained recipe that supplies same-source working pixels to this retouch node.

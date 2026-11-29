@@ -48,8 +48,13 @@ impl Service {
     }
 }
 
-pub(crate) fn intent_recipes() -> [IntentRecipe; 3] {
-    [warm_highlights(), quiet_greens(), make_silhouette()]
+pub(crate) fn intent_recipes() -> [IntentRecipe; 4] {
+    [
+        warm_highlights(),
+        quiet_greens(),
+        make_silhouette(),
+        remove_distraction(),
+    ]
 }
 
 fn warm_highlights() -> IntentRecipe {
@@ -233,6 +238,72 @@ fn make_silhouette() -> IntentRecipe {
         steps,
         half_strength: Vec::new(),
         texture_preserving,
+        save: save_selected(),
+    }
+}
+
+fn remove_distraction() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "target_geometry",
+            "Polygon or other spatial mask geometry traced in the base preview (long edge 800). Cover the distraction and its fringes.",
+        ),
+        (
+            "review_region",
+            "Rectangle on the native output grid including the distraction and its surroundings",
+        ),
+    ]);
+    IntentRecipe {
+        intent: PhotographicIntent::RemoveDistraction,
+        title: "Remove a distraction",
+        description: "Fill a masked distraction from the surrounding photograph. Check the mask overlay before applying and inspect the repair at native resolution before saving. Use set_mask to replace the target mask. Use set to restrict donors with sampling_mask, protect areas with protection_mask, supply guides as polylines with their observed frame, or adjust the amount of matched grain. Use remove on the node to discard the repair.",
+        operation: operation_schema("remove", 1).expect("registered Remove operation"),
+        mask_type: Some("polygon"),
+        inputs,
+        steps: vec![
+            step(
+                Command::Render,
+                json!({"document": "$document", "revision": "$base_revision", "long_edge": 800}),
+                [("frame", "/frame/id")],
+            ),
+            step(
+                Command::Mask,
+                json!({"document": "$document", "frame": "$frame", "geometry": "$target_geometry"}),
+                [("target_mask", "/mask/id")],
+            ),
+            step(
+                Command::Render,
+                json!({
+                    "document": "$document", "revision": "$base_revision", "long_edge": 800,
+                    "overlay": "$target_mask"
+                }),
+                [],
+            ),
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision", "edits": [{
+                        "action": "insert", "node": {
+                            "id": "remove_distraction", "type": "remove", "version": 1,
+                            "mask": "$target_mask"
+                        }
+                    }]
+                }),
+                [("removed_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$removed_revision"),
+            step(
+                Command::Compare,
+                json!({
+                    "document": "$document", "revision": "$base_revision",
+                    "other_revision": "$removed_revision", "mode": "aligned", "region": "$review_region"
+                }),
+                [],
+            ),
+        ],
+        half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
         save: save_selected(),
     }
 }

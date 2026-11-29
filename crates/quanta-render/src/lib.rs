@@ -6,6 +6,7 @@ mod masks;
 mod measure;
 mod optics;
 mod pixels;
+mod remove;
 mod view;
 
 use std::{
@@ -15,7 +16,7 @@ use std::{
 
 use quanta_core::{
     Affine, CanvasGeometry, Error, Frame, LEGACY_RENDERER_VERSION, MAX_IMAGE_PIXELS, PlanStepKind,
-    QResult, Recipe, Rect, ResolvedPlan, Stage, Transfer,
+    QResult, Recipe, Rect, ResolvedPlan, Stage, Transfer, operation_masks,
 };
 use quanta_io::DecodedImage;
 use schemars::JsonSchema;
@@ -33,6 +34,7 @@ pub use measure::{
     BlackMeasurement, ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage,
     Measurement, compare, compare_display_outputs, measure,
 };
+pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 
 pub const PIXEL_FORMAT: &str = "rgba-f32-le";
 const BACKEND: &str = "scalar-cpu-v1";
@@ -559,12 +561,7 @@ impl<'a> Pipeline<'a> {
 
     fn develop(&mut self, plan: &ResolvedPlan) -> QResult<Vec<[f32; 4]>> {
         let recipe = &plan.recipe;
-        self.prepare_masks(
-            recipe
-                .operations
-                .iter()
-                .filter_map(|node| node.mask.as_deref()),
-        )?;
+        self.prepare_masks(recipe.operations.iter().flat_map(operation_masks))?;
         let mut pixels = build_working_pixels(self.decoded, recipe, plan.working.transfer)?;
         let (width, height) = (
             recipe.source.interpretation.width,
@@ -579,6 +576,39 @@ impl<'a> Pipeline<'a> {
                 continue;
             }
             if !matches!(stage, Stage::Light | Stage::Detail) {
+                continue;
+            }
+            if node.kind == "remove" {
+                let evaluator = self.evaluator();
+                let target = node.mask.as_deref().ok_or_else(|| {
+                    Error::new("invalid_parameter", "Remove requires a target mask")
+                        .field("mask")
+                        .node(&node.id)
+                })?;
+                let sampling = node
+                    .params
+                    .get("sampling_mask")
+                    .and_then(serde_json::Value::as_str);
+                let protection = node
+                    .params
+                    .get("protection_mask")
+                    .and_then(serde_json::Value::as_str);
+                let guides = adjust::parameter_value::<Vec<Vec<[f64; 2]>>>(node, "guides")?;
+                remove::apply_remove(
+                    &mut pixels,
+                    width,
+                    height,
+                    |point| {
+                        [
+                            evaluator.coverage(target, point),
+                            sampling.map_or(1.0, |mask| evaluator.coverage(mask, point)),
+                            protection.map_or(0.0, |mask| evaluator.coverage(mask, point)),
+                        ]
+                    },
+                    &guides,
+                    number(node, "grain")? as f32,
+                )
+                .map_err(|error| error.node(&node.id))?;
                 continue;
             }
             let sampling_revision = quanta_core::retouch_sample_revision(node);

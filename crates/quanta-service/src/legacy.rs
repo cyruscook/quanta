@@ -10,7 +10,7 @@ use std::{
 
 use quanta_core::{
     Error, Frame, LEGACY_RENDERER_VERSION, MaskKind, OperationSchema, RENDERER_VERSION, Recipe,
-    Result, operation_schema_for_renderer, sha256,
+    Result, operation_masks, operation_schema_for_renderer, sha256,
 };
 use quanta_render::{PIXEL_FORMAT, RenderSettings, RenderSpec, Rendered};
 use quanta_store::{Manifest, Store};
@@ -381,13 +381,7 @@ impl<'a> Assets<'a> {
                         revision.recipe.renderer_version.as_str(),
                     ));
                 }
-                masks.extend(
-                    revision
-                        .recipe
-                        .operations
-                        .iter()
-                        .filter_map(|node| node.mask.as_deref()),
-                );
+                masks.extend(revision.recipe.operations.iter().flat_map(operation_masks));
             }
             while let Some(id) = masks.pop() {
                 if !assets.masks.insert(id) {

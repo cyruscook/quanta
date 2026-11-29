@@ -10,7 +10,7 @@ use std::{
 pub use quanta_core::Source;
 use quanta_core::{
     Baseline, Edit, Error, Frame, Mask, MaskKind, Node, PlanStepKind, RENDERER_VERSION, Recipe,
-    ResolvedPlan, Result, Revision, sha256,
+    ResolvedPlan, Result, Revision, operation_mask_references, sha256,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -82,9 +82,9 @@ impl Manifest {
 
     fn node_dependencies(&self, recipe: &Recipe, node: &Node) -> Result<NodeDependencies> {
         let mut dependencies = NodeDependencies::default();
-        if let Some(mask) = &node.mask {
+        for (field, mask) in operation_mask_references(node) {
             self.add_mask_dependencies(recipe, mask, &mut dependencies)
-                .map_err(|error| error.node(&node.id))?;
+                .map_err(|error| error.field(field).node(&node.id))?;
         }
         if let Some(id) = quanta_core::retouch_sample_revision(node) {
             let field = "params.sample_revision";

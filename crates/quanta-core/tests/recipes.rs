@@ -1,7 +1,8 @@
 use quanta_core::{
     Alpha, Baseline, Edit, GridSpace, InputDomain, Interpretation, LEGACY_RENDERER_VERSION, Node,
-    PlanStepKind, Primaries, Recipe, Revision, SignalConversion, SignalIntent, SourceIdentity,
-    Transfer, ViewTransform, WhitePoint, operation_schema, operation_schema_for_renderer,
+    ParameterType, PlanStepKind, Primaries, Recipe, Revision, SignalConversion, SignalIntent,
+    SourceIdentity, Stage, Transfer, ViewTransform, WhitePoint, operation_masks, operation_schema,
+    operation_schema_for_renderer,
 };
 use serde_json::{Value, json};
 
@@ -25,6 +26,129 @@ fn recipe(domain: InputDomain, orientation: u8) -> Recipe {
 
 fn edit(value: Value) -> Edit {
     serde_json::from_value(value).unwrap()
+}
+
+fn removal(mask: Option<&str>, params: Value) -> Edit {
+    edit(json!({
+        "action": "insert",
+        "node": {"id": "spot", "type": "remove", "version": 1, "mask": mask, "params": params},
+    }))
+}
+
+#[test]
+fn removal_uses_canonical_source_guides_and_detail_grid() {
+    let base = recipe(InputDomain::DisplayReferred, 6);
+    let schema = operation_schema("remove", 1).unwrap();
+    assert_eq!(schema.stage, Stage::Detail);
+    assert!(schema.supports_mask);
+    assert!(schema.parameters.iter().any(|parameter| {
+        parameter.name == "guides" && parameter.kind == ParameterType::Polylines
+    }));
+    assert_eq!(
+        operation_schema_for_renderer("remove", 1, LEGACY_RENDERER_VERSION)
+            .unwrap_err()
+            .code,
+        "unsupported_operation"
+    );
+    let implicit = base.patch(&[removal(Some("target"), json!({}))]).unwrap();
+    let explicit = base
+        .patch(&[removal(
+            Some("target"),
+            json!({"frame": "source", "guides": [], "grain": 1, "sampling_mask": null}),
+        )])
+        .unwrap();
+    assert_eq!(implicit, explicit);
+    assert_eq!(implicit.operations[0].params["grain"], json!(1.0));
+
+    let candidate = base
+        .patch(&[removal(
+            Some("target"),
+            json!({
+                "sampling_mask": "sample",
+                "protection_mask": "protect",
+                "guides": [[[-0.0, 0.5], [79, 39]]],
+            }),
+        )])
+        .unwrap();
+    let node = &candidate.operations[0];
+    assert_eq!(node.params["guides"], json!([[[0.0, 0.5], [79.0, 39.0]]]));
+    assert_eq!(
+        operation_masks(node).collect::<Vec<_>>(),
+        ["target", "sample", "protect"]
+    );
+    let plan = candidate.resolve_plan().unwrap();
+    let step = plan
+        .steps
+        .iter()
+        .find(|step| matches!(step.kind, PlanStepKind::Operation { .. }))
+        .unwrap();
+    assert_eq!(step.input, plan.working);
+    assert_eq!(step.input_grid.space, GridSpace::Source);
+    assert_eq!(
+        step.dependencies,
+        ["target".into(), "sample".into(), "protect".into()].into()
+    );
+}
+
+#[test]
+fn removal_rejects_invalid_masks_guides_and_grain() {
+    let base = recipe(InputDomain::DisplayReferred, 1);
+    for (mask, params, field) in [
+        (None, json!({}), "mask"),
+        (Some(" "), json!({}), "mask"),
+        (
+            Some("target"),
+            json!({"sampling_mask": " "}),
+            "params.sampling_mask",
+        ),
+        (
+            Some("target"),
+            json!({"protection_mask": 5}),
+            "params.protection_mask",
+        ),
+        (Some("target"), json!({"frame": "observed"}), "params.frame"),
+        (Some("target"), json!({"grain": 1.01}), "params.grain"),
+        (
+            Some("target"),
+            json!({"guides": [[[-1, 5], [2, 3]]]}),
+            "params.guides",
+        ),
+        (
+            Some("target"),
+            json!({"guides": [[[1, "2"], [2, 3]]]}),
+            "params.guides",
+        ),
+        (
+            Some("target"),
+            json!({"guides": [[[1, 5], [80, 3]]]}),
+            "params.guides",
+        ),
+        (
+            Some("target"),
+            json!({"guides": [[[1, 5]]]}),
+            "params.guides",
+        ),
+        (
+            Some("target"),
+            json!({"guides": vec![vec![[1, 2]; 2]; 17]}),
+            "params.guides",
+        ),
+        (
+            Some("target"),
+            json!({"guides": vec![vec![[1, 2]; 65]; 1]}),
+            "params.guides",
+        ),
+        (
+            Some("target"),
+            json!({"guides": vec![vec![[1, 2]; 64]; 5]}),
+            "params.guides",
+        ),
+    ] {
+        let error = base.patch(&[removal(mask, params)]).unwrap_err();
+        assert_eq!(error.code, "invalid_parameter");
+        assert_eq!(error.field.as_deref(), Some(field));
+        assert_eq!(error.node_id.as_deref(), Some("spot"));
+    }
 }
 
 #[test]

@@ -146,6 +146,7 @@
         </label>
         <button id="clean-view" type="button">Clean view <kbd aria-hidden="true">F</kbd></button>
         <button id="fullscreen-view" type="button" aria-haspopup="dialog">Fullscreen</button>
+        <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>
         <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
         <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
       </div>
@@ -189,9 +190,12 @@
           <span id="fullscreen-caption"></span>
           <span class="assigned-name" id="fullscreen-caption-assigned" hidden></span>
         </h2>
+        <button id="actual-pixels" type="button" aria-pressed="false">Actual pixels</button>
         <button id="exit-fullscreen" type="button" autofocus>Exit fullscreen</button>
       </header>
+      <p id="actual-pixel-status" role="status" hidden></p>
       <div class="viewport" id="fullscreen-viewport" data-surround="neutral">
+        <div id="actual-pixel-area" tabindex="0" aria-label="Full-resolution photograph" hidden></div>
         <div class="photo-inner image-area" id="fullscreen-area">
           <div class="photo" id="fullscreen-photo" data-alpha="neutral" hidden></div>
           <p id="fullscreen-message" class="preview-message" role="status" hidden></p>
@@ -213,6 +217,9 @@
     <p>For critical color work, use a calibrated, profiled display. Keep room lighting stable, avoid glare and turn off screen tinting while judging color.</p>
     <h3>Snapshot import</h3>
     <p>Select a copied <code>.quanta</code> folder. Reimport it to see changes made after you opened it.</p>
+    <h3>Remove an object</h3>
+    <p>Choose Remove on a rendered revision to mark the target and optional donor, protection and continuation guides. Copy the request to your agent, then compare the resulting candidate with its parent.</p>
+    <p>To refine a removal, trace on the parent and give your agent the existing Remove node ID from Changes. Ask it to apply <code>set_mask</code> and <code>set</code> to that node on the candidate revision.</p>
   </dialog>
   <dialog id="copy-dialog" aria-labelledby="copy-heading">
     <header class="dialog-heading"><h2 id="copy-heading">Copy revision ID</h2><form method="dialog"><button type="submit">Close</button></form></header>
@@ -257,6 +264,43 @@
       <label class="visually-hidden" for="export-request">Agent export request</label>
       <textarea id="export-request" rows="6" readonly hidden></textarea>
     </form>
+  </dialog>
+  <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-revision">
+    <header class="dialog-heading">
+      <h2 id="remove-heading">Draft a removal</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </header>
+    <p id="remove-revision"></p>
+    <div class="remove-tools">
+      <label>Draw <select id="remove-tool" autofocus>
+        <option value="target">Target</option>
+        <option value="sampling">Donor region</option>
+        <option value="protection">Protection</option>
+        <option value="guide">Continuation line</option>
+      </select></label>
+      <p id="remove-tool-help"></p>
+    </div>
+    <div class="remove-stage" id="remove-stage">
+      <div class="photo" id="remove-photo" data-alpha="checkerboard">
+        <canvas id="remove-image" aria-hidden="true"></canvas>
+        <canvas id="remove-overlay" tabindex="0" aria-label="Draw on the photograph" aria-describedby="remove-drawing-help remove-tool-help"></canvas>
+      </div>
+    </div>
+    <p id="remove-drawing-help">Click points or drag to trace, then finish each outline. On the canvas, use the arrow keys to move and Space to add a point.</p>
+    <p id="remove-cursor" class="visually-hidden" role="status"></p>
+    <div class="remove-actions">
+      <button id="remove-finish" type="button">Finish shape</button>
+      <button id="remove-undo" type="button">Undo</button>
+      <button id="remove-clear" type="button">Clear tool</button>
+      <label title="0 disables grain matching. 1 uses full grain matching.">Grain <input id="remove-grain" type="number" min="0" max="1" step="any" value="1" required></label>
+    </div>
+    <p id="remove-status" role="status"></p>
+    <div class="remove-actions">
+      <button id="copy-remove" class="primary" type="button">Copy agent request</button>
+      <p id="remove-copy-status" role="status"></p>
+    </div>
+    <label class="visually-hidden" for="remove-request">Agent removal request</label>
+    <textarea id="remove-request" rows="6" readonly hidden></textarea>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>

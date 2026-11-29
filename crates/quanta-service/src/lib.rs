@@ -24,7 +24,8 @@ use std::{
 
 use quanta_core::{
     Frame, LEGACY_RENDERER_VERSION, MaskKind, RENDERER_VERSION, Recipe, Revision, Source,
-    SourceIdentity, available_operations_for_renderer, operation_schema_for_renderer, sha256,
+    SourceIdentity, available_operations_for_renderer, operation_masks,
+    operation_schema_for_renderer, sha256,
 };
 use quanta_io::DecodedImage;
 use quanta_render::{
@@ -611,7 +612,7 @@ impl RenderDependencies<'_> {
         revision.recipe.require_renderer()?;
         self.recipes.insert(id.to_owned(), revision.recipe.clone());
         for node in &revision.recipe.operations {
-            if let Some(mask) = &node.mask {
+            for mask in operation_masks(node) {
                 self.add_mask(mask)?;
             }
             if let Some(sample) = quanta_core::retouch_sample_revision(node) {

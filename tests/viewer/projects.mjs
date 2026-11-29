@@ -33,7 +33,7 @@ function collidingIds(parent, recipeDigest) {
   throw new Error('Could not generate the seven-character revision-prefix collision');
 }
 
-export async function stageProject(binary, repository, directory, format) {
+export async function stageProject(binary, repository, directory, format, { includeRemoval = false } = {}) {
   const paths = {
     jpeg: 'benchmarks/agentic-drive/cases/photo-01/photo-01-source.jpg',
     png: 'tests/fixtures/segmentation-final/apollo11-earth.png',
@@ -61,6 +61,7 @@ export async function stageProject(binary, repository, directory, format) {
   let collision;
   let changedGeometry;
   let retouch;
+  let removed;
 
   if (format === 'png') {
     const selection = JSON.parse(await readFile(join(repository, 'tests/fixtures/segmentation-final/manifest.json')));
@@ -80,12 +81,21 @@ export async function stageProject(binary, repository, directory, format) {
       frame: frame.id, source: [156.5, 158.5], target: [93.5, 173.5],
       sample_revision: darker.id, radius: 7.5,
     }));
+    if (includeRemoval) {
+      const target = call('mask', { frame: frame.id, geometry: {
+        type: 'rectangle', x: 151, y: 96, width: 5, height: 7, feather: 1,
+      } }).mask.id;
+      const removal = edit(base, node('remove-spot', 'remove', {
+        sampling_mask: mask, guides: [[[144.5, 101.5], [161.5, 101.5]]],
+      }, { mask: target }));
+      removed = edit(removal.id, node('crop-removal', 'crop', { x: 120, y: 74, width: 80, height: 62 }));
+    }
   }
 
   save(darker.id, root);
   return {
     base, selected: selected.id, saved: darker.id, source, document, mask, collision,
-    changedGeometry: changedGeometry?.id, retouch: retouch?.id,
+    changedGeometry: changedGeometry?.id, retouch: retouch?.id, removed: removed?.id,
     render,
     async reference(revision, settings) {
       const oracle = await snapshot({ document, source }, join(directory, 'reference.quanta'), { includeSource: false });

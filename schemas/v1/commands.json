@@ -1,7 +1,7 @@
 {
   "commands": {
     "apply": {
-      "description": "Create a child of a retained base revision. Inspect its recipe with describe, then set, insert, move, or remove nodes by ID. The saved head advances only with save.",
+      "description": "Create a child of a retained base revision. Inspect its recipe with describe, then insert, set, set_mask, move, or remove nodes by ID. The saved head advances only with save.",
       "input_schema": {
         "$defs": {
           "Edit": {
@@ -52,6 +52,31 @@
                   "action",
                   "node_id",
                   "params"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Replace the target mask of an existing operation in place.",
+                "properties": {
+                  "action": {
+                    "const": "set_mask",
+                    "type": "string"
+                  },
+                  "mask": {
+                    "description": "Attach a retained mask ID or clear an optional target with null.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "node_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "node_id"
                 ],
                 "type": "object"
               },
@@ -2134,6 +2159,7 @@
               "integer",
               "enum",
               "point",
+              "polylines",
               "curve",
               "rgb_matrix",
               "rgb_gains",
@@ -2683,14 +2709,15 @@
       }
     },
     "discover": {
-      "description": "Find photographic workflows such as making a silhouette, warming highlights, or quieting green foliage.",
+      "description": "Find photographic workflows such as removing a distraction, making a silhouette, warming highlights, or quieting green foliage.",
       "input_schema": {
         "$defs": {
           "PhotographicIntent": {
             "enum": [
               "warm_highlights",
               "quiet_greens",
-              "make_silhouette"
+              "make_silhouette",
+              "remove_distraction"
             ],
             "type": "string"
           }
@@ -2974,6 +3001,7 @@
               "integer",
               "enum",
               "point",
+              "polylines",
               "curve",
               "rgb_matrix",
               "rgb_gains",
@@ -2985,7 +3013,8 @@
             "enum": [
               "warm_highlights",
               "quiet_greens",
-              "make_silhouette"
+              "make_silhouette",
+              "remove_distraction"
             ],
             "type": "string"
           },
@@ -7501,6 +7530,7 @@
               "integer",
               "enum",
               "point",
+              "polylines",
               "curve",
               "rgb_matrix",
               "rgb_gains",
@@ -9931,6 +9961,208 @@
         }
       ],
       "title": "Make a silhouette"
+    },
+    {
+      "description": "Fill a masked distraction from the surrounding photograph. Check the mask overlay before applying and inspect the repair at native resolution before saving. Use set_mask to replace the target mask. Use set to restrict donors with sampling_mask, protect areas with protection_mask, supply guides as polylines with their observed frame, or adjust the amount of matched grain. Use remove on the node to discard the repair.",
+      "half_strength": [],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step",
+        "review_region": "Rectangle on the native output grid including the distraction and its surroundings",
+        "target_geometry": "Polygon or other spatial mask geometry traced in the base preview (long edge 800). Cover the distraction and its fringes."
+      },
+      "intent": "remove_distraction",
+      "mask_type": "polygon",
+      "operation": {
+        "description": "Fill the required target mask from nearby source pixels. Sampling and protection masks constrain the fill, and guides follow structures through the target. Destination alpha is preserved.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "mask-defined neighborhood in full-resolution source pixels",
+        "parameters": [
+          {
+            "default": "source",
+            "name": "frame",
+            "required": false,
+            "type": "text",
+            "units": "observed frame ID or source for the unoriented source grid"
+          },
+          {
+            "name": "sampling_mask",
+            "required": false,
+            "type": "text",
+            "units": "retained mask ID restricting eligible donor pixels"
+          },
+          {
+            "name": "protection_mask",
+            "required": false,
+            "type": "text",
+            "units": "retained mask ID protecting pixels from replacement and sampling"
+          },
+          {
+            "default": [],
+            "name": "guides",
+            "required": false,
+            "type": "polylines",
+            "units": "up to 16 polylines of 2 to 64 [x, y] vertices, at most 256 vertices total in the named frame"
+          },
+          {
+            "default": 1,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "grain",
+            "required": false,
+            "type": "number",
+            "units": "texture strength"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "detail",
+        "supports_mask": true,
+        "type": "remove",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "frame": "/frame/id"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "geometry": "$target_geometry"
+          },
+          "captures": {
+            "target_mask": "/mask/id"
+          },
+          "command": "mask"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "overlay": "$target_mask",
+            "revision": "$base_revision"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "remove_distraction",
+                  "mask": "$target_mask",
+                  "type": "remove",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "removed_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$removed_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$removed_revision",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Remove a distraction"
     }
   ],
   "operations": [
@@ -11560,6 +11792,112 @@
       "stage": "geometry",
       "supports_mask": false,
       "type": "perspective",
+      "version": 1
+    },
+    {
+      "description": "Fill the required target mask from nearby source pixels. Sampling and protection masks constrain the fill, and guides follow structures through the target. Destination alpha is preserved.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "mask-defined neighborhood in full-resolution source pixels",
+      "parameters": [
+        {
+          "default": "source",
+          "name": "frame",
+          "required": false,
+          "type": "text",
+          "units": "observed frame ID or source for the unoriented source grid"
+        },
+        {
+          "name": "sampling_mask",
+          "required": false,
+          "type": "text",
+          "units": "retained mask ID restricting eligible donor pixels"
+        },
+        {
+          "name": "protection_mask",
+          "required": false,
+          "type": "text",
+          "units": "retained mask ID protecting pixels from replacement and sampling"
+        },
+        {
+          "default": [],
+          "name": "guides",
+          "required": false,
+          "type": "polylines",
+          "units": "up to 16 polylines of 2 to 64 [x, y] vertices, at most 256 vertices total in the named frame"
+        },
+        {
+          "default": 1,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "grain",
+          "required": false,
+          "type": "number",
+          "units": "texture strength"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "remove",
       "version": 1
     },
     {

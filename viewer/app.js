@@ -1,6 +1,7 @@
 import { ProjectStorage } from "./storage.js";
 import { RenderClient, drawFrame } from "./render-client.js";
 import { readReviewLink } from "./review-link.js";
+import { createRemoveAuthor } from "./remove-author.js";
 import {
   maskPixels, operationLabel, recipeChanges, revisionLineage,
   revisionPrefixes, revisionSummary, sameGeometry,
@@ -9,6 +10,7 @@ import {
 const byId = (id) => document.getElementById(id);
 const storage = new ProjectStorage();
 const renderer = new RenderClient();
+const removeAuthor = createRemoveAuthor();
 const compact = matchMedia("(max-width: 760px)");
 const photo = byId("photo");
 const photoInner = byId("photo-inner");
@@ -60,6 +62,7 @@ let resizeTimer;
 let toastTimer;
 let railGeneration;
 let nativeFullscreen = false;
+let pixelInspection;
 let exportSession;
 const exportFormats = {
   png: { type: "image/png", extension: "png", compression: ["auto", "none", "fast", "balanced", "high"] },
@@ -168,6 +171,7 @@ function renderNotice() {
 
 function renderTop() {
   const project = state.project;
+  removeAuthor.checkProject(project);
   show("project-context", project);
   show("show-export", project && state.selected);
   if (exportSession) {
@@ -704,7 +708,18 @@ function renderMaskControls() {
   if (!manifest) return;
   const id = state.side === "a" ? state.baseline : state.selected;
   const revision = manifest.revisions[id];
-  const used = new Set(revision?.recipe.operations.map(({ mask }) => mask).filter(Boolean));
+  const used = new Map();
+  for (const node of revision?.recipe.operations ?? []) {
+    const references = [[node.mask, node.id]];
+    if (node.type === "remove") {
+      references.push([node.params.sampling_mask, `${node.id} donors`], [node.params.protection_mask, `${node.id} protection`]);
+    }
+    for (const [mask, role] of references) {
+      if (!mask) continue;
+      if (!used.has(mask)) used.set(mask, []);
+      used.get(mask).push(role);
+    }
+  }
   const masks = manifest.masks ?? {};
   const ids = Object.keys(masks).sort();
   const maskPrefixes = revisionPrefixes(masks);
@@ -716,7 +731,7 @@ function renderMaskControls() {
   stored.label = "Other stored masks";
   for (const id of ids) {
     const type = operationLabel(masks[id].kind.type);
-    const option = new Option(`${type} · ${maskPrefixes.get(id)}`, id);
+    const option = new Option([type, ...(used.get(id) ?? []), maskPrefixes.get(id)].join(" · "), id);
     (used.has(id) ? linked : stored).append(option);
   }
   if (linked.children.length) options.push(linked);
@@ -999,16 +1014,30 @@ function fullscreenSide() {
   return state.fullscreenSide === "a" && state.baseline ? "a" : "b";
 }
 
+function removalSlot() {
+  const side = state.sideBySide && !state.clean ? "b" : state.side;
+  const id = side === "a" ? state.baseline : state.selected;
+  const pair = state.pair;
+  const slot = (pair?.refit ?? pair?.slots)?.[side];
+  if (slot?.id === id && slot.frame.receipt?.settings?.renderer_version === "2.0.0") return slot;
+  return null;
+}
+
 function renderVisible() {
   const { pair, side, storageStatus } = state;
   const activeId = side === "a" ? state.baseline : state.selected;
   if (!activeId) return;
   const slots = pair?.refit && !pair.settled ? pair.refit : pair?.slots;
+  byId("show-remove").disabled = !removalSlot();
   if (state.fullscreenSide) {
     const viewingSide = fullscreenSide();
     renderPaneCaption("fullscreen-caption", viewingSide);
     const preview = state.fullscreenPreview?.slot;
     const revision = viewingSide === "a" ? state.baseline : state.selected;
+    if (pixelInspection && (pixelInspection.id !== revision || pixelInspection.project.key !== state.project?.key)) {
+      closePixelInspection();
+    }
+    if (pixelInspection) return;
     const fullscreenSlots = preview?.id === revision ? { [viewingSide]: preview } : slots;
     renderImagePane(fullscreenPane, viewingSide, fullscreenSlots);
     return;
@@ -1177,6 +1206,62 @@ function toggleComparison() {
   renderVisible();
 }
 
+function closePixelInspection() {
+  pixelInspection?.controller.abort();
+  if (pixelInspection?.url) URL.revokeObjectURL(pixelInspection.url);
+  pixelInspection = null;
+  byId("actual-pixel-area").replaceChildren();
+  show("actual-pixel-area", false);
+  show("actual-pixel-status", false);
+  show("fullscreen-area", true);
+  pressed("actual-pixels", false);
+}
+
+async function togglePixelInspection() {
+  if (pixelInspection) {
+    closePixelInspection();
+    renderVisible();
+    return;
+  }
+  const id = fullscreenSide() === "a" ? state.baseline : state.selected;
+  const project = state.project;
+  const inspection = { id, project, controller: new AbortController() };
+  pixelInspection = inspection;
+  pressed("actual-pixels", true);
+  write("actual-pixel-status", "Rendering full-resolution pixels…");
+  show("actual-pixel-status", true);
+  try {
+    const reason = browserExportIssue(project, id);
+    if (reason) throw new Error(reason);
+    const { bytes, receipt } = await renderer.exportImage(id, {
+      profile: "srgb", encoding: { format: "png", bit_depth: 8, alpha_handling: "straight", compression: "fast" },
+    }, { signal: inspection.controller.signal });
+    if (pixelInspection !== inspection) return;
+    inspection.url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+    const image = new Image();
+    image.alt = `Full-resolution preview of revision ${prefix(id)}`;
+    image.src = inspection.url;
+    await image.decode();
+    if (pixelInspection !== inspection) return;
+    const { width, height } = receipt.frame;
+    image.width = width;
+    image.height = height;
+    const area = byId("actual-pixel-area");
+    area.replaceChildren(image);
+    show("fullscreen-area", false);
+    show("actual-pixel-area", true);
+    area.scrollTo((width - area.clientWidth) / 2, (height - area.clientHeight) / 2);
+    area.focus({ preventScroll: true });
+    write("actual-pixel-status", `${width} × ${height} · 100%`);
+  } catch (error) {
+    if (pixelInspection !== inspection) return;
+    closePixelInspection();
+    renderVisible();
+    write("actual-pixel-status", `${error.message} For a native 100% preview, ask your agent to render this revision without resizing.`);
+    show("actual-pixel-status", true);
+  }
+}
+
 function openFullscreen() {
   if (!state.selected || fullscreenDialog.open) return;
   state.fullscreenSide = state.sideBySide && !state.clean ? "b" : state.side;
@@ -1202,6 +1287,7 @@ function closeFullscreen() {
 function finishFullscreen() {
   if (!fullscreenDialog.open) return;
   fullscreenDialog.close();
+  closePixelInspection();
   clearFullscreenPreview();
   state.fullscreenSide = null;
   nativeFullscreen = false;
@@ -1451,6 +1537,11 @@ byId("alpha").addEventListener("change", ({ currentTarget }) => {
 });
 byId("clean-view").addEventListener("click", toggleClean);
 byId("fullscreen-view").addEventListener("click", openFullscreen);
+byId("show-remove").addEventListener("click", () => {
+  const slot = removalSlot();
+  if (slot) removeAuthor.open(state.project, slot, `Revision ${prefix(slot.id)}`);
+});
+byId("actual-pixels").addEventListener("click", togglePixelInspection);
 byId("exit-fullscreen").addEventListener("click", closeFullscreen);
 fullscreenDialog.addEventListener("cancel", (event) => {
   event.preventDefault();
