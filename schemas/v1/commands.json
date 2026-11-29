@@ -2650,13 +2650,14 @@
       }
     },
     "discover": {
-      "description": "Find photographic workflows such as warming highlights or quieting green foliage.",
+      "description": "Find photographic workflows such as making a silhouette, warming highlights, or quieting green foliage.",
       "input_schema": {
         "$defs": {
           "PhotographicIntent": {
             "enum": [
               "warm_highlights",
-              "quiet_greens"
+              "quiet_greens",
+              "make_silhouette"
             ],
             "type": "string"
           }
@@ -2756,6 +2757,13 @@
                 "description": "Use after selecting a candidate. Supply that ID as `selected_revision`."
               },
               "steps": {
+                "items": {
+                  "$ref": "#/$defs/IntentStep"
+                },
+                "type": "array"
+              },
+              "texture_preserving": {
+                "description": "Optional alternative that branches from the base using the same selection.",
                 "items": {
                   "$ref": "#/$defs/IntentStep"
                 },
@@ -2943,7 +2951,8 @@
           "PhotographicIntent": {
             "enum": [
               "warm_highlights",
-              "quiet_greens"
+              "quiet_greens",
+              "make_silhouette"
             ],
             "type": "string"
           },
@@ -4597,6 +4606,16 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "black_threshold_srgb8": {
+                "description": "Inclusive joint RGB black threshold in 8-bit sRGB codes. Requires sRGB output.",
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "mask": {
                 "default": null,
                 "type": [
@@ -4807,6 +4826,47 @@
       "mcp_tool": "quanta_measure",
       "output_schema": {
         "$defs": {
+          "BlackMeasurement": {
+            "description": "Joint RGB coverage measured on quantized straight sRGB samples.",
+            "properties": {
+              "exact_fraction": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "exact_weight": {
+                "format": "double",
+                "type": "number"
+              },
+              "near_fraction": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "near_weight": {
+                "format": "double",
+                "type": "number"
+              },
+              "threshold_srgb8": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "threshold_srgb8",
+              "exact_weight",
+              "exact_fraction",
+              "near_weight",
+              "near_fraction"
+            ],
+            "type": "object"
+          },
           "ChannelMeasurement": {
             "properties": {
               "channel": {
@@ -5142,6 +5202,16 @@
           },
           "Measurement": {
             "properties": {
+              "black": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/BlackMeasurement"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channels": {
                 "items": {
                   "$ref": "#/$defs/ChannelMeasurement"
@@ -9122,6 +9192,363 @@
         }
       ],
       "title": "Quiet green foliage"
+    },
+    {
+      "description": "Use a spatial mask and zero RGB gains for a solid black interior, including bright details inside the outline. Check coverage and feather at native resolution. Use the interior's exact- and near-black fractions and compare the protected region with its baseline. To retain ridge texture, reuse the subject mask and branch from the base with the flat-toe luminance curve in texture_preserving. Tune its toe to keep brighter ridge detail visible.",
+      "half_strength": [],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "edge_region": "Rectangle on the native output grid that crosses the silhouette boundary",
+        "expected_head": "Document head observed before editing, for the save step",
+        "interior_region": "Rectangle on the native output grid inside the intended silhouette, away from the feather and including any opening that should become black",
+        "protected_region": "Rectangle on the native output grid in the neighboring area to protect, clear of the intended feather",
+        "subject_geometry": "Mask geometry object traced in the base preview (long edge 800). Use a polygon for the subject outline and include any bright details that should become black."
+      },
+      "intent": "make_silhouette",
+      "mask_type": "polygon",
+      "operation": {
+        "description": "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "point",
+        "parameters": [
+          {
+            "default": [
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "name": "matrix",
+            "required": false,
+            "type": "rgb_matrix",
+            "units": "3 rows of 3 finite coefficients in RGB order, one row per output channel"
+          },
+          {
+            "name": "gains",
+            "required": false,
+            "type": "rgb_gains",
+            "units": "3 finite diagonal multipliers [red, green, blue] stored as a matrix"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "rgb_matrix",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "frame": "/frame/id"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "geometry": "$subject_geometry"
+          },
+          "captures": {
+            "subject_mask": "/mask/id"
+          },
+          "command": "mask"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "overlay": "$subject_mask",
+            "revision": "$base_revision"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "coverage": "$subject_mask",
+            "document": "$document",
+            "region": "$edge_region",
+            "revision": "$base_revision"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "measurement": {
+              "black_threshold_srgb8": 3,
+              "stage": "output"
+            },
+            "profile": "srgb",
+            "region": "$protected_region",
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "protected_before": "/measurement"
+          },
+          "command": "measure"
+        },
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "solid_silhouette",
+                  "mask": "$subject_mask",
+                  "params": {
+                    "gains": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "type": "rgb_matrix",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "silhouette_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$silhouette_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$silhouette_revision",
+            "region": "$edge_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "measurement": {
+              "black_threshold_srgb8": 3,
+              "stage": "output"
+            },
+            "profile": "srgb",
+            "region": "$interior_region",
+            "revision": "$silhouette_revision"
+          },
+          "captures": {
+            "silhouette_interior": "/measurement"
+          },
+          "command": "measure"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "measurement": {
+              "black_threshold_srgb8": 3,
+              "stage": "output"
+            },
+            "profile": "srgb",
+            "region": "$protected_region",
+            "revision": "$silhouette_revision"
+          },
+          "captures": {
+            "protected_after": "/measurement"
+          },
+          "command": "measure"
+        }
+      ],
+      "texture_preserving": [
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "textured_silhouette",
+                  "mask": "$subject_mask",
+                  "params": {
+                    "points": [
+                      [
+                        0.0,
+                        0.0
+                      ],
+                      [
+                        0.2,
+                        0.0
+                      ],
+                      [
+                        0.45,
+                        0.12
+                      ],
+                      [
+                        1.0,
+                        1.0
+                      ]
+                    ]
+                  },
+                  "type": "luminance_curve",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "textured_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$textured_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$textured_revision",
+            "region": "$edge_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "measurement": {
+              "black_threshold_srgb8": 3,
+              "stage": "output"
+            },
+            "profile": "srgb",
+            "region": "$interior_region",
+            "revision": "$textured_revision"
+          },
+          "captures": {
+            "textured_interior": "/measurement"
+          },
+          "command": "measure"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "measurement": {
+              "black_threshold_srgb8": 3,
+              "stage": "output"
+            },
+            "profile": "srgb",
+            "region": "$protected_region",
+            "revision": "$textured_revision"
+          },
+          "captures": {
+            "protected_textured": "/measurement"
+          },
+          "command": "measure"
+        }
+      ],
+      "title": "Make a silhouette"
     }
   ],
   "operations": [
