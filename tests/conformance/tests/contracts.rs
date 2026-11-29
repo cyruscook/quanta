@@ -389,7 +389,7 @@ async fn discovered_silhouette_covers_bright_openings_and_preserves_the_neighbor
         ("expected_head".into(), base.clone()),
         (
             "subject_geometry".into(),
-            json!({"type":"polygon", "points":[[0,0],[450,0],[450,400],[0,400]], "feather":75}),
+            json!({"type":"polygon", "points":[[0,0],[450,0],[450,399],[0,399]], "feather":75}),
         ),
         (
             "edge_region".into(),
