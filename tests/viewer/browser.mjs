@@ -305,6 +305,7 @@ async function verifyDisplayModes(page, project) {
   const leftBounds = await left.boundingBox();
   const rightBounds = await right.boundingBox();
   assert.ok(leftBounds.x + leftBounds.width <= rightBounds.x, 'A and B should occupy separate panes');
+  assert.ok(Math.abs(leftBounds.y - rightBounds.y) <= 1, 'Matching geometry should align vertically');
 
   if (project.changedGeometry) {
     await page.locator('#all-revisions').click();
