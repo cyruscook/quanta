@@ -47,12 +47,14 @@ export async function stageProject(binary, repository, directory, format) {
   await copyFile(input, source);
   const document = join(directory, `${format}.quanta`);
   const call = (command, input) => cli(binary, command, { document, ...input });
-  const base = call('open', { source }).head;
+  const root = call('open', { source }).head;
   const edit = (base_revision, ...edits) => call('apply', { base_revision, edits }).revision;
   const save = (revision, expected_head) => call('save', { revision, expected_head });
   const render = (revision, settings = {}) => call('render', { revision, ...settings });
 
-  const brighter = edit(base, node('brighter', 'exposure', { ev: 0.45 }));
+  // The coastal original was supplied sideways and has no EXIF orientation.
+  const base = format === 'jpeg' ? edit(root, node('upright', 'rotate', { degrees: -90 })).id : root;
+  const brighter = edit(base, node('brighter', 'exposure', { ev: format === 'jpeg' ? 0.2 : 0.45 }));
   const darker = edit(base, node('darker', 'exposure', { ev: -0.55 }));
   let selected = brighter;
   let mask;
@@ -80,11 +82,15 @@ export async function stageProject(binary, repository, directory, format) {
     }));
   }
 
-  save(darker.id, base);
+  save(darker.id, root);
   return {
     base, selected: selected.id, saved: darker.id, source, document, mask, collision,
     changedGeometry: changedGeometry?.id, retouch: retouch?.id,
     render,
+    async reference(revision, settings) {
+      const oracle = await snapshot({ document, source }, join(directory, 'reference.quanta'), { includeSource: false });
+      return call('render', { document: oracle, revision, ...settings });
+    },
     addFollowup() {
       const followup = edit(selected.id, node('follow-up', 'saturation', { factor: 0.75 }));
       assert.equal(followup.parent, selected.id);

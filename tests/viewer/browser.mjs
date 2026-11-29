@@ -50,7 +50,7 @@ async function matches(page, selector, expectation) {
   await page.waitForFunction(({ selector, expectation }) => {
     const element = document.querySelector(selector);
     return element && new RegExp(expectation, 'i').test(element.textContent);
-  }, { selector, expectation: expectation instanceof RegExp ? expectation.source : expectation });
+  }, { selector, expectation: expectation instanceof RegExp ? expectation.source : expectation }, { polling: 100 });
 }
 
 async function frame(page, revision, { fallback = false } = {}) {
@@ -87,7 +87,7 @@ async function canvasData(page) {
 
 async function nativeCanvasParity(page, project, revision, options = {}) {
   const actual = await canvasData(page);
-  const native = project.render(revision, { width: actual.width, height: actual.height, ...options });
+  const native = await project.reference(revision, { width: actual.width, height: actual.height, ...options });
   assert.equal(native.frame.width, actual.width);
   assert.equal(native.frame.height, actual.height);
   if (actual.colorSpace !== undefined) assert.equal(actual.colorSpace, 'srgb');
@@ -114,6 +114,18 @@ async function nativeCanvasParity(page, project, revision, options = {}) {
   }, png);
   assert.equal(metrics.maxError, 0, `Native sRGB8 preview and displayed canvas diverged: ${JSON.stringify(metrics)}`);
   return { ...metrics, width: actual.width, height: actual.height, nativeFloatDigest: native.pixel_digest };
+}
+
+async function settledFit(page) {
+  await page.waitForFunction(selector => {
+    const canvas = document.querySelector(selector);
+    const box = document.querySelector('#photo-inner');
+    if (!canvas || !box) return false;
+    const width = Math.max(box.clientWidth, box.clientHeight);
+    const density = Math.min(2, window.devicePixelRatio || 1);
+    const edge = Math.max(192, Math.min(1984, Math.ceil(width * density / 64) * 64));
+    return Math.max(canvas.width, canvas.height) === edge;
+  }, mainCanvas, { polling: 100 });
 }
 
 async function bounds(page) {
@@ -177,6 +189,7 @@ async function review(page, project, screenshot, metrics) {
   await matches(page, '#id-a', project.base.slice(0, 7));
   await matches(page, '#id-b', project.selected.slice(0, 7));
   await matches(page, '#changes', 'exposure');
+  await settledFit(page);
   const selected = await canvasData(page);
   const fit = await bounds(page);
   const neutral = await page.locator('#viewport').evaluate(element => getComputedStyle(element).backgroundColor);
@@ -207,6 +220,7 @@ async function review(page, project, screenshot, metrics) {
   assert.equal(await page.locator('#viewport').getAttribute('data-surround'), 'neutral');
   assert.equal((await canvasData(page)).digest, selected.digest);
   await page.locator('#alpha').selectOption('neutral');
+  metrics.canvas = await nativeCanvasParity(page, project, project.selected);
   await page.locator('#toggle-inspector').click();
   await page.locator('#inspector').waitFor({ state: 'hidden' });
   await page.locator('#toggle-inspector').click();
@@ -216,9 +230,10 @@ async function review(page, project, screenshot, metrics) {
   await page.keyboard.press('Escape');
   await page.locator('#history').waitFor();
   await page.locator('#inspector').waitFor();
+  await frame(page, project.selected);
+  await settledFit(page);
   assert.equal((await canvasData(page)).digest, selected.digest);
 
-  metrics.canvas = await nativeCanvasParity(page, project, project.selected);
   if (project.mask) {
     await page.locator('#show-masks').click();
     await page.locator('#mask-select').selectOption(project.mask);
@@ -232,7 +247,7 @@ async function review(page, project, screenshot, metrics) {
     await overlay.waitFor({ state: 'hidden' });
     assert.equal((await canvasData(page)).digest, selected.digest);
     await choose(page, project.changedGeometry);
-    await matches(page, '#geometry-status', 'geometry|fit|composition');
+    await matches(page, '#geometry-status', 'Different geometry');
     assert.notEqual((await bounds(page)).height / (await bounds(page)).width, fit.height / fit.width);
     await choose(page, project.selected);
     await page.locator('#compare-saved').click();
@@ -367,10 +382,10 @@ async function pickerBridge(page, document, permissions) {
 
 async function openFolder(page, project, url, permissions) {
   if (!pickerCommand) await pickerBridge(page, project.document, permissions);
+  await page.bringToFront();
   await page.goto(url);
   if (pickerCommand) {
     assert.equal(await page.evaluate(() => typeof window.showDirectoryPicker), 'function');
-    await page.bringToFront();
   }
   // A restored recent handle can open the project before a second tab uses the picker.
   const open = page.locator('#welcome-open:visible, #open-folder:visible');
@@ -391,10 +406,11 @@ async function liveFlow(browser, url, project, screenshot, metrics) {
     await openFolder(first, project, url, permissions);
     metrics.openMs = Math.round(performance.now() - started);
     await openFolder(second, project, url, permissions);
+    const before = await fingerprintTree(project.document);
+    await first.bringToFront();
     await review(first, project, screenshot, metrics);
     await choose(second, project.selected);
     await second.locator('#compare-saved').click();
-    const before = await fingerprintTree(project.document);
     const image = await canvasData(first);
     await first.locator('#refresh').click();
     assert.deepEqual(await fingerprintTree(project.document), before, 'Live review must leave every file unchanged');
@@ -434,6 +450,7 @@ async function liveFlow(browser, url, project, screenshot, metrics) {
 
     project.saveFollowup(next);
     for (const page of [first, second]) {
+      await page.bringToFront();
       await page.locator('#refresh').click();
       await matches(page, '#update-status', /saved/);
       await matches(page, '#id-a', project.saved.slice(0, 7));
@@ -485,19 +502,20 @@ async function rendererParity(browser, url, project, name, revision, settings = 
     const page = await context.newPage();
     await page.goto(url);
     const native = project.render(revision, settings);
-    const manifest = JSON.parse(await readFile(join(project.document, 'manifest.json')));
+    const manifestText = await readFile(join(project.document, 'manifest.json'), 'utf8');
+    const manifest = JSON.parse(manifestText);
     const bytes = (await readFile(project.source)).toString('base64');
     const blobs = {};
     if (project.mask) {
       const mask = manifest.masks[project.mask];
       blobs[mask.kind.digest] = (await readFile(join(project.document, 'blobs', mask.kind.digest))).toString('base64');
     }
-    const result = await page.evaluate(async ({ manifest, bytes, blobs, revision, settings }) => {
+    const result = await page.evaluate(async ({ manifest, manifestText, bytes, blobs, revision, settings }) => {
       const { RenderClient } = await import('./render-client.js');
       const decode = base64 => Uint8Array.from(atob(base64), character => character.charCodeAt(0)).buffer;
       const client = new RenderClient();
       client.setProject({
-        key: 'qualification', manifest, manifestText: JSON.stringify(manifest), source: { state: 'ready' },
+        key: 'qualification', manifest, manifestText, source: { state: 'ready' },
         reader: {
           async readSource() { return decode(bytes); },
           async readBlob(id) { return decode(blobs[id]); },
@@ -505,7 +523,7 @@ async function rendererParity(browser, url, project, name, revision, settings = 
       });
       const frame = await client.render(revision, settings, { priority: 'display' });
       return { receipt: frame.receipt, width: frame.width, height: frame.height, timings: frame.timings, source: frame.source };
-    }, { manifest, bytes, blobs, revision, settings });
+    }, { manifest, manifestText, bytes, blobs, revision, settings });
     assert.equal(result.source, 'wasm');
     assert.equal(result.width, native.frame.width);
     assert.equal(result.height, native.frame.height);
@@ -551,24 +569,28 @@ try {
           const check = { format, mode: 'live' };
           record.checks.push(check);
           const label = `${browserName}-${format}-live`;
+          console.log(`Checking ${label}`);
           try {
             const project = await stageProject(binary, repository, join(location, label), format);
             await liveFlow(browser, url, project, join(output, label + '.png'), check);
             check.result = 'pass';
           } catch (error) {
             check.error = error.stack;
+            console.error(error);
             process.exitCode = 1;
           }
         }
         const check = { format, mode: 'snapshot' };
         record.checks.push(check);
         const label = `${browserName}-${format}-snapshot`;
+        console.log(`Checking ${label}`);
         try {
           const project = await stageProject(binary, repository, join(location, label), format);
           await snapshotFlow(browser, capability, url, project, join(location, label), join(output, label + '.png'), check);
           check.result = 'pass';
         } catch (error) {
           check.error = error.stack;
+          console.error(error);
           process.exitCode = 1;
         }
       }
@@ -582,6 +604,7 @@ try {
           check.result = 'pass';
         } catch (error) {
           check.error = error.stack;
+          console.error(error);
           process.exitCode = 1;
         }
         for (const scenario of ['orientation', 'icc', 'png16', 'mask', 'crop', 'retouch']) {
@@ -596,6 +619,7 @@ try {
             check.result = 'pass';
           } catch (error) {
             check.error = error.stack;
+            console.error(error);
             process.exitCode = 1;
           }
         }

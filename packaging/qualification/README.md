@@ -24,4 +24,23 @@ The optimized acceptance command is `scripts/check-release`. It fetches checksum
 
 ## Browser rendering qualification
 
-`scripts/check-viewer-browser` compares browser frame receipts, float pixel digests and displayed SDR sRGB samples to native renders. The PNG decoder's nonstandard gamma path uses platform power functions. For the representative `gAMA=0.65` case, the frame receipt and every RGBA8 sample match, while the float pixel digest may vary across targets. Keep the recorded decoder identity for existing projects.
+`scripts/check-viewer-browser` compares browser frame receipts, float pixel digests and displayed SDR sRGB samples to native renders. The PNG decoder's nonstandard gamma path uses platform power functions. For the representative `gAMA=0.65` case, the frame receipt and every RGBA8 sample match, while the float pixel digest may vary across targets.
+
+### Browser performance on the cloud reference machine
+
+Quanta 3.0.0 was measured with a four-vCPU, 16 GiB Linux cloud allocation, Google Chrome 158.0.8127.88, and a 1440 × 900 CSS-pixel viewport. Each sample started a fresh browser, imported a source-inclusive directory snapshot, waited for both fit frames, and switched A/B twelve times. Import latency includes digest checks and worker startup. The switch interval includes two animation frames and verifies the displayed revision ID. Memory figures are the highest observed worker linear-memory capacity and browser-wide proportional set size (PSS), sampled approximately every 300 ms.
+
+| Input and treatment | Source decode | First fit frame | Both fit frames | Median A/B | WASM / browser PSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2740 × 1830 JPEG, retained photo-01 grade and geometry | 0.72 s | 3.22 s | 3.80 s | 33 ms | 173 / 454 MiB |
+| 2740 × 1830 PNG, exposure +0.4 EV | 0.71 s | 1.48 s | 1.92 s | 33 ms | 176 / 466 MiB |
+| 6000 × 4000 JPEG, exposure +0.4 EV | 2.79 s | 4.51 s | 5.40 s | 33 ms | 810 / 1095 MiB |
+
+The first case uses the repository's photo-01 source and recorded 2.0.0 manifest. The PNG re-encodes the same photograph. The 24 MP case resizes it with Lanczos and encodes it as a quality-88 JPEG to exercise camera-sized allocation. For these treatments on this machine, the initial acceptance budget is ten seconds to the first fit frame, fifteen seconds to preload both, a 100 ms median A/B switch, and 1.5 GiB peak browser PSS. More demanding recipes can use a native fit preview.
+
+To repeat a measurement, serve the built viewer, install the browser test dependencies, and run the following with a source-inclusive project whose saved revision has a parent. The script accepts a local or published viewer URL with a trailing slash and prints measured timings and an asset-request check.
+
+```sh
+npm ci --prefix tests/viewer
+node tests/viewer/performance.mjs http://localhost:8000/viewer/ /path/to/photo.quanta
+```
