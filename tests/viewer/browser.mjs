@@ -603,7 +603,6 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     await verifyCopy(page, readClipboard, project);
     await page.locator('#view-a').click();
     await frame(page, project.saved);
-    if (!project.mask) await settledFit(page);
     const encodings = project.mask
       ? [{ format: 'png', bit_depth: 16, compression: 'high' },
         { format: 'tiff', profile: 'linear_srgb', bit_depth: 16, compression: 'deflate' }]
