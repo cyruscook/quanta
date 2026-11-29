@@ -1,7 +1,6 @@
-const maskTools = ["target", "sampling", "protection"];
 const tools = {
   target: { color: "#ff8e8e", help: "Outline the object and any shadow you want removed." },
-  sampling: { color: "#79dfff", help: "Outline nearby texture the fill can sample." },
+  sampling: { color: "#79dfff", help: "Outline texture for any part of the target without its own donors." },
   protection: { color: "#afff9c", help: "Outline details to preserve inside the target." },
   guide: { color: "#ffe380", help: "Trace an edge that should continue across the target." },
 };
@@ -9,6 +8,11 @@ const maxGuidePoints = 64;
 const maxTotalGuidePoints = 256;
 const maxGuides = 16;
 const maxPolygons = 16;
+const maxDonorRegions = 15;
+const regionalTools = {
+  target: { label: "Region target", help: "Outline the part of the removal target this region should fill." },
+  sampling: { label: "Region donors", help: "Outline texture to sample when filling this region." },
+};
 
 export function framePoint(x, y, bounds, frame) {
   const scale = (value, offset, size, pixels) =>
@@ -23,7 +27,7 @@ function polygonArea(points) {
   }, 0);
 }
 
-export function removeRequest({ project, slot, shapes, grain }) {
+export function removeRequest({ project, slot, shapes, grain, donorRegions = [] }) {
   const { id: revision, longEdge, frame: { receipt: { frame } } } = slot;
   const retained = Object.hasOwn(project.manifest.frames, frame.id);
   const frameId = retained ? frame.id : "<FRAME_ID>";
@@ -46,39 +50,53 @@ export function removeRequest({ project, slot, shapes, grain }) {
     instructions.push(`Use the retained ${frame.width} × ${frame.height} frame in the requests below.`);
   }
 
-  const masks = { target: "<TARGET_MASK_ID>", sampling: "<DONOR_MASK_ID>", protection: "<PROTECTION_MASK_ID>" };
-  for (const tool of maskTools) {
-    const polygons = shapes[tool];
-    const maskName = masks[tool].slice(1, -1);
+  function polygonMask(polygons, name) {
+    const maskId = `<${name}>`;
     let combined;
     polygons.forEach((points, index) => {
-      const part = polygons.length === 1 ? masks[tool] : `<${maskName}_PART_${index + 1}>`;
+      const part = polygons.length === 1 ? maskId : `<${name}_PART_${index + 1}>`;
       command("mask", { document, frame: frameId, geometry: { type: "polygon", points } }, `mask.id as ${part}`);
       if (!combined) {
         combined = part;
         return;
       }
-      const union = index === polygons.length - 1 ? masks[tool] : `<${maskName}_UNION_${index + 1}>`;
+      const union = index === polygons.length - 1 ? maskId : `<${name}_UNION_${index + 1}>`;
       command("mask", { document, frame: frameId, geometry: {
         type: "combine", operation: "union", left: combined, right: part,
       } }, `mask.id as ${union}`);
       combined = union;
     });
+    return combined;
   }
+  const target = polygonMask(shapes.target, "TARGET_MASK_ID");
+  const sampling = polygonMask(shapes.sampling, "DONOR_MASK_ID");
+  const protection = polygonMask(shapes.protection, "PROTECTION_MASK_ID");
+  const regions = donorRegions.map(({ target, sampling }, index) => ({
+    target_mask: polygonMask(target, `REGION_${index + 1}_TARGET_MASK_ID`),
+    sampling_mask: polygonMask(sampling, `REGION_${index + 1}_DONOR_MASK_ID`),
+  }));
   const ids = new Set(project.manifest.revisions[revision].recipe.operations.map(({ id }) => id));
   let id = "remove";
   for (let index = 2; ids.has(id); index++) id = `remove-${index}`;
   const params = {
     grain,
-    ...(shapes.sampling.length && { sampling_mask: masks.sampling }),
-    ...(shapes.protection.length && { protection_mask: masks.protection }),
+    ...(sampling && { sampling_mask: sampling }),
+    ...(protection && { protection_mask: protection }),
     ...(shapes.guide.length && { frame: frameId, guides: shapes.guide }),
+    ...(regions.length && { donor_regions: regions }),
   };
   command("apply", { document, base_revision: revision, edits: [{
-    action: "insert", node: { id, type: "remove", version: 1, mask: masks.target, params },
+    action: "insert", node: { id, type: "remove", version: regions.length ? 2 : 1, mask: target, params },
   }] }, "revision.id as <CANDIDATE_REVISION_ID>");
   command("render", { document, revision: "<CANDIDATE_REVISION_ID>" });
   return [...instructions, ...steps].join("\n\n");
+}
+
+function emptyDrawing(toolNames) {
+  return {
+    shapes: Object.fromEntries(toolNames.map((tool) => [tool, []])),
+    drafts: Object.fromEntries(toolNames.map((tool) => [tool, []])),
+  };
 }
 
 export function createRemoveAuthor() {
@@ -89,6 +107,9 @@ export function createRemoveAuthor() {
   const image = element("remove-image");
   const overlay = element("remove-overlay");
   const toolSelect = element("remove-tool");
+  const regionSelect = element("remove-region");
+  const addRegion = element("remove-add-region");
+  const deleteRegion = element("remove-delete-region");
   const grain = element("remove-grain");
   const finish = element("remove-finish");
   const undo = element("remove-undo");
@@ -97,7 +118,40 @@ export function createRemoveAuthor() {
   const request = element("remove-request");
   const copyStatus = element("remove-copy-status");
   const cursorStatus = element("remove-cursor");
+  const globalToolLabels = new Map(Array.from(toolSelect.options, ({ value, label }) => [value, label]));
   let session;
+
+  function region() {
+    return session.regions[regionSelect.value];
+  }
+
+  function drawing() {
+    return region() ?? session;
+  }
+
+  function updateRegionOptions(value = "") {
+    const { regions } = session;
+    regionSelect.replaceChildren(new Option("Whole removal", ""), ...regions.map((_, index) =>
+      new Option(`Region ${index + 1}`, index)));
+    regionSelect.value = value;
+    element("remove-region-label").hidden = !regions.length;
+    element("remove-region-help").hidden = !regions.length;
+    addRegion.disabled = regions.length >= maxDonorRegions;
+    updateScope();
+  }
+
+  function updateScope() {
+    const regional = Boolean(region());
+    deleteRegion.hidden = !regional;
+    for (const option of toolSelect.options) {
+      const regionalTool = regionalTools[option.value];
+      option.hidden = option.disabled = regional && !regionalTool;
+      option.textContent = (regional && regionalTool?.label) || globalToolLabels.get(option.value);
+    }
+    toolSelect.value = "target";
+    session.pointer = null;
+    update();
+  }
 
   function fit() {
     if (!session) return;
@@ -121,7 +175,8 @@ export function createRemoveAuthor() {
     ctx.lineWidth = 2 * density;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    function trace(points, tool, committed) {
+    function trace(points, tool, committed, opacity = 1) {
+      ctx.globalAlpha = opacity;
       ctx.strokeStyle = tools[tool].color;
       ctx.fillStyle = tools[tool].color;
       const [first, ...rest] = points;
@@ -136,20 +191,24 @@ export function createRemoveAuthor() {
       for (const [x, y] of rest) ctx.lineTo(x * scale[0], y * scale[1]);
       if (committed && tool !== "guide") {
         ctx.closePath();
-        ctx.globalAlpha = 0.24;
+        ctx.globalAlpha = 0.24 * opacity;
         ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = opacity;
       }
       ctx.setLineDash(committed ? [] : [4 * density, 3 * density]);
       ctx.stroke();
     }
-    for (const tool of maskTools) {
-      for (const polygon of session.shapes[tool]) trace(polygon, tool, true);
+    const { shapes, drafts } = drawing();
+    if (region()) {
+      for (const polygon of session.shapes.target) trace(polygon, "target", true, 0.4);
     }
-    for (const guide of session.shapes.guide) trace(guide, "guide", true);
-    for (const [tool, points] of Object.entries(session.drafts)) {
+    for (const [tool, items] of Object.entries(shapes)) {
+      for (const points of items) trace(points, tool, true);
+    }
+    for (const [tool, points] of Object.entries(drafts)) {
       if (points.length) trace(points, tool, false);
     }
+    ctx.globalAlpha = 1;
     if (document.activeElement !== overlay || !session.cursor) return;
     const [x, y] = session.cursor.map((value, index) => value * scale[index]);
     const radius = 6 * density;
@@ -168,7 +227,7 @@ export function createRemoveAuthor() {
   }
 
   function current() {
-    return session.drafts[toolSelect.value];
+    return drawing().drafts[toolSelect.value];
   }
 
   function guideBudget() {
@@ -177,18 +236,22 @@ export function createRemoveAuthor() {
 
   function update(message = "") {
     const tool = toolSelect.value;
-    const { shapes, drafts } = session;
+    const { shapes } = drawing();
     const points = current();
     const guide = tool === "guide";
-    const anyDraft = Object.values(drafts).some((points) => points.length);
-    element("remove-tool-help").textContent = tools[tool].help;
+    const anyDraft = [session, ...session.regions].some(({ drafts }) => Object.values(drafts).some((points) => points.length));
+    const incompleteRegion = session.regions.findIndex(({ shapes }) => !shapes.target.length || !shapes.sampling.length);
+    const targetReady = session.shapes.target.length > 0;
+    element("remove-tool-help").textContent = (region() ? regionalTools : tools)[tool].help;
     finish.textContent = guide ? "Finish line" : "Finish shape";
     finish.disabled = guide ? points.length < 2 : points.length < 3 || Math.abs(polygonArea(points)) < 0.000001;
     clear.disabled = undo.disabled = !points.length && !shapes[tool].length;
-    copy.disabled = !shapes.target.length || anyDraft || !grain.validity.valid;
+    copy.disabled = !targetReady || anyDraft || incompleteRegion !== -1 || !grain.validity.valid;
     element("remove-status").textContent = message || (points.length ? `${points.length} points in progress.`
       : anyDraft ? "Finish or clear the remaining draft shapes."
-        : shapes.target.length ? "Target ready." : "Trace and finish the target to create a request.");
+        : !targetReady ? "Trace and finish the whole removal target to create a request."
+          : incompleteRegion !== -1 ? `Finish the target and donors for Region ${incompleteRegion + 1}.`
+            : "Removal ready.");
     paint();
   }
 
@@ -209,7 +272,7 @@ export function createRemoveAuthor() {
       update("Continuation line limit reached. Finish this line or clear a line to make room.");
       return;
     }
-    if (tool !== "guide" && session.shapes[tool].length === maxPolygons) {
+    if (tool !== "guide" && drawing().shapes[tool].length === maxPolygons) {
       update("Shape limit reached for this tool. Undo a shape to make room.");
       return;
     }
@@ -289,32 +352,51 @@ export function createRemoveAuthor() {
     session.pointer = null;
     update();
   });
+  regionSelect.addEventListener("change", updateScope);
+  addRegion.addEventListener("click", () => {
+    const count = session.regions.push(emptyDrawing(Object.keys(regionalTools)));
+    markChanged();
+    updateRegionOptions(String(count - 1));
+    toolSelect.focus();
+  });
+  deleteRegion.addEventListener("click", () => {
+    session.regions.splice(Number(regionSelect.value), 1);
+    markChanged();
+    updateRegionOptions();
+    addRegion.focus();
+  });
   grain.addEventListener("input", () => { markChanged(); update(); });
   finish.addEventListener("click", () => {
     const tool = toolSelect.value;
-    const count = session.shapes[tool].push(current());
-    session.drafts[tool] = [];
+    const { shapes, drafts } = drawing();
+    const count = shapes[tool].push(current());
+    drafts[tool] = [];
     markChanged();
-    update(`${count} ${tool === "guide" ? (count === 1 ? "line" : "lines") : (count === 1 ? "shape" : "shapes")} ready.`);
+    const noun = tool === "guide" ? "line" : "shape";
+    update(`${count} ${noun}${count === 1 ? "" : "s"} ready.`);
   });
   undo.addEventListener("click", () => {
     const tool = toolSelect.value;
     if (current().length) current().pop();
-    else session.shapes[tool].pop();
+    else drawing().shapes[tool].pop();
     markChanged();
     update();
   });
   clear.addEventListener("click", () => {
     const tool = toolSelect.value;
-    session.drafts[tool] = [];
-    session.shapes[tool] = [];
+    const { shapes, drafts } = drawing();
+    drafts[tool] = [];
+    shapes[tool] = [];
     markChanged();
     update();
   });
   copy.addEventListener("click", async () => {
     const draft = session;
     const generation = draft.generation;
-    const message = removeRequest({ ...draft, grain: grain.valueAsNumber });
+    const message = removeRequest({
+      project: draft.project, slot: draft.slot, shapes: draft.shapes,
+      grain: grain.valueAsNumber, donorRegions: draft.regions.map(({ shapes }) => shapes),
+    });
     try {
       await navigator.clipboard.writeText(message);
       if (session === draft && draft.generation === generation) copyStatus.textContent = "Agent request copied.";
@@ -343,21 +425,18 @@ export function createRemoveAuthor() {
   return {
     open(project, slot, revisionLabel) {
       session = {
-        project, slot, generation: 0,
-        shapes: Object.fromEntries(Object.keys(tools).map((tool) => [tool, []])),
-        drafts: Object.fromEntries(Object.keys(tools).map((tool) => [tool, []])),
+        project, slot, generation: 0, regions: [], ...emptyDrawing(Object.keys(tools)),
       };
-      toolSelect.value = "target";
       grain.value = "1";
       element("remove-revision").textContent = `${revisionLabel} · ${slot.frame.width} × ${slot.frame.height}`;
       image.width = slot.frame.width;
       image.height = slot.frame.height;
       image.getContext("2d", { colorSpace: "srgb" }).drawImage(slot.canvas, 0, 0);
       markChanged();
+      updateRegionOptions();
       dialog.showModal();
       resize.observe(stage);
       fit();
-      update();
     },
     checkProject(project) {
       if (session && dialog.open && (session.project.key !== project?.key

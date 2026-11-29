@@ -181,7 +181,8 @@ impl Command {
         match self {
             Self::Open | Self::Describe => serialized_schema::<DescribeResult>(),
             Self::Discover => serialized_schema::<DiscoverResult>(),
-            Self::Apply | Self::Save | Self::Label => serialized_schema::<RevisionResult>(),
+            Self::Apply => serialized_schema::<ApplyResult>(),
+            Self::Save | Self::Label => serialized_schema::<RevisionResult>(),
             Self::Mask => serialized_schema::<MaskResult>(),
             Self::Segment => serialized_schema::<SegmentResult>(),
             Self::Render => serialized_schema::<RenderResult>(),

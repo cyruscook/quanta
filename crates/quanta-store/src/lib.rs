@@ -374,6 +374,17 @@ impl Store {
         edits: &[Edit],
         validate: impl FnOnce(&Recipe) -> Result<()>,
     ) -> Result<Revision> {
+        self.apply_checked_with(base, edits, |_, recipe| validate(recipe))
+            .map(|(revision, ())| revision)
+    }
+
+    /// Returns candidate diagnostics computed with the same retained revisions used to validate it.
+    pub fn apply_checked_with<T>(
+        &self,
+        base: &str,
+        edits: &[Edit],
+        validate: impl FnOnce(&Manifest, &Recipe) -> Result<T>,
+    ) -> Result<(Revision, T)> {
         self.transact(|manifest| {
             let base = manifest.revision(base)?;
             let mut recipe = base.recipe.patch(edits)?;
@@ -386,13 +397,14 @@ impl Store {
             recipe
                 .dependencies
                 .extend(manifest.operation_dependencies(&recipe)?);
-            validate(&recipe)?;
+            let diagnostics = validate(manifest, &recipe)?;
             let revision = Revision::new(Some(base.id.clone()), recipe);
-            Ok(manifest
+            let revision = manifest
                 .revisions
                 .entry(revision.id.clone())
                 .or_insert(revision)
-                .clone())
+                .clone();
+            Ok((revision, diagnostics))
         })
     }
 

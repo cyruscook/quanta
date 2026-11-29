@@ -262,8 +262,8 @@ fn remove_distraction() -> IntentRecipe {
     IntentRecipe {
         intent: PhotographicIntent::RemoveDistraction,
         title: "Remove a distraction",
-        description: "Fill a masked distraction from the surrounding photograph. Check the mask overlay before applying and inspect the repair at native resolution before saving. Use set_mask to replace the target mask. Use set to restrict donors with sampling_mask, protect areas with protection_mask, supply guides as polylines with their observed frame, or adjust the amount of matched grain. Use remove on the node to discard the repair.",
-        operation: operation_schema("remove", 1).expect("registered Remove operation"),
+        description: "Fill a masked distraction from the surrounding photograph. Check the mask overlay before applying and inspect the repair at native resolution before saving. Use set_mask to replace the target mask. Use set to assign donor_regions along a continuous target, set the default sampling_mask, protect areas with protection_mask, supply guides as polylines with their observed frame, or adjust the amount of matched grain. Use remove on the node to discard the repair.",
+        operation: operation_schema("remove", 2).expect("registered Remove operation"),
         mask_type: Some("polygon"),
         inputs,
         steps: vec![
@@ -290,7 +290,7 @@ fn remove_distraction() -> IntentRecipe {
                 json!({
                     "document": "$document", "base_revision": "$base_revision", "edits": [{
                         "action": "insert", "node": {
-                            "id": "remove_distraction", "type": "remove", "version": 1,
+                            "id": "remove_distraction", "type": "remove", "version": 2,
                             "mask": "$target_mask"
                         }
                     }]

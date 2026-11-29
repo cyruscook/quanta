@@ -607,6 +607,7 @@ async fn discovered_remove_workflow_remains_editable_across_cli_and_mcp() {
         .success();
     let recipe = &discovered["recipes"][0];
     assert_eq!(recipe["operation"]["type"], "remove");
+    assert_eq!(recipe["operation"]["version"], 2);
     let mut bindings = HashMap::from([
         ("document".into(), json!(document)),
         ("base_revision".into(), base.clone()),
@@ -664,7 +665,10 @@ async fn discovered_remove_workflow_remains_editable_across_cli_and_mcp() {
             "document": document, "base_revision": candidate, "edits": [{
                 "action":"set", "node_id":"remove_distraction", "params":{
                     "frame": frame, "guides": guides, "grain": 0.5,
-                    "sampling_mask": sampling["mask"]["id"], "protection_mask": protection["mask"]["id"]
+                    "sampling_mask": bindings["target_mask"], "protection_mask": protection["mask"]["id"],
+                    "donor_regions": [{
+                        "target_mask": bindings["target_mask"], "sampling_mask": sampling["mask"]["id"]
+                    }]
                 }
             }]
         })
@@ -744,7 +748,7 @@ async fn discovered_remove_workflow_remains_editable_across_cli_and_mcp() {
                 "action": "set_mask", "node_id": "remove_distraction", "mask": protection["mask"]["id"]
             }, {
                 "action": "set", "node_id": "remove_distraction", "params": {
-                    "sampling_mask": null, "protection_mask": null, "guides": []
+                    "sampling_mask": null, "protection_mask": null, "guides": [], "donor_regions": []
                 }
             }]}),
             &config,
@@ -755,6 +759,7 @@ async fn discovered_remove_workflow_remains_editable_across_cli_and_mcp() {
     assert_eq!(remasked_op["mask"], protection["mask"]["id"]);
     assert_eq!(remasked_op["params"]["guides"], json!([]));
     assert!(remasked_op["params"].get("sampling_mask").is_none());
+    assert!(remasked_op["params"].get("donor_regions").is_none());
     assert!(remasked_op["params"].get("protection_mask").is_none());
     let removed = Transport::Cli
         .call(

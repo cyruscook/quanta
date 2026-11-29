@@ -1,6 +1,6 @@
 use quanta_core::{
-    Alpha, Edit, GridSpace, InputDomain, Interpretation, ParameterType, PlanStepKind,
-    Primaries, Recipe, Revision, SignalConversion, SignalIntent, SourceIdentity, Stage, Transfer,
+    Alpha, Edit, GridSpace, InputDomain, Interpretation, ParameterType, PlanStepKind, Primaries,
+    Recipe, Revision, SignalConversion, SignalIntent, SourceIdentity, Stage, Transfer,
     ViewTransform, WhitePoint, operation_masks, operation_schema, operation_schema_for_renderer,
 };
 use serde_json::{Value, json};
@@ -80,6 +80,43 @@ fn removal_uses_canonical_source_guides_and_detail_grid() {
     assert_eq!(
         step.dependencies,
         ["target".into(), "sample".into(), "protect".into()].into()
+    );
+}
+
+#[test]
+fn removal_v2_validates_ordered_donor_regions() {
+    let base = recipe(InputDomain::DisplayReferred, 1);
+    let valid = json!({"target_mask": "span", "sampling_mask": "donors"});
+    let insert = |regions| {
+        edit(json!({
+            "action": "insert",
+            "node": {"id": "spot", "type": "remove", "version": 2, "mask": "target",
+                "params": {"donor_regions": regions}}
+        }))
+    };
+    let v1_error = base
+        .patch(&[removal(Some("target"), json!({"donor_regions": [valid]}))])
+        .unwrap_err();
+    assert_eq!(v1_error.field.as_deref(), Some("params.donor_regions"));
+    for invalid in [
+        json!([{"target_mask": "span"}]),
+        json!([{"target_mask": "span", "sampling_mask": " "}]),
+        json!([{"target_mask": "span", "sampling_mask": "donors", "frame": "source"}]),
+        json!(vec![
+            valid.clone();
+            quanta_core::MAX_REMOVE_DONOR_REGIONS + 1
+        ]),
+    ] {
+        let error = base.patch(&[insert(invalid)]).unwrap_err();
+        assert_eq!(error.field.as_deref(), Some("params.donor_regions"));
+    }
+    let regions = json!([valid, {"target_mask": "second span", "sampling_mask": "donors"}]);
+    let candidate = base.patch(&[insert(regions.clone())]).unwrap();
+    let node = &candidate.operations[0];
+    assert_eq!(node.params["donor_regions"], regions);
+    assert_eq!(
+        operation_masks(node).collect::<Vec<_>>(),
+        ["target", "span", "donors", "second span", "donors"]
     );
 }
 

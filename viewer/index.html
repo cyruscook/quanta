@@ -218,8 +218,8 @@
     <h3>Snapshot import</h3>
     <p>Select a copied <code>.quanta</code> folder. Reimport it to see changes made after you opened it.</p>
     <h3>Remove an object</h3>
-    <p>Choose Remove on a rendered revision to mark the target and optional donor, protection and continuation guides. Copy the request to your agent, then compare the resulting candidate with its parent.</p>
-    <p>To refine a removal, trace on the parent and give your agent the existing Remove node ID from Changes. Ask it to apply <code>set_mask</code> and <code>set</code> to that node on the candidate revision.</p>
+    <p>Choose Remove on a rendered revision to mark the target and optional donors, protection and continuation lines. Add a donor region to assign specific donors to part of the target. Copy the request to your agent, then compare the resulting candidate with its parent.</p>
+    <p>To refine a removal, trace on the parent and give your agent the existing Remove node ID from Changes.</p>
   </dialog>
   <dialog id="copy-dialog" aria-labelledby="copy-heading">
     <header class="dialog-heading"><h2 id="copy-heading">Copy revision ID</h2><form method="dialog"><button type="submit">Close</button></form></header>
@@ -275,9 +275,15 @@
     </header>
     <p id="remove-revision"></p>
     <div class="remove-tools">
+      <label id="remove-region-label" hidden>Edit <select id="remove-region" aria-describedby="remove-region-help"></select></label>
+      <button id="remove-add-region" type="button">Add donor region</button>
+      <button id="remove-delete-region" type="button" hidden>Delete region</button>
+      <p id="remove-region-help" hidden>Where region targets overlap, the first region in the list supplies the donors.</p>
+    </div>
+    <div class="remove-tools">
       <label>Draw <select id="remove-tool" autofocus>
         <option value="target">Target</option>
-        <option value="sampling">Donor region</option>
+        <option value="sampling">Global donors</option>
         <option value="protection">Protection</option>
         <option value="guide">Continuation line</option>
       </select></label>

@@ -26,6 +26,12 @@ RAW probing selects the supported recording mode from container and decoder meta
 
 `shift_degrees` moves the hue by up to 180° in either direction at full strength. `chroma_factor` scales chroma from 0 to 4 at full strength. The defaults are a 0° center, a 90° width, zero shift and a chroma factor of 1, which leaves pixels unchanged. Positive shifts increase the OKLCh angle. The adjustment holds OKLab lightness and composites using the attached mask in linear RGB. It preserves alpha and retains signed and above-white working values for the output view.
 
+## Clone sampling and grades
+
+`clone` runs in the Detail stage, after Light operations such as `monochrome`, exposure and `hue_grade`, even when those edits were added later. A retained `sample_revision` supplies the named revision's developed working RGB before its geometry and output view. The clone blends those values into the candidate in linear light and preserves the destination alpha. An orange donor pinned before `monochrome` can therefore put color back into a grayscale image.
+
+`apply` returns a `clone_sample_grade_mismatch` warning for an active pinned clone when the candidate and donor differ in the order, settings or masks of their Light operations. This comparison uses the recipe, so the warning can also appear when a mask limits the grade away from the repair. Set `sample_revision` to `"upstream"` to use the current recipe's pixels immediately before the clone, or pin a revision with the intended donor colors. Changing the sample can also change earlier retouch detail at the donor location. Check the repaired area and its surroundings in the candidate preview.
+
 ## Output view
 
 `describe` exposes the resolved signal and grid at each step for full-resolution sRGB delivery. In renderer 2.0.0 the view follows working-light geometry and resizing. Output sharpening and mask overlays operate on linear display samples. The `srgb` profile applies the sRGB transfer at the end. `linear_srgb` delivers the same bounded display view with linear transfer. `working` preserves working values and bypasses the display view and output sharpening.

@@ -201,6 +201,38 @@
             ],
             "type": "string"
           },
+          "ApplyWarning": {
+            "oneOf": [
+              {
+                "properties": {
+                  "code": {
+                    "const": "clone_sample_grade_mismatch",
+                    "type": "string"
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "node_id": {
+                    "type": "string"
+                  },
+                  "sample_revision": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "node_id",
+                  "field",
+                  "sample_revision",
+                  "message"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "Baseline": {
             "properties": {
               "view": {
@@ -417,13 +449,20 @@
           },
           "revision": {
             "$ref": "#/$defs/Revision"
+          },
+          "warnings": {
+            "description": "Advisory warnings about the candidate recipe.",
+            "items": {
+              "$ref": "#/$defs/ApplyWarning"
+            },
+            "type": "array"
           }
         },
         "required": [
           "document",
           "revision"
         ],
-        "title": "RevisionResult",
+        "title": "ApplyResult",
         "type": "object"
       }
     },
@@ -2244,6 +2283,7 @@
               "enum",
               "point",
               "polylines",
+              "donor_regions",
               "curve",
               "rgb_matrix",
               "rgb_gains",
@@ -3098,6 +3138,7 @@
               "enum",
               "point",
               "polylines",
+              "donor_regions",
               "curve",
               "rgb_matrix",
               "rgb_gains",
@@ -7731,6 +7772,7 @@
               "enum",
               "point",
               "polylines",
+              "donor_regions",
               "curve",
               "rgb_matrix",
               "rgb_gains",
@@ -10364,7 +10406,7 @@
       "title": "Make a silhouette"
     },
     {
-      "description": "Fill a masked distraction from the surrounding photograph. Check the mask overlay before applying and inspect the repair at native resolution before saving. Use set_mask to replace the target mask. Use set to restrict donors with sampling_mask, protect areas with protection_mask, supply guides as polylines with their observed frame, or adjust the amount of matched grain. Use remove on the node to discard the repair.",
+      "description": "Fill a masked distraction from the surrounding photograph. Check the mask overlay before applying and inspect the repair at native resolution before saving. Use set_mask to replace the target mask. Use set to assign donor_regions along a continuous target, set the default sampling_mask, protect areas with protection_mask, supply guides as polylines with their observed frame, or adjust the amount of matched grain. Use remove on the node to discard the repair.",
       "half_strength": [],
       "inputs": {
         "base_revision": "Retained revision from which to branch",
@@ -10418,6 +10460,12 @@
             "required": false,
             "type": "number",
             "units": "texture strength"
+          },
+          {
+            "name": "donor_regions",
+            "required": false,
+            "type": "donor_regions",
+            "units": "Up to 15 ordered objects with retained target_mask and sampling_mask IDs. The first target_mask with positive coverage overrides the global sampling_mask for that pixel."
           }
         ],
         "signal_contracts": [
@@ -10479,7 +10527,7 @@
         "stage": "detail",
         "supports_mask": true,
         "type": "remove",
-        "version": 1
+        "version": 2
       },
       "save": {
         "arguments": {
@@ -10532,7 +10580,7 @@
                   "id": "remove_distraction",
                   "mask": "$target_mask",
                   "type": "remove",
-                  "version": 1
+                  "version": 2
                 }
               }
             ]
@@ -10687,7 +10735,7 @@
           "name": "sample_revision",
           "required": true,
           "type": "text",
-          "units": "retained revision ID or upstream for pixels immediately before this node"
+          "units": "retained revision ID for its developed working RGB or upstream for current pixels immediately before this node"
         },
         {
           "maximum": 1024.0,
@@ -11263,7 +11311,7 @@
           "name": "sample_revision",
           "required": true,
           "type": "text",
-          "units": "retained revision ID or upstream for pixels immediately before this node"
+          "units": "retained revision ID for its developed working RGB or upstream for current pixels immediately before this node"
         },
         {
           "maximum": 1024.0,
@@ -12300,6 +12348,118 @@
       "supports_mask": true,
       "type": "remove",
       "version": 1
+    },
+    {
+      "description": "Fill the required target mask from nearby source pixels. Sampling and protection masks constrain the fill, and guides follow structures through the target. Destination alpha is preserved.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "mask-defined neighborhood in full-resolution source pixels",
+      "parameters": [
+        {
+          "default": "source",
+          "name": "frame",
+          "required": false,
+          "type": "text",
+          "units": "observed frame ID or source for the unoriented source grid"
+        },
+        {
+          "name": "sampling_mask",
+          "required": false,
+          "type": "text",
+          "units": "retained mask ID restricting eligible donor pixels"
+        },
+        {
+          "name": "protection_mask",
+          "required": false,
+          "type": "text",
+          "units": "retained mask ID protecting pixels from replacement and sampling"
+        },
+        {
+          "default": [],
+          "name": "guides",
+          "required": false,
+          "type": "polylines",
+          "units": "up to 16 polylines of 2 to 64 [x, y] vertices, at most 256 vertices total in the named frame"
+        },
+        {
+          "default": 1,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "grain",
+          "required": false,
+          "type": "number",
+          "units": "texture strength"
+        },
+        {
+          "name": "donor_regions",
+          "required": false,
+          "type": "donor_regions",
+          "units": "Up to 15 ordered objects with retained target_mask and sampling_mask IDs. The first target_mask with positive coverage overrides the global sampling_mask for that pixel."
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "remove",
+      "version": 2
     },
     {
       "description": "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",

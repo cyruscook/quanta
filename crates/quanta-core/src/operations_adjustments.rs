@@ -27,9 +27,20 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
 const MAX_GUIDES: usize = 16;
 const MAX_GUIDE_VERTICES: usize = 64;
 const MAX_TOTAL_GUIDE_VERTICES: usize = 256;
+pub const MAX_REMOVE_DONOR_REGIONS: usize = 15;
 
-pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
-    let (description, stage, neighborhood, parameters) = match kind {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveDonorRegion {
+    pub target_mask: String,
+    pub sampling_mask: String,
+}
+
+pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSchema> {
+    if !(version == 1 || kind == "remove" && version == 2) {
+        return None;
+    }
+    let (description, stage, neighborhood, mut parameters) = match kind {
         "highlight_reconstruction" => (
             "Estimate clipped camera channels from the mean of the unclipped white-balanced channels before converting to working RGB.",
             Stage::SensorRecovery,
@@ -209,7 +220,7 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
                 ),
                 structured(
                     "sample_revision",
-                    "retained revision ID or upstream for pixels immediately before this node",
+                    "retained revision ID for its developed working RGB or upstream for current pixels immediately before this node",
                     ParameterType::Text,
                     None,
                 ),
@@ -272,10 +283,21 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
         ),
         _ => return None,
     };
+    if kind == "remove" && version == 2 {
+        parameters.push(ParameterSchema {
+            required: false,
+            ..structured(
+                "donor_regions",
+                &format!("Up to {MAX_REMOVE_DONOR_REGIONS} ordered objects with retained target_mask and sampling_mask IDs. The first target_mask with positive coverage overrides the global sampling_mask for that pixel."),
+                ParameterType::DonorRegions,
+                None,
+            )
+        });
+    }
     let raw = kind == "highlight_reconstruction";
     Some(OperationSchema {
         kind: kind.into(),
-        version: 1,
+        version,
         description: description.into(),
         domains: if raw {
             vec![InputDomain::Raw]
@@ -386,6 +408,25 @@ pub fn normalize_remove_guides(value: &Value) -> std::result::Result<Value, Stri
     Ok(Value::Array(normalized))
 }
 
+pub(super) fn normalize_remove_donor_regions(value: &Value) -> std::result::Result<Value, String> {
+    let regions = value
+        .as_array()
+        .filter(|regions| regions.len() <= MAX_REMOVE_DONOR_REGIONS)
+        .ok_or_else(|| {
+            format!("Expected an array of up to {MAX_REMOVE_DONOR_REGIONS} donor regions")
+        })?;
+    for (index, value) in regions.iter().enumerate() {
+        let region = RemoveDonorRegion::deserialize(value)
+            .map_err(|error| format!("Invalid donor region {index}: {error}"))?;
+        if region.target_mask.trim().is_empty() || region.sampling_mask.trim().is_empty() {
+            return Err(format!(
+                "Donor region {index} needs nonempty target_mask and sampling_mask IDs"
+            ));
+        }
+    }
+    Ok(value.clone())
+}
+
 pub(super) fn normalize_adjustment(node: &mut Node) -> Result<()> {
     if node.kind == "rgb_matrix"
         && let Some(gains) = node.params.get("gains")
@@ -412,6 +453,14 @@ pub(super) fn normalize_adjustment(node: &mut Node) -> Result<()> {
             if node.params.get(name).is_some_and(Value::is_null) {
                 node.params.remove(name);
             }
+        }
+        if node
+            .params
+            .get("donor_regions")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        {
+            node.params.remove("donor_regions");
         }
     }
     Ok(())

@@ -10,6 +10,107 @@ fn pixels(result: &Value) -> Vec<u8> {
 }
 
 #[test]
+fn pinned_clone_keeps_donor_color_and_warns_when_a_grade_is_added() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("chart.png");
+    let document = temp.path().join("chart.quanta");
+    let samples = [
+        [0.8, 0.3, 0.05, 1.0],
+        [0.2, 0.4, 0.1, 0.5],
+        [0.2, 0.1, 0.4, 1.0],
+    ];
+    fs::write(
+        &source,
+        quanta_io::encode(3, 1, &samples, &Default::default()).unwrap(),
+    )
+    .unwrap();
+    let service = Service::new();
+    let command = |name, body| service.execute(name, body).unwrap();
+    let opened = command(
+        Command::Open,
+        json!({"document": document, "source": source}),
+    );
+    let baseline = opened["head"].as_str().unwrap();
+    let apply = |base: &str, edit: Value| {
+        command(
+            Command::Apply,
+            json!({"document": document, "base_revision": base, "edits": [edit]}),
+        )
+    };
+    let render = |revision: &str| -> Vec<[f32; 4]> {
+        pixels(&command(
+            Command::Render,
+            json!({"document": document, "revision": revision, "profile": "working"}),
+        ))
+        .chunks_exact(16)
+        .map(|rgba| {
+            std::array::from_fn(|channel| {
+                let offset = channel * 4;
+                f32::from_le_bytes(rgba[offset..offset + 4].try_into().unwrap())
+            })
+        })
+        .collect()
+    };
+
+    let pinned = apply(
+        baseline,
+        json!({"action": "insert", "node": {"id": "repair", "type": "clone", "version": 1, "params": {
+            "frame": "source", "source": [0.5, 0.5], "target": [1.5, 0.5],
+            "sample_revision": baseline, "radius": 0.5
+        }}}),
+    );
+    assert!(pinned.get("warnings").is_none());
+    let grade = |id: &str| json!({"action": "insert", "node": {"id": id, "type": "monochrome", "version": 1}});
+    let graded = apply(pinned["revision"]["id"].as_str().unwrap(), grade("mono"));
+    let [warning] = graded["warnings"].as_array().unwrap().as_slice() else {
+        panic!("Expected exactly one clone grade warning");
+    };
+    assert_eq!(warning["code"], "clone_sample_grade_mismatch");
+    assert_eq!(warning["node_id"], "repair");
+    assert_eq!(warning["field"], "params.sample_revision");
+    assert_eq!(warning["sample_revision"], baseline);
+
+    let graded_id = graded["revision"]["id"].as_str().unwrap();
+    let original = render(baseline);
+    let mismatched = render(graded_id);
+    assert_eq!(mismatched[1][..3], original[0][..3]);
+    assert_eq!(mismatched[1][3], original[1][3]);
+    assert_ne!(mismatched[1][0], mismatched[1][1]);
+
+    let resample = |sample: &str| {
+        apply(
+            graded_id,
+            json!({"action": "set", "node_id": "repair", "params": {"sample_revision": sample}}),
+        )
+    };
+    let upstream = resample("upstream");
+    assert!(upstream.get("warnings").is_none());
+    let corrected = render(upstream["revision"]["id"].as_str().unwrap());
+    assert_eq!(corrected[1][..3], corrected[0][..3]);
+    assert_eq!(corrected[1][..3], [corrected[1][0]; 3]);
+    assert_eq!(corrected[1][3], original[1][3]);
+    assert_eq!(corrected[0], mismatched[0]);
+    assert_eq!(corrected[2], mismatched[2]);
+
+    let matching_donor = apply(baseline, grade("donor-mono"));
+    let matching_pin = resample(matching_donor["revision"]["id"].as_str().unwrap());
+    assert!(matching_pin.get("warnings").is_none());
+    assert_eq!(
+        render(matching_pin["revision"]["id"].as_str().unwrap()),
+        corrected
+    );
+
+    let without_grade = apply(
+        matching_pin["revision"]["id"].as_str().unwrap(),
+        json!({"action": "remove", "node_id": "mono"}),
+    );
+    assert_eq!(
+        without_grade["warnings"][0]["code"],
+        "clone_sample_grade_mismatch"
+    );
+}
+
+#[test]
 fn retouch_samples_the_named_branch_after_reopen_and_crops_exactly() {
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("chart.png");

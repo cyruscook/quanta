@@ -57,9 +57,9 @@ await browser.default({ module_or_path: await readFile(join(site, 'wasm/quanta_w
 
 const temp = await mkdtemp(join(tmpdir(), 'quanta-viewer-raster-'));
 
-async function checkRemoval() {
+async function checkRemoval(version) {
   const source = join(temp, 'blemish.png');
-  const document = join(temp, 'blemish.quanta');
+  const document = join(temp, `blemish-v${version}.quanta`);
   const original = makePng(8, null, (x, y) => (
     x >= 210 && x < 228 && y >= 27 && y < 35 ? 215 : 74 + x % 5 + y % 3
   ));
@@ -70,19 +70,28 @@ async function checkRemoval() {
   const target = mask({ type: 'rectangle', x: 210, y: 27, width: 18, height: 8, feather: 0 });
   const protection = mask({ type: 'rectangle', x: 217, y: 30, width: 2, height: 2, feather: 0 });
   const sampling = mask({ type: 'luminance_range', min: 0, max: 0.2, feather: 0, upstream_revision: head });
+  const params = {
+    sampling_mask: sampling, protection_mask: protection, guides: [[[202.5, 31.5], [238.5, 31.5]]], grain: 0.85,
+  };
+  if (version === 2) {
+    const rectangle = (x, y, width, height) => mask({ type: 'rectangle', x, y, width, height, feather: 0 });
+    params.donor_regions = [
+      { target_mask: rectangle(210, 27, 9, 8), sampling_mask: rectangle(166, 16, 38, 28) },
+      { target_mask: rectangle(219, 27, 9, 8), sampling_mask: rectangle(234, 16, 38, 28) },
+    ];
+  }
   const { revision } = cli(binary, 'apply', {
     document,
     base_revision: head,
     edits: [{ action: 'insert', node: {
-      id: 'clear-blemish', type: 'remove', version: 1, mask: target,
-      params: { sampling_mask: sampling, protection_mask: protection, guides: [[[202.5, 31.5], [238.5, 31.5]]], grain: 0.85 },
+      id: 'clear-blemish', type: 'remove', version, mask: target, params,
     } }],
   });
   const settings = { long_edge: 256 };
   const native = cli(binary, 'render', { document, revision: revision.id, ...settings });
   const unchanged = cli(binary, 'render', { document, revision: head, ...settings });
   assert.notEqual(native.pixel_digest, unchanged.pixel_digest);
-  const destination = join(temp, 'blemish-repaired.png');
+  const destination = join(temp, `blemish-v${version}-repaired.png`);
   const encoding = { format: 'png' };
   const exported = cli(binary, 'export', { document, revision: revision.id, destination, ...encoding });
   const { manifestText: manifest } = await readProject(document);
@@ -114,7 +123,7 @@ async function checkRemoval() {
   } finally {
     renderer.free();
   }
-  console.log('Remove preview and full-resolution PNG export parity passed');
+  console.log(`Remove v${version} preview and full-resolution PNG export parity passed`);
 }
 
 try {
@@ -156,7 +165,8 @@ try {
       renderer.free();
     }
   }
-  await checkRemoval();
+  await checkRemoval(1);
+  await checkRemoval(2);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

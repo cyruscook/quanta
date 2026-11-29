@@ -1,9 +1,61 @@
 use std::collections::BTreeMap;
 
-use quanta_core::{Edit, Error, Frame, Parameters, Result, normalize_remove_guides};
+use quanta_core::{
+    Edit, Error, Frame, Parameters, Recipe, Result, Stage, normalize_remove_guides,
+    operation_schema, retouch_sample_revision,
+};
 use quanta_render::point_to_source;
 use quanta_store::Manifest;
 use serde_json::{Value, json};
+
+use crate::ApplyWarning;
+
+pub(crate) fn clone_grade_warnings(manifest: &Manifest, recipe: &Recipe) -> Vec<ApplyWarning> {
+    let mut pinned_clones = recipe
+        .operations
+        .iter()
+        .filter_map(|node| {
+            let sample = retouch_sample_revision(node)?;
+            (node.kind == "clone" && node.params.get("amount").and_then(Value::as_f64) != Some(0.0))
+                .then_some((node, sample))
+        })
+        .peekable();
+    if pinned_clones.peek().is_none() {
+        return Vec::new();
+    }
+    let grade: Vec<_> = light_operations(recipe).collect();
+
+    let mut mismatches = BTreeMap::new();
+    pinned_clones
+        .filter_map(|(node, sample)| {
+            let donor = manifest.revisions.get(sample)?;
+            let mismatch = mismatches
+                .entry(sample)
+                .or_insert_with(|| !grade.iter().copied().eq(light_operations(&donor.recipe)));
+            mismatch.then(|| ApplyWarning::CloneSampleGradeMismatch {
+                node_id: node.id.clone(),
+                field: "params.sample_revision",
+                sample_revision: sample.into(),
+                message: "The clone copies the pinned revision's working RGB. Its Light-stage grade differs from the candidate's, so the repair may differ from surrounding pixels. Use upstream to sample the current recipe, or pin a revision with the intended donor colors.",
+            })
+        })
+        .collect()
+}
+
+fn light_operations(
+    recipe: &Recipe,
+) -> impl Iterator<Item = (&str, u32, &Parameters, Option<&str>)> {
+    recipe.operations.iter().filter_map(|node| {
+        operation_schema(&node.kind, node.version)
+            .is_ok_and(|schema| schema.stage == Stage::Light)
+            .then_some((
+                node.kind.as_str(),
+                node.version,
+                &node.params,
+                node.mask.as_deref(),
+            ))
+    })
+}
 
 pub(crate) fn resolve_edit_frames(
     manifest: &Manifest,

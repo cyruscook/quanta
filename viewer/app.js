@@ -705,7 +705,14 @@ function renderMaskControls() {
   for (const node of revision?.recipe.operations ?? []) {
     const references = [[node.mask, node.id]];
     if (node.type === "remove") {
-      references.push([node.params.sampling_mask, `${node.id} donors`], [node.params.protection_mask, `${node.id} protection`]);
+      const { sampling_mask, protection_mask, donor_regions } = node.params ?? {};
+      references.push([sampling_mask, `${node.id} donors`], [protection_mask, `${node.id} protection`]);
+      if (Array.isArray(donor_regions)) {
+        donor_regions.forEach((region, index) => {
+          const role = `${node.id} region ${index + 1}`;
+          references.push([region?.target_mask, `${role} target`], [region?.sampling_mask, `${role} donors`]);
+        });
+      }
     }
     for (const [mask, role] of references) {
       if (!mask) continue;

@@ -432,6 +432,39 @@ fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
     );
     assert_eq!(child.recipe.operations[1], candidate.recipe.operations[1]);
     assert_eq!(manifest.revision(&candidate.id).unwrap(), &candidate);
+
+    let regional = serde_json::from_value(json!({
+        "action": "insert", "node": {"id": "pole", "type": "remove", "version": 2,
+            "mask": replacement, "params": {"donor_regions": [
+                {"target_mask": candidate.recipe.operations[0].mask,
+                 "sampling_mask": candidate.recipe.operations[0].params["sampling_mask"]}
+            ]}}
+    }))
+    .unwrap();
+    let regional = store.apply(&base.head, &[regional]).unwrap();
+    let mut expected = pins.clone();
+    expected.insert(replacement.clone());
+    assert_eq!(regional.recipe.dependencies, expected);
+    let manifest = store.read().unwrap();
+    let error = store
+        .apply(
+            &regional.id,
+            &[Edit::Set {
+                node_id: "pole".into(),
+                params: [(
+                    "donor_regions".into(),
+                    json!([{"target_mask": replacement, "sampling_mask": digest_json("missing")}]),
+                )]
+                .into(),
+            }],
+        )
+        .unwrap_err();
+    assert_eq!(error.code, "mask_not_found");
+    assert_eq!(
+        error.field.as_deref(),
+        Some("params.donor_regions[0].sampling_mask")
+    );
+    assert_eq!(store.read().unwrap(), manifest);
 }
 
 fn root_record(store: &Store) -> Value {
