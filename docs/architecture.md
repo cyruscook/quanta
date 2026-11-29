@@ -10,11 +10,11 @@ Use `explain` with a render request’s `document`, `revision` and view settings
 
 Exact regions can restrict output resampling and visualization to the requested pixels. A bounded set of raster pointwise operations can also develop only the corresponding source region on an unchanged grid. Sharpening propagates its cumulative footprint while preserving the reference accumulation order. RAW, spatial masks, nonlocal repair and intermediate warp steps can require whole-grid work. The physical plan shows where a regional route is available.
 
-A warm service reuses verified decodes, selected working checkpoints and observations within byte limits. Concurrent evaluations reserve their estimated working sets before loading pixel buffers. The bounded queue admits them in arrival order as memory becomes available. The Viewer retains compact raster masks across branch switches and batches missing dependencies. Stored PNG previews carry separate provenance from live pixel evaluation.
+A warm service reuses verified decodes, selected working checkpoints and observations within byte limits. The CLI reuses eligible results through the private action cache across runs. Working checkpoints stay in the long-lived MCP service. Concurrent evaluations reserve their estimated working sets before loading pixel buffers. The bounded queue admits them in arrival order as memory becomes available. The Viewer retains compact raster masks across branch switches and batches missing dependencies. Stored PNG previews carry separate provenance from live pixel evaluation.
 
 ## Cache controls
 
-Native evaluation verifies the source and required raster payloads on every request, including cache hits. Private per-user action entries carry verified result digests and can be deleted. Project catalogs, originals and masks remain authoritative for recovery.
+Native evaluation verifies the source and required raster payloads on every request, including cache hits. Private per-user action entries carry verified result digests and can be deleted. Packed observations above 64 MiB skip disk admission to bound the write cost of full-resolution delivery. Project catalogs, originals and masks remain authoritative for recovery.
 
 | Control | Effect |
 | --- | --- |

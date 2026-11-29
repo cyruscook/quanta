@@ -1,5 +1,6 @@
 """Fixed tool traces for Q-001. All coordinates are in the tool's documented frame."""
 
+from functools import partial
 import hashlib
 import json
 from pathlib import Path
@@ -92,10 +93,13 @@ def regions(call, revision, long_edge):
             raise ValueError(f"{label} does not match the independently sliced full frame")
 
 
-def pointwise(call, base):
-    revision = candidate(call, "develop", base, insert("lift", "exposure", {"ev": 0.25}),
-                         insert("color", "saturation", {"factor": 0.85}))
-    regions(call, revision, 1600)
+def pointwise(call, base, *, long_edge=1600, sharpen=False):
+    edits = [insert("lift", "exposure", {"ev": 0.25}),
+             insert("color", "saturation", {"factor": 0.85})]
+    if sharpen:
+        edits.append(insert("finish", "sharpen", {"amount": 0.3, "radius": 2.0}))
+    revision = candidate(call, "develop", base, *edits)
+    regions(call, revision, long_edge)
 
 
 def geometry(call, base):
@@ -200,6 +204,7 @@ def scenarios(inputs):
         "late-siblings": ("photo-03", siblings),
         "raw-white-balance": ("portrait-dng", white_balance),
         "pointwise-roi": ("photo-01", pointwise),
+        "source-grid-roi": ("photo-01", partial(pointwise, long_edge=None, sharpen=True)),
         "oriented-warp-roi": ("orientation-6", geometry),
         "mixed-observations": ("photo-04", observations),
         "full-export": ("photo-05", exports),

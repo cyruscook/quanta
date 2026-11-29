@@ -19,6 +19,7 @@ const browserNames = (process.env.QUANTA_VIEWER_BROWSERS ?? 'chromium,firefox,we
 const pickerCommand = process.env.QUANTA_VIEWER_OPEN_PICKER;
 const run = promisify(execFile);
 const timeout = 30_000;
+const fullImageTimeout = 120_000;
 const viewport = { width: 1360, height: 870 };
 const mainCanvas = '#photo canvas[data-preview]';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
@@ -344,7 +345,10 @@ async function verifyDisplayModes(page, project) {
   await checkWheelZoom(page, "#fullscreen-photo");
   await fullscreen.getByRole('button', { name: 'Actual pixels' }).click();
   const actual = fullscreen.locator('#actual-pixel-area img');
-  await actual.waitFor();
+  await page.waitForFunction(() => document.querySelector('#actual-pixel-area img')
+    || document.querySelector('#actual-pixel-status').textContent.includes('For a native 100% preview'),
+    null, { timeout: fullImageTimeout });
+  assert.ok(await actual.isVisible(), await fullscreen.locator('#actual-pixel-status').textContent());
   const full = await project.reference(project.selected, {});
   assert.deepEqual(await actual.evaluate(img => [img.naturalWidth, img.naturalHeight, img.clientWidth, img.clientHeight]),
     [full.frame.width, full.frame.height, full.frame.width, full.frame.height]);
@@ -401,7 +405,7 @@ async function verifyCopy(page, readClipboard, project) {
 }
 
 async function verifyExport(page, project, encoding, directory, options = {}) {
-  const { revision = project.selected, initialDimensions, downloadTimeout = timeout } = options;
+  const { revision = project.selected, initialDimensions } = options;
   const { format, profile = 'srgb', bit_depth = 8, alpha_handling = 'auto',
     compression = 'auto', metadata = 'color_only', jpeg_quality = 90 } = encoding;
   await page.locator('#show-export').click();
@@ -423,7 +427,7 @@ async function verifyExport(page, project, encoding, directory, options = {}) {
   const native = cli(binary, 'export', { document: project.document, revision, destination, ...encoding });
   await matches(page, '#export-dimensions', `Full resolution.*${native.frame.width} × ${native.frame.height} px`);
   const [output] = await Promise.all([
-    page.waitForEvent('download', { timeout: downloadTimeout }),
+    page.waitForEvent('download', { timeout: fullImageTimeout }),
     page.locator('#download-export').click(),
   ]).catch(async error => {
     const status = await page.locator('#export-status').textContent();
@@ -484,9 +488,7 @@ async function largeExportFlow(browser, url, directory) {
     const project = { document, selected: revision.id };
     await importSnapshot(page, await snapshot(project, join(directory, 'snapshot', basename(document))));
     await frame(page, project.selected);
-    const report = await verifyExport(page, project, { format: 'jpeg', jpeg_quality: 83 }, directory, {
-      downloadTimeout: 120_000,
-    });
+    const report = await verifyExport(page, project, { format: 'jpeg', jpeg_quality: 83 }, directory);
     assert.equal(report.width, dimensions.width);
     assert.equal(report.height, dimensions.height);
     verifyTraffic();

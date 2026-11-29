@@ -86,5 +86,5 @@ fn execute(args: &[std::ffi::OsString]) -> Result<Value, Error> {
         )
         .field("json")
     })?;
-    Service::new().execute(command, request)
+    Service::one_shot().execute(command, request)
 }

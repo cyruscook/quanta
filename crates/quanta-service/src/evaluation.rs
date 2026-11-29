@@ -29,6 +29,7 @@ use crate::{
 };
 
 pub(crate) const MAX_ENCODED_CACHE_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_PERSISTENT_RASTER_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) struct Engine {
     pub mode: Mode,
@@ -53,6 +54,12 @@ impl std::fmt::Debug for Engine {
 
 impl Default for Engine {
     fn default() -> Self {
+        Self::new(true)
+    }
+}
+
+impl Engine {
+    pub(crate) fn new(retain_checkpoints: bool) -> Self {
         let mode = Mode::from_env();
         let budget = if mode.memory_enabled() {
             memory_budget()
@@ -67,13 +74,14 @@ impl Default for Engine {
             encoded: Memo::new(budget / 32),
             exports: Memo::new(budget / 16),
             measurements: Memo::new(budget / 32),
-            checkpoints: CheckpointCache::new(budget.saturating_mul(5) / 16),
+            checkpoints: CheckpointCache::new(if retain_checkpoints {
+                budget.saturating_mul(5) / 16
+            } else {
+                0
+            }),
             budget: Budget::new(working_budget()),
         }
     }
-}
-
-impl Engine {
     pub(crate) fn reserve_import(&self, cancellation: &Cancellation) -> Result<Reservation<'_>> {
         self.budget.reserve_import(cancellation)
     }
@@ -255,7 +263,9 @@ impl Evaluation<'_> {
             physical_plan: compiled.physical_plan(),
             action_key: self.action_key(&compiled),
             memory_cache: engine.mode.memory_enabled(),
-            disk_cache: self.disk_safe && engine.disk.allows(bytes),
+            disk_cache: self.disk_safe
+                && bytes <= MAX_PERSISTENT_RASTER_BYTES
+                && engine.disk.allows(bytes),
             reference_path: engine.mode == Mode::Reference,
         })
     }
@@ -340,10 +350,11 @@ impl Evaluation<'_> {
         });
         let dimensions = (frame.width, frame.height);
         let bytes = u64::from(dimensions.0) * u64::from(dimensions.1) * 16;
+        let disk_eligible = self.disk_safe && bytes <= MAX_PERSISTENT_RASTER_BYTES;
         let rendered = engine.renders.get_or_compute(
             &action,
             || {
-                if self.disk_safe
+                if disk_eligible
                     && let Some((pixels, digest)) =
                         engine.disk.read_verified(&action, bytes, |reader, length| {
                             read_pixels(reader, length, bytes)
@@ -355,7 +366,7 @@ impl Evaluation<'_> {
                 let decoded = self.decoded()?;
                 let checkpoints = engine.mode.memory_enabled().then_some(&engine.checkpoints);
                 let rendered = self.run_render(|| compiled.execute(decoded, checkpoints))?;
-                if self.disk_safe {
+                if disk_eligible {
                     engine.disk.write(&action, bytes, |writer| {
                         write_packed_pixels(&rendered.pixels, writer)
                     });

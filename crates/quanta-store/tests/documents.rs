@@ -627,6 +627,7 @@ fn linked_source_requires_authorization_and_can_be_relinked_or_bundled() {
     let content = template.read_source_from(&template_manifest).unwrap();
     fs::write(&original, &content).unwrap();
     fs::write(&replacement, &content).unwrap();
+    let replacement = replacement.canonicalize().unwrap();
     let store = Store::create_with_storage(
         directory.path().join("linked.quanta"),
         template_manifest.source.clone(),

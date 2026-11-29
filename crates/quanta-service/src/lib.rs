@@ -47,6 +47,15 @@ impl Service {
         Self::default()
     }
 
+    pub fn one_shot() -> Self {
+        Self {
+            engine: Arc::new(evaluation::Engine::new(false)),
+            inference: Arc::default(),
+            linked_source: None,
+            cancellation: schedule::Cancellation::default(),
+        }
+    }
+
     pub fn execute(&self, command: Command, body: Value) -> Result<Value> {
         trace::command(command.name(), || self.execute_request(command, body))
     }

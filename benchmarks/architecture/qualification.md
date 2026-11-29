@@ -36,7 +36,8 @@ The released Linux binaries can also serve as comparators. The 3.4.0 release arc
 | `repeat-01` through `repeat-05` | Open and repeat ten exact 1600 px observations on each benchmark photograph. The report records receipts and detects replacement of an identical artifact path. |
 | `late-siblings` | Twenty distinct finish settings share a 32-operation masked prefix. Render each branch at 1600 px. |
 | `raw-white-balance`, `raw-wb-*` | Ten balance changes on the small committed RAW fixture or a verified camera RAW/DNG. The camera inputs are checked against the conformance corpus manifest. |
-| `pointwise-roi` | Exposure and saturation followed by the same independently checked regions on a 1600 px working view. This isolates the eligible bounded regional path. |
+| `pointwise-roi` | Exposure and saturation followed by the same independently checked regions on a 1600 px working view. Resizing requires full source development in the current planner. |
+| `source-grid-roi` | Exposure, saturation and two-pixel-radius sharpening at the source dimensions. Independently compare center and edge output with packed full-frame bytes and inspect bounded traversal and halo diagnostics. |
 | `oriented-warp-roi` | EXIF-oriented source, perspective warp, crop, sharpen and three output profiles and sizes. A separate check compares 8×6 top-left and bottom-right regions and a 256×256 center region to full-frame bytes. |
 | `mixed-observations` | Nonlocal guided repair, render, measure, statistics compare, five segmentation prompt refinements with distinct keys, then export and save. This uses the deterministic transport worker for mask and wire parity. Production SAM timing needs real verified weights. |
 | `full-export`, `raw-full-export`, `export-jpeg-*` | Full-resolution PNG, JPEG and TIFF, each verified against its receipt. |
@@ -69,6 +70,35 @@ Each cell has three trace samples. All 40 comparable MCP request/response hashes
 
 All 28 comparable fresh CLI step hashes agree across the two releases. The broader 3.4.0 MCP sample also completed all five photographs, the twenty late siblings, ten white-balance changes and a 506-request retained-history trace. The late-sibling sample took 180.03 s and retained 618,176,077 document bytes. The 4.0.0 CLI coverage sample records the same sibling trace and 10 white-balance variants on the checked-in RAW fixture.
 
+The single-sample [large corpus run](runs/3.4.0-mcp-large.json.gz) verified the actual corpus file digests and completed the ten white-balance changes on all three supported camera files. It exported three full-resolution formats from the Canon EOS 7D and both generated JPEG fixtures. On the 24 and 48 MP inputs, full-resolution exports took 58.80 s and 125.25 s and reached 1,152 and 2,277 MiB peak RSS. These are 3.4.0 observations under shared load.
+
+## Measured incremental engine
+
+The [native matrix](runs/) used optimized engine commit `467792c2c011e8f81c9be41b8e139ba9bb62e74d`. Every selected receipt matched the corresponding 4.0.0 oracle across full-frame reference, cache-off graph, MCP memory and persistent cache modes. The five fake-worker segment calls also replayed the same frame and mask receipts. The complete receipt hashes include v5 segmentation provenance. Cross-release comparison checks the fields present in both versions.
+
+| Open and ten exact renders of photo 03 | Median total / p95 (s) | Subsequent median | Trials |
+| --- | ---: | ---: | ---: |
+| CLI persistent cache | 7.04 / 8.82 | 209 ms | 3 |
+| CLI memory cache | 18.28 / 18.28 | 1,816 ms | 1 |
+| CLI cache-off graph | 56.97 / 56.97 | 5,268 ms | 1 |
+| CLI full-frame reference | 26.82 / 26.82 | 2,536 ms | 1 |
+| MCP memory cache | 4.60 / 5.59 | 73 ms | 3 |
+| MCP persistent cache | 7.21 / 7.43 | 67 ms | 3 |
+| MCP cache-off graph | 47.77 / 47.77 | 4,505 ms | 1 |
+| MCP full-frame reference | 24.33 / 24.33 | 2,411 ms | 1 |
+
+Released 4.0.0 subsequent render medians were 2,837 ms for CLI and 3,145 ms for MCP. Counts distinguish reuse from host timing variation. The same eleven requests completed with one render and encode in the persistent CLI and both warm MCP arms. MCP decoded once. CLI decoded during import and on the first render, then served eighteen disk action hits on the nine repeats. The packed and PNG artifacts kept their original identities and timestamps on exact repeats. Persistent CLI retained 30,458,254 private cache bytes on this trace. The MCP memory arm retained zero private action cache bytes.
+
+Four concurrent renders plus a measurement coalesced into one render and one encode with seven in-flight joins in the MCP memory arm. Process peak RSS was at most 265 MiB, down from 998 MiB in the released 4.0.0 runs. The observed working reservation high-water mark was 1,024,955,010 bytes with a configured 4 GiB limit.
+
+The 20-sibling MCP run reused the upstream cut twenty times with one source decode. It took 74.91 s versus 180.03 s for the 3.4.0 single-sample comparison on the same CPU affinity. The retained history trace preserved separate revision IDs and equal recipe and pixel digests, with 1,689,072 document bytes at the end. The new sample took 42.63 s versus 16.77 s for 3.4.0.
+
+The Canon EOS 7D variants and both large raster repeat traces matched pinned 3.4.0 receipts. The RAW trace decoded once and took 50.20 s versus 48.34 s in the 3.4.0 single sample. No intermediate demosaic reuse was observed. The 24 and 48 MP raster traces performed one render and encode each and decoded twice, because those sources exceeded the decoded-image admission budget. They completed in 6.30 and 8.40 s, compared with 25.80 and 67.84 s in the baseline samples. Full-resolution large-raster exports were measured on 3.4.0 in this report.
+
+The CLI persistent cache full-export trace matched all three reference codecs and took a 15.30 s median, versus 13.70 s for released 4.0.0. Its first PNG wrote about 90 MB of private cache data, including developed pixels reused by the following two exports. The single cache-off and full-frame reference samples were 15.84 s and 8.46 s. The samples vary under shared load and leave the cold-path latency objective open.
+
+The regional refinement at `9a75aa9` was rechecked through both transports. Subsequent render medians were 147 ms for persistent CLI and 63 ms for MCP memory over two trials. The cache-off source-grid and warped region traces independently matched the packed full-frame crop and released 4.0.0 receipts. On the sharpened source grid the 8×6 top-left request planned 80 output pixels including its halo. The 256×256 center used a 1,567,500-pixel cumulative prefix for the exact sharpening arithmetic. The bottom-right crop fell back to all 5,014,200 pixels. These are physical plan footprints and exactness results from the [final CLI](runs/9a75aa9-cli-source-grid.json.gz) and [final MCP](runs/9a75aa9-mcp-source-grid.json.gz) runs.
+
 ## Browser evidence
 
 The [Chromium 156.0.8078.79 run](runs/viewer-chromium-156.json) replayed the portable photo 01 project and completed twelve A/B switches offline with the expected revision displayed. It used the viewer bundle stamped `acf1c89c3b274978ada2a56de4b77b4dd7a4840b`, the archive recipe head from the 2.0.0 benchmark, and the unchanged source in the agentic corpus. The portable fixture was assembled with `tests/viewer/safari.py` and served on loopback for `tests/viewer/performance.mjs`. The single run measured 34.1 ms median A/B switching and 57.4 ms maximum. Aggregate browser PSS peaked at 568.8 MiB across 30 samples. The working set reported no development checkpoint hits during the two initial builds.
@@ -76,3 +106,5 @@ The [Chromium 156.0.8078.79 run](runs/viewer-chromium-156.json) replayed the por
 WASM qualification covered exact float receipts for the supported 1/2/4-bit raster cases and matching Remove preview and full PNG bytes. The 8-bit gAMA case matched quantized RGBA, with the existing float `powf` difference across targets. Apple Safari was unavailable on this Linux machine.
 
 The [WASM branch trace](runs/viewer-wasm-branch-reuse.json) exercised the same crop scenario as `tests/viewer/browser.mjs` on the 320×320 Apollo raster. Switching from a masked branch to an unmasked sibling and back at a new size requested the raster once. WASM kept 102,400 compact raster bytes and accumulated two development checkpoint hits. All three float digests matched the release native engine.
+
+The browser conformance runs used the bundle stamped `2f0bd9f491e51221fff7778eb2c7ee4dd425daf9`. Chromium 156 passed all sixteen checks, including source provenance, portable review, raster and retouch parity, and large exports. Linux WebKit 26.5 passed JPEG and PNG snapshot playback and review-link tests. Firefox 153 passed the PNG snapshot and review-link checks in the initial run. The final Firefox JPEG run completed full-size viewing and byte-exact JPEG export after raising the two full-image test deadlines from 30 to 120 seconds. Recorded initial failures are kept alongside their passing reruns. [Initial multi-browser report](runs/viewer-browser-release-initial.json) · [Chromium rerun](runs/viewer-chromium-conformance.json) · [Firefox JPEG rerun](runs/viewer-firefox-jpeg-conformance.json)
