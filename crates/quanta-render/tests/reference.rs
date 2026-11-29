@@ -854,6 +854,12 @@ fn visible_output_measurement_uses_alpha_and_soft_coverage() {
     assert_eq!(actual.weight, 1.25);
     assert_eq!(actual.channels[0].clipped_weight, 0.25);
     assert_eq!(actual.channels[0].clipped_fraction, Some(0.2));
+    assert!(
+        serde_json::to_value(&actual)
+            .unwrap()
+            .get("black")
+            .is_none()
+    );
     let empty = measure(
         &image,
         &rendered,
@@ -866,6 +872,144 @@ fn visible_output_measurement_uses_alpha_and_soft_coverage() {
     .unwrap();
     assert_eq!(empty.weight, 0.0);
     assert_eq!(empty.channels[0].clipped_fraction, None);
+}
+
+#[test]
+fn black_measurement_uses_delivered_joint_srgb8_codes_and_selection_weights() {
+    let codes = [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.49, 0.49, 0.49, 0.5],
+        [3.49, 0.51, 0.0, 1.0],
+        [3.51, 0.49, 0.0, 1.0],
+        [0.49, 3.51, 0.0, 1.0],
+        [0.49, 0.0, 3.51, 1.0],
+    ];
+    let image = raster(
+        6,
+        1,
+        1,
+        codes
+            .into_iter()
+            .map(|[r, g, b, a]| {
+                let [r, g, b] = [r, g, b].map(|c| c / (255.0 * 12.92));
+                [r, g, b, a]
+            })
+            .collect(),
+    );
+    let masks = BTreeMap::new();
+    let rasters = BTreeMap::new();
+    let recipes = BTreeMap::new();
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &rasters,
+        recipes: &recipes,
+    };
+    let recipe = baseline(&image);
+    let rendered = render(&image, &recipe, "base", &RenderSpec::default(), resources).unwrap();
+    assert!(rendered.pixels[1][0] > 0.0);
+    let png = encode(6, 1, &rendered.pixels, &ExportOptions::default()).unwrap();
+    let DecodedPixels::Raster(delivered) = decode(&png, None, None).unwrap().pixels else {
+        panic!("PNG must decode to a raster");
+    };
+    let delivered_codes: Vec<_> = delivered
+        .iter()
+        .map(|p| [p[0], p[1], p[2]].map(|c| (c * 255.0).round() as u8))
+        .collect();
+    assert_eq!(
+        delivered_codes,
+        [
+            [0, 0, 0],
+            [0, 0, 0],
+            [3, 1, 0],
+            [4, 0, 0],
+            [0, 4, 0],
+            [0, 0, 4]
+        ]
+    );
+
+    let gradient = create_mask(
+        &rendered.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [4.5, 0.5],
+        },
+    )
+    .unwrap();
+    let id = gradient.id.clone();
+    let masks = BTreeMap::from([(id.clone(), gradient)]);
+    let resources = MaskResources {
+        masks: &masks,
+        ..resources
+    };
+    let region = |x| Rect {
+        x,
+        y: 0,
+        width: 3,
+        height: 1,
+    };
+    let spec = MeasureSpec {
+        black_threshold_srgb8: Some(3),
+        mask: Some(id),
+        region: Some(region(0)),
+        ..MeasureSpec::default()
+    };
+    let interior = measure(&image, &rendered, &spec, resources).unwrap();
+    assert_eq!(interior.sample_count, 3);
+    assert_eq!(interior.weight, 0.625);
+    let black = interior.black.unwrap();
+    assert_eq!(black.threshold_srgb8, 3);
+    assert_eq!(black.exact_weight, 0.125);
+    assert_eq!(black.exact_fraction, Some(0.2));
+    assert_eq!(black.near_weight, 0.625);
+    assert_eq!(black.near_fraction, Some(1.0));
+
+    let protected = measure(
+        &image,
+        &rendered,
+        &MeasureSpec {
+            region: Some(region(3)),
+            ..spec.clone()
+        },
+        resources,
+    )
+    .unwrap();
+    assert_eq!(protected.weight, 2.75);
+    let black = protected.black.unwrap();
+    assert_eq!(black.exact_fraction, Some(0.0));
+    assert_eq!(black.near_fraction, Some(0.0));
+
+    let zero = measure(
+        &image,
+        &rendered,
+        &MeasureSpec {
+            point: Some([0.5, 0.5]),
+            ..spec.clone()
+        },
+        resources,
+    )
+    .unwrap();
+    assert_eq!(zero.sample_count, 1);
+    assert_eq!(zero.weight, 0.0);
+    let black = zero.black.unwrap();
+    assert_eq!(black.exact_fraction, None);
+    assert_eq!(black.near_fraction, None);
+
+    let linear = render(
+        &image,
+        &recipe,
+        "base",
+        &RenderSpec {
+            profile: OutputProfile::LinearSrgb,
+            ..RenderSpec::default()
+        },
+        resources,
+    )
+    .unwrap();
+    let error = measure(&image, &linear, &spec, resources).unwrap_err();
+    assert_eq!(
+        error.field.as_deref(),
+        Some("measurement.black_threshold_srgb8")
+    );
 }
 
 #[test]

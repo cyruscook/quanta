@@ -91,6 +91,13 @@ pub(crate) fn measure(
     manifest: &Manifest,
     measurement: &MeasureRequest,
 ) -> Result<MeasureResult> {
+    if measurement.measurement.black_threshold_srgb8.is_some() {
+        return Err(Error::new(
+            "unsupported_measurement",
+            "Joint RGB black measurements require a built-in renderer",
+        )
+        .field("measurement.black_threshold_srgb8"));
+    }
     let revision = &measurement.revision;
     let recipe = &manifest.revision(revision)?.recipe;
     let executable = executable(recipe)?;

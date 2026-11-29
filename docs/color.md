@@ -36,6 +36,12 @@ RAW uses `raw-sdr-v1`. The transform computes luminance from linear sRGB with we
 
 Scene-linear raster sources, including explicit scene-linear TIFF, use `scene-clip-v1`. This view bounds RGB to the display interval. Display-referred raster sources use `srgb` to bound RGB after explicit edits while preserving the input display intent. Historical recipes use their pinned renderer and view behavior.
 
+## Black measurements
+
+For `measure` with `stage` set to `output` and `profile` set to `srgb`, set `measurement.black_threshold_srgb8` to a code from 0 to 255. The result at `measurement.black` reports `exact_weight`, `exact_fraction`, `near_weight`, and `near_fraction` alongside the requested `threshold_srgb8`. Exact black requires all three delivered RGB codes to equal zero. Near black includes every pixel whose three codes are each at or below the threshold, including exact black. The codes use the same clamping and rounding as an 8-bit straight-alpha sRGB export.
+
+Weights follow the existing output measurement and use alpha multiplied by optional mask coverage. Fractions divide the matching weight by the total measurement weight and are `null` when that weight is zero. Measure the selected interior and protected neighboring area with separate `measurement.region` rectangles on the same observed frame at the same resolution. The black statistics require a built-in renderer.
+
 ## Export settings
 
 `profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Linear-sRGB TIFF from renderer 2.0.0 contains bounded display output. It carries the Quanta display-linear sRGB ICC by default and reopens as display-referred RGB with linear transfer. For a stripped 2.0.0 linear TIFF, pass `display-linear-srgb-v1` to `open`. Historical linear TIFF exports retain their original `scene-linear-srgb-v1` profile and stripped-file selector. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
