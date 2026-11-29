@@ -154,6 +154,8 @@ pub struct ExplainRequest {
 pub struct MeasureRequest {
     pub document: PathBuf,
     pub revision: String,
+    /// Reuse the exact settings of a retained observation of this revision.
+    pub frame: Option<String>,
     #[serde(flatten)]
     pub settings: RenderSpec,
     #[serde(default)]

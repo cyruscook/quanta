@@ -920,8 +920,8 @@ async function linkedSourceFlow(browser, url, location) {
   const folder = join(location, 'review.quanta');
   const source = join(repository, 'tests/fixtures/orientation/portrait-6.jpg');
   const { head } = cli(binary, 'open', { document, source, source_mode: 'linked' });
-  cli(binary, 'render', { document, revision: head, long_edge: 256 });
-  cli(binary, 'backup', { document, destination: folder, review_revisions: [head] });
+  cli(binary, 'render', { document, revision: head, long_edge: 256, linked_source: source });
+  cli(binary, 'backup', { document, destination: folder, review_revisions: [head], linked_source: source });
   const before = await fingerprintTree(folder);
   const { context, verifyTraffic } = await browserContext(browser, url);
   try {

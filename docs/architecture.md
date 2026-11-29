@@ -4,13 +4,13 @@ Quanta compiles a validated recipe and its reachable masks and retained sample r
 
 The action key binds the computation and execution namespace, including the pinned renderer, toolchain inputs, resolved output settings and relevant dependency identities. The result digest covers the bytes produced. Matching computations reuse results while retaining their own revision and frame provenance. The reference route evaluates the complete output grid before cropping and serves as the exactness oracle for optimized routes.
 
-Use `explain` with a render request’s `document`, `revision` and view settings to inspect the graph, action key and physical plan. Use `targets: ["preview"]`, `["pixels"]` or `["receipt"]` with `render` to select the delivered artifacts. Omitting `targets` requests the existing preview and packed-pixel outputs.
+Use `explain` with a render request’s `document`, `revision` and view settings to inspect the graph, action key and physical plan. Use `targets: ["preview"]`, `["pixels"]` or `["receipt"]` with `render` to select the delivered artifacts. Omitting `targets` requests the existing preview and packed-pixel outputs. Pass a retained `frame` to `measure` to reuse its recorded view settings.
 
 ## Regions and working memory
 
 Exact regions can restrict output resampling and visualization to the requested pixels. A bounded set of raster pointwise operations can also develop only the corresponding source region on an unchanged grid. Sharpening propagates its cumulative footprint while preserving the reference accumulation order. RAW, spatial masks, nonlocal repair and intermediate warp steps can require whole-grid work. The physical plan shows where a regional route is available.
 
-A warm service reuses verified decodes, selected working checkpoints and observations within byte limits. The Viewer retains compact raster masks across branch switches and batches missing dependencies. Stored PNG previews carry separate provenance from live pixel evaluation.
+A warm service reuses verified decodes, selected working checkpoints and observations within byte limits. Concurrent evaluations reserve their estimated working sets before loading pixel buffers. The bounded queue admits them in arrival order as memory becomes available. The Viewer retains compact raster masks across branch switches and batches missing dependencies. Stored PNG previews carry separate provenance from live pixel evaluation.
 
 ## Cache controls
 
@@ -23,6 +23,7 @@ Native evaluation verifies the source and required raster payloads on every requ
 | `QUANTA_CACHE_MODE=memory` | Use in-process reuse without touching the persistent action cache. |
 | `QUANTA_CACHE_DIR` | Choose a private absolute cache directory outside project directories. |
 | `QUANTA_MEMORY_CACHE_BYTES` | Set the total resident cache budget in bytes. |
+| `QUANTA_WORKING_MEMORY_BYTES` | Set the concurrent native working-set budget in bytes. |
 | `QUANTA_DISK_CACHE_BYTES` | Set the private action cache budget in bytes. |
 | `QUANTA_TRACE=1` | Emit structured local work counts and timings on stderr. |
 

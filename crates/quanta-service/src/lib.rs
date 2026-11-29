@@ -9,6 +9,7 @@ mod requests;
 mod results;
 mod retouch;
 mod review_link;
+mod schedule;
 mod segment;
 mod trace;
 
@@ -19,6 +20,7 @@ pub use results::*;
 
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -36,6 +38,7 @@ use serde_json::Value;
 pub struct Service {
     engine: Arc<evaluation::Engine>,
     inference: Arc<quanta_ml::WorkerPool>,
+    cancellation: schedule::Cancellation,
     linked_source: Option<PathBuf>,
 }
 
@@ -65,6 +68,15 @@ impl Service {
                 .execute_command(command, body);
         }
         self.execute_command(command, body)
+    }
+
+    pub fn with_request_cancellation(
+        &self,
+        is_cancelled: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let mut service = self.clone();
+        service.cancellation = schedule::Cancellation::new(is_cancelled);
+        service
     }
 
     pub fn with_linked_source(&self, source: PathBuf) -> Self {
@@ -186,6 +198,7 @@ impl Service {
                 if let Ok(document) = request.document.canonicalize() {
                     require_source_outside_managed_paths(&document, &path)?;
                 }
+                let _reservation = self.engine.reserve_import(&self.cancellation)?;
                 let bytes = read_source(&path)?;
                 let source_digest = sha256(&bytes);
                 let decoded = self.engine.decode(
@@ -331,12 +344,15 @@ impl Service {
         }
         let (store, manifest) = self.open_snapshot(&request.document)?;
         let document = store.root().to_path_buf();
-        let context = self.evaluation(
+        let context = self.evaluation_for(
             &store,
             &manifest,
             &[&request.revision],
             &request.settings,
             None,
+            evaluation::Work::Render {
+                preview: want_preview,
+            },
         )?;
         let rendered = context.render(&request.revision, &request.settings)?;
         let pixels = want_pixels
@@ -380,27 +396,66 @@ impl Service {
     }
 
     pub fn measure(&self, mut request: MeasureRequest) -> Result<MeasureResult> {
-        match request.measurement.stage {
-            MeasureStage::Working => request.settings.profile = OutputProfile::Working,
-            MeasureStage::Output if request.settings.profile == OutputProfile::Working => {
-                return Err(Error::new(
-                    "invalid_request",
-                    "Output measurements require an output profile",
-                )
-                .field("profile"));
-            }
-            _ => {}
+        if request.frame.is_none() && request.measurement.stage == MeasureStage::Working {
+            request.settings.profile = OutputProfile::Working;
+        }
+        if request.frame.is_none()
+            && request.measurement.stage == MeasureStage::Output
+            && request.settings.profile == OutputProfile::Working
+        {
+            return Err(Error::new(
+                "invalid_request",
+                "Output measurements require an output profile",
+            )
+            .field("profile"));
         }
         let (store, manifest) = self.open_snapshot(&request.document)?;
+        let retained_frame = if let Some(id) = request.frame.as_deref() {
+            if request.settings != RenderSpec::default() {
+                return Err(Error::new(
+                    "invalid_request",
+                    "A retained frame already specifies its render settings",
+                )
+                .field("frame"));
+            }
+            let frame = manifest.frame(id)?;
+            if frame.revision != request.revision {
+                return Err(measure_frame_error(id));
+            }
+            request.settings = manifest
+                .frame_settings
+                .get(id)
+                .cloned()
+                .ok_or_else(|| measure_frame_error(id))
+                .and_then(|value| {
+                    serde_json::from_value(value).map_err(|_| measure_frame_error(id))
+                })?;
+            let requires_working = request.measurement.stage == MeasureStage::Working;
+            let requires_output = request.measurement.stage == MeasureStage::Output;
+            if (requires_working && request.settings.profile != OutputProfile::Working)
+                || (requires_output && request.settings.profile == OutputProfile::Working)
+            {
+                return Err(measure_frame_error(id));
+            }
+            Some(frame)
+        } else {
+            None
+        };
         let document = store.root().to_path_buf();
-        let context = self.evaluation(
+        let context = self.evaluation_for(
             &store,
             &manifest,
             &[&request.revision],
             &request.settings,
             request.measurement.mask.as_deref(),
+            evaluation::Work::Measure(&request.measurement),
         )?;
         let rendered = context.render(&request.revision, &request.settings)?;
+        if let Some(frame) = retained_frame
+            && frame != &rendered.frame
+        {
+            return Err(measure_frame_error(&frame.id));
+        }
         let measurement = context.measure(&rendered, &request.measurement)?;
         persist_frame(&store, &manifest, &rendered.frame, &request.settings)?;
         Ok(MeasureResult {
@@ -411,6 +466,15 @@ impl Service {
             measurement,
         })
     }
+}
+
+fn measure_frame_error(id: &str) -> Error {
+    Error::new(
+        "frame_mismatch",
+        "The retained frame does not match this measurement",
+    )
+    .field("frame")
+    .detail("frame", id)
 }
 
 fn render_targets(targets: Option<&[RenderTarget]>) -> Result<(bool, bool)> {
@@ -509,7 +573,49 @@ fn is_managed_path(document: &Path, path: &Path) -> bool {
 }
 
 fn read_source(path: &Path) -> Result<Vec<u8>> {
-    fs::read(path).map_err(|error| source_io_error(error, path))
+    const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| source_io_error(error, path))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| source_io_error(error, path))?;
+    if !metadata.is_file() || metadata.len() > MAX_IMPORT_BYTES {
+        return Err(Error::new(
+            "invalid_source",
+            "Source must be a regular file within the import size limit",
+        )
+        .field("source")
+        .detail("max_bytes", MAX_IMPORT_BYTES));
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(metadata.len() as usize)
+        .map_err(|_| {
+            Error::new(
+                "resource_limit",
+                "Insufficient memory for the source import",
+            )
+            .field("source")
+        })?;
+    file.take(metadata.len() + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| source_io_error(error, path))?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(
+            Error::new("source_changed", "Source size changed during import")
+                .field("source")
+                .retryable(true),
+        );
+    }
+    Ok(bytes)
 }
 
 fn source_io_error(error: std::io::Error, path: &Path) -> Error {

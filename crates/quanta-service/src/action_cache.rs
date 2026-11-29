@@ -11,7 +11,7 @@ use std::{
 use quanta_core::{Error, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
+use tempfile::Builder;
 
 use crate::trace;
 
@@ -21,6 +21,7 @@ const MAX_ENTRIES: usize = 8192;
 const FREE_DISK_RESERVE: u64 = 256 * MIB;
 const MAGIC: &[u8; 8] = b"QUANTA01";
 const HEADER_LEN: u64 = 8 + 64 + 8 + 32;
+const STAGING_PREFIX: &str = ".action-staging-";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
@@ -59,11 +60,18 @@ impl Mode {
 
 pub(crate) fn memory_budget() -> usize {
     let default = physical_limit()
-        .map(|bytes| (bytes / 4).min(2048 * MIB))
+        .map(|bytes| (bytes / 8).min(2048 * MIB))
         .unwrap_or(256 * MIB);
     env_budget("QUANTA_MEMORY_CACHE_BYTES", default)
         .try_into()
         .unwrap_or(usize::MAX)
+}
+
+pub(crate) fn working_budget() -> u64 {
+    let default = physical_limit()
+        .map(|bytes| (bytes / 4).min(4096 * MIB))
+        .unwrap_or(2048 * MIB);
+    env_budget("QUANTA_WORKING_MEMORY_BYTES", default)
 }
 
 fn env_budget(name: &str, default: u64) -> u64 {
@@ -405,15 +413,48 @@ impl DiskCache {
         let root = self.open_root(true)?;
         let path = root.join(format!("{key}.result"));
         let conflict = root.join(".conflict");
+        let _lock = lock(&root)?;
+        cleanup_staging(&root)?;
         if conflict.exists() {
             return Ok(());
         }
+        match read_result(&path, key, self.budget, |reader, _| {
+            io::copy(reader, &mut io::sink())
+        }) {
+            Ok((_, existing, _)) => {
+                let mut writer = HashingWriter::new(io::sink());
+                write(&mut writer)?;
+                let (written, digest) = writer.finish();
+                if written != bytes {
+                    return Err(invalid());
+                }
+                if existing == digest {
+                    trace::record(|trace| trace.cache_dedup += 1);
+                } else {
+                    OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&conflict)?;
+                    let _ = fs::remove_file(&path);
+                    trace::record(|trace| trace.disk_conflicts += 1);
+                }
+                return Ok(());
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => fs::remove_file(&path)?,
+        }
+        prune(
+            &root,
+            self.budget - HEADER_LEN - bytes,
+            MAX_ENTRIES - 1,
+            false,
+        )?;
         if available_bytes(&root).is_some_and(|available| {
             available.saturating_sub(FREE_DISK_RESERVE) < bytes.saturating_add(HEADER_LEN)
         }) {
             return Ok(());
         }
-        let mut temporary = NamedTempFile::new_in(&root)?;
+        let mut temporary = Builder::new().prefix(STAGING_PREFIX).tempfile_in(&root)?;
         temporary.write_all(MAGIC)?;
         temporary.write_all(key.as_bytes())?;
         temporary.write_all(&bytes.to_le_bytes())?;
@@ -428,35 +469,6 @@ impl DiskCache {
         temporary.write_all(&digest)?;
         temporary.as_file().sync_all()?;
 
-        let _lock = lock(&root)?;
-        if conflict.exists() {
-            return Ok(());
-        }
-        match read_result(&path, key, self.budget, |reader, _| {
-            io::copy(reader, &mut io::sink())
-        }) {
-            Ok((_, existing, _)) if existing == digest => {
-                trace::record(|trace| trace.cache_dedup += 1);
-                return Ok(());
-            }
-            Ok(_) => {
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&conflict)?;
-                let _ = fs::remove_file(&path);
-                trace::record(|trace| trace.disk_conflicts += 1);
-                return Ok(());
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => fs::remove_file(&path)?,
-        }
-        prune(
-            &root,
-            self.budget - HEADER_LEN - bytes,
-            MAX_ENTRIES - 1,
-            false,
-        )?;
         temporary
             .persist_noclobber(&path)
             .map_err(|error| error.error)?;
@@ -494,15 +506,19 @@ impl DiskCache {
             return Ok(CacheReport::default());
         };
         let _lock = lock(&root)?;
-        if clear && !dry_run && root.join(".conflict").is_file() {
-            fs::remove_file(root.join(".conflict"))?;
+        if !dry_run {
+            cleanup_staging(&root)?;
         }
-        prune(
+        let report = prune(
             &root,
             if clear { 0 } else { self.budget },
             if clear { 0 } else { MAX_ENTRIES },
             dry_run,
-        )
+        )?;
+        if clear && !dry_run && root.join(".conflict").is_file() {
+            fs::remove_file(root.join(".conflict"))?;
+        }
+        Ok(report)
     }
 
     fn existing_root(&self) -> io::Result<Option<PathBuf>> {
@@ -540,6 +556,21 @@ impl DiskCache {
         }
         Ok(path.clone())
     }
+}
+
+fn cleanup_staging(root: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(STAGING_PREFIX)
+            && entry.file_type()?.is_file()
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 fn private(metadata: &fs::Metadata) -> bool {

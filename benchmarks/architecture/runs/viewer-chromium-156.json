@@ -1,0 +1,68 @@
+{
+  "browser": "156.0.8078.79",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "project": "$WORK/viewer-safari-fixture.quanta",
+  "url": "http://127.0.0.1:$PORT/viewer/",
+  "peakPssKiB": 582427,
+  "samples": 30,
+  "sampledAll": true,
+  "release": "Quanta 5.0.0",
+  "frames": [
+    {
+      "revision": "7da754ccd5cff03529692762d61ea46431fec4fbaa1b716f3da3c06292c45bed",
+      "width": 672,
+      "height": 896,
+      "decodeMs": 1521.8000000000466,
+      "renderMs": 5493.40000000014,
+      "wasmMemoryBytes": 261554176,
+      "residency": {
+        "checkpoints": {
+          "hits": 0,
+          "misses": 3,
+          "resident_bytes": 80227200
+        },
+        "raster_bytes": 0,
+        "raster_count": 0
+      },
+      "sinceOpenMs": 7909.899999999907
+    },
+    {
+      "revision": "b41678dac60a0cab3deca657b558cce6e3b2ca88cf2ecfd02a26e6952b7b2b20",
+      "width": 672,
+      "height": 896,
+      "decodeMs": 1521.8000000000466,
+      "renderMs": 891.9000000001397,
+      "wasmMemoryBytes": 261554176,
+      "residency": {
+        "checkpoints": {
+          "hits": 0,
+          "misses": 6,
+          "resident_bytes": 80227200
+        },
+        "raster_bytes": 0,
+        "raster_count": 0
+      },
+      "sinceOpenMs": 8804.899999999907
+    }
+  ],
+  "switchMs": [
+    44.4000000001397,
+    30.199999999953434,
+    57.39999999990687,
+    27.300000000046566,
+    31.899999999906868,
+    50.300000000046566,
+    34.800000000046566,
+    51.5,
+    30.199999999953434,
+    33.199999999953434,
+    50.10000000009313,
+    33.299999999813735
+  ],
+  "commit": "acf1c89c3b274978ada2a56de4b77b4dd7a4840b",
+  "source_sha256": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+  "source_fixture": "benchmarks/agentic-drive/cases/photo-01/photo-01-source.jpg"
+}

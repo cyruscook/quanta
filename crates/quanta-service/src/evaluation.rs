@@ -6,19 +6,26 @@ use std::{
     time::Instant,
 };
 
-use quanta_core::{Error, MaskKind, Recipe, Result, digest_json, operation_masks};
+use quanta_core::{
+    Error, Frame, InputDomain, MAX_IMAGE_PIXELS, Mask, MaskKind, Recipe, Result, digest_json,
+    operation_masks,
+};
 use quanta_io::{DecodedImage, DecodedPixels, PreparedExport};
+use quanta_render::output_working_bytes;
 use quanta_render::{
     CheckpointCache, CompiledRender, MaskResources, MeasureSpec, MeasureStage, Measurement,
-    RasterCoverage, RasterSource, RenderSpec, Rendered, compile, measure_observation,
-    render_reference, write_packed_pixels,
+    OutputProfile, REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, RasterCoverage,
+    RasterSource, RenderSpec, Rendered, SourceTraversal, compile, measure_observation,
+    output_dimensions, render_reference, write_packed_pixels,
 };
 use quanta_store::{Manifest, Store};
 
 use crate::{
-    ExplainResult, Service,
-    action_cache::{DiskCache, Memo, Mode, memory_budget},
-    artifacts, source_profile_digests, trace,
+    CompareMode, ExplainResult, Service,
+    action_cache::{DiskCache, Memo, Mode, memory_budget, working_budget},
+    artifacts,
+    schedule::{Budget, Cancellation, Reservation},
+    source_profile_digests, trace,
 };
 
 pub(crate) const MAX_ENCODED_CACHE_BYTES: u64 = 128 * 1024 * 1024;
@@ -32,6 +39,7 @@ pub(crate) struct Engine {
     pub exports: Memo<PreparedExport>,
     measurements: Memo<Vec<u8>>,
     checkpoints: CheckpointCache,
+    budget: Budget,
 }
 
 impl std::fmt::Debug for Engine {
@@ -60,11 +68,16 @@ impl Default for Engine {
             exports: Memo::new(budget / 16),
             measurements: Memo::new(budget / 32),
             checkpoints: CheckpointCache::new(budget.saturating_mul(5) / 16),
+            budget: Budget::new(working_budget()),
         }
     }
 }
 
 impl Engine {
+    pub(crate) fn reserve_import(&self, cancellation: &Cancellation) -> Result<Reservation<'_>> {
+        self.budget.reserve_import(cancellation)
+    }
+
     pub(crate) fn decode(
         &self,
         bytes: &[u8],
@@ -115,6 +128,20 @@ pub(crate) struct Evaluation<'a> {
     source: Vec<u8>,
     decoded: OnceCell<Result<Arc<DecodedImage>>>,
     disk_safe: bool,
+    _working: Reservation<'a>,
+}
+
+pub(crate) enum Work<'a> {
+    Render {
+        preview: bool,
+    },
+    Measure(&'a MeasureSpec),
+    Compare {
+        frame: Option<&'a Frame>,
+        mode: CompareMode,
+    },
+    Export,
+    Segment,
 }
 
 impl Service {
@@ -126,10 +153,29 @@ impl Service {
         settings: &RenderSpec,
         extra_mask: Option<&str>,
     ) -> Result<Evaluation<'a>> {
-        let mut dependencies = Dependencies {
+        self.evaluation_for(
             store,
             manifest,
-            raster_bytes: BTreeMap::new(),
+            revisions,
+            settings,
+            extra_mask,
+            Work::Segment,
+        )
+    }
+
+    pub(crate) fn evaluation_for<'a>(
+        &'a self,
+        store: &'a Store,
+        manifest: &'a Manifest,
+        revisions: &[&str],
+        settings: &RenderSpec,
+        extra_mask: Option<&str>,
+        work: Work<'_>,
+    ) -> Result<Evaluation<'a>> {
+        let mut dependencies = Dependencies {
+            manifest,
+            rasters: BTreeMap::new(),
+            retained: BTreeSet::new(),
             visited_masks: BTreeSet::new(),
             recipes: BTreeMap::new(),
         };
@@ -147,8 +193,23 @@ impl Service {
             dependencies.add_mask(mask, 0)?;
         }
 
+        let encoded_size = store.source_length_from(manifest)?;
+        let working = dependencies.estimated_working_bytes(
+            revisions,
+            settings,
+            work,
+            encoded_size,
+            self.engine.mode,
+        )?;
+        let permit = self.engine.budget.reserve(working, &self.cancellation)?;
+        let mut raster_bytes = BTreeMap::new();
+        for (digest, (mask, _)) in dependencies.rasters {
+            let bytes = store.read_raster(mask)?;
+            trace::record(|trace| trace.blob_bytes += bytes.len() as u64);
+            raster_bytes.insert(digest, bytes);
+        }
         let start = Instant::now();
-        let source = store.read_source_from(manifest)?;
+        let source = store.read_source_limited_from(manifest, encoded_size)?;
         trace::record(|trace| {
             trace.source_bytes += source.len() as u64;
             trace.source_verify_us += trace::micros(start.elapsed());
@@ -157,11 +218,12 @@ impl Service {
         Ok(Evaluation {
             service: self,
             manifest,
-            rasters: VerifiedRasters(dependencies.raster_bytes),
+            rasters: VerifiedRasters(raster_bytes),
             recipes: dependencies.recipes,
             source,
             decoded: OnceCell::new(),
             disk_safe: self.engine.disk.outside(store.root()),
+            _working: permit,
         })
     }
 }
@@ -263,9 +325,19 @@ impl Evaluation<'_> {
         let start = Instant::now();
         let compiled = compile(recipe, revision, settings, self.resources())?;
         let action = self.action_key(&compiled);
-        trace::record(|trace| trace.compile_us += trace::micros(start.elapsed()));
-
         let frame = compiled.frame();
+        let physical = compiled.physical_plan();
+        trace::record(|trace| {
+            trace.compile_us += trace::micros(start.elapsed());
+            trace.requested_output_pixels += u64::from(frame.width) * u64::from(frame.height);
+            trace.planned_output_work_pixels +=
+                u64::from(physical.output_work.width) * u64::from(physical.output_work.height);
+            match physical.source_traversal {
+                SourceTraversal::PointwiseRegionIfBounded => trace.planned_pointwise_regions += 1,
+                SourceTraversal::FullGrid => trace.planned_full_grid_roots += 1,
+                SourceTraversal::CoverageOnly => {}
+            }
+        });
         let dimensions = (frame.width, frame.height);
         let bytes = u64::from(dimensions.0) * u64::from(dimensions.1) * 16;
         let rendered = engine.renders.get_or_compute(
@@ -425,14 +497,140 @@ fn read_pixels(reader: &mut dyn Read, length: u64, expected: u64) -> io::Result<
 }
 
 struct Dependencies<'a> {
-    store: &'a Store,
     manifest: &'a Manifest,
-    raster_bytes: BTreeMap<String, Vec<u8>>,
+    rasters: BTreeMap<String, (&'a Mask, u64)>,
+    retained: BTreeSet<String>,
     visited_masks: BTreeSet<String>,
     recipes: BTreeMap<String, Recipe>,
 }
 
 impl Dependencies<'_> {
+    fn estimated_working_bytes(
+        &self,
+        revisions: &[&str],
+        settings: &RenderSpec,
+        work: Work<'_>,
+        encoded_size: u64,
+        mode: Mode,
+    ) -> Result<u64> {
+        let source = &self.manifest.source;
+        let interpretation = &source.identity.interpretation;
+        let source_pixels = checked_grid(interpretation.width, interpretation.height)?;
+        let raw = interpretation.domain == InputDomain::Raw;
+        let sensor_pixels = if raw {
+            let raw_shape = &source.metadata["raw"];
+            let width = raw_shape["width"].as_u64().unwrap_or(0);
+            let height = raw_shape["height"].as_u64().unwrap_or(0);
+            width
+                .saturating_mul(height)
+                .clamp(source_pixels, MAX_IMAGE_PIXELS)
+        } else {
+            source_pixels
+        };
+        let decoded = sensor_pixels * if raw { 6 } else { 16 };
+        let decode_peak = sensor_pixels * if raw { 24 } else { 40 };
+        let retained = source_pixels * 16 * self.retained.len() as u64;
+        let scratch = self
+            .recipes
+            .values()
+            .flat_map(|recipe| &recipe.operations)
+            .map(|node| match node.kind.as_str() {
+                "denoise" => source_pixels * 32,
+                "clone" | "heal" | "lens_chromatic_aberration" => source_pixels * 16,
+                "remove" => {
+                    source_pixels * REMOVE_SCRATCH_BYTES_PER_PIXEL as u64
+                        + REMOVE_FIXED_SCRATCH_BYTES as u64
+                }
+                _ => 0,
+            })
+            .max()
+            .unwrap_or(0);
+        let develop = if settings.coverage.is_none() || !self.retained.is_empty() {
+            source_pixels * 16 + retained + scratch
+        } else {
+            0
+        };
+        let mut output_bytes = 0;
+        let mut largest_output = 0;
+        let mut render_peak = 0;
+        for id in revisions {
+            let recipe = &self.manifest.revision(id)?.recipe;
+            let plan = recipe.resolve_plan()?;
+            let (width, height) = output_dimensions(settings, &plan.geometry)?;
+            let full = checked_grid(width, height)?;
+            let output = if let Some(region) = settings.region {
+                if !region.fits(width, height) {
+                    return Err(Error::new(
+                        "invalid_parameter",
+                        "Region exceeds the full output grid or is empty",
+                    )
+                    .field("region"));
+                }
+                u64::from(region.width) * u64::from(region.height)
+            } else {
+                full
+            };
+            let grid_scratch = output_working_bytes(&plan, settings, mode == Mode::Reference)?;
+            render_peak = render_peak.max(output_bytes + develop + grid_scratch);
+            output_bytes += output * 16;
+            largest_output = largest_output.max(output);
+        }
+        let preview = if settings.profile == OutputProfile::LinearSrgb {
+            32
+        } else {
+            16
+        };
+        let after_render = match work {
+            Work::Render { preview: true } if settings.profile != OutputProfile::Working => {
+                largest_output * preview
+            }
+            Work::Render { .. } => 0,
+            Work::Segment => largest_output * 3,
+            Work::Export => largest_output * 40,
+            Work::Compare { frame, mode } => {
+                let common = frame
+                    .map(|frame| checked_grid(frame.width, frame.height))
+                    .transpose()?
+                    .unwrap_or(largest_output);
+                common
+                    * (48
+                        + if matches!(mode, CompareMode::Statistics) {
+                            0
+                        } else {
+                            preview
+                        })
+            }
+            Work::Measure(spec) => {
+                let available = if spec.stage == MeasureStage::Capture {
+                    sensor_pixels
+                } else {
+                    largest_output
+                };
+                let selected = match (spec.point, spec.region) {
+                    (Some(_), _) => 1,
+                    (None, Some(region)) if spec.stage != MeasureStage::Capture => {
+                        (u64::from(region.width) * u64::from(region.height)).min(available)
+                    }
+                    _ => available,
+                };
+                // Three growable weighted-sample arrays, plus optional retained mask work.
+                selected * 48 + if spec.mask.is_some() { develop } else { 0 }
+            }
+        };
+        let masks = self
+            .rasters
+            .values()
+            .fold(0_u64, |bytes, (_, len)| bytes.saturating_add(*len));
+        // Decode and downstream peaks are sequential. The compressed snapshot and raster bytes
+        // remain alive across both, and the decoded plane remains leased after it is used.
+        Ok((256 * 1024_u64)
+            .saturating_add(encoded_size.saturating_mul(2))
+            .saturating_add(masks.saturating_mul(2))
+            .saturating_add(
+                decode_peak.max(decoded + render_peak.max(output_bytes + after_render)),
+            ))
+    }
+
     fn add_revision(&mut self, id: &str, depth: usize) -> Result<()> {
         check_dependency_depth(depth)?;
         if self.recipes.contains_key(id) {
@@ -446,6 +644,7 @@ impl Dependencies<'_> {
                 self.add_mask(mask, depth + 1)?;
             }
             if let Some(sample) = quanta_core::retouch_sample_revision(node) {
+                self.retained.insert(sample.to_owned());
                 self.add_revision(sample, depth + 1).map_err(|error| {
                     error
                         .field("params.sample_revision")
@@ -471,6 +670,7 @@ impl Dependencies<'_> {
             MaskKind::LuminanceRange {
                 upstream_revision, ..
             } => {
+                self.retained.insert(upstream_revision.clone());
                 self.add_revision(upstream_revision, depth + 1)?;
             }
             MaskKind::Raster {
@@ -478,15 +678,12 @@ impl Dependencies<'_> {
                 width,
                 height,
             } => {
-                let bytes = match self.raster_bytes.entry(digest.clone()) {
-                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        let bytes = self.store.read_raster(mask)?;
-                        trace::record(|trace| trace.blob_bytes += bytes.len() as u64);
-                        entry.insert(bytes)
-                    }
-                };
-                if (*width as usize).checked_mul(*height as usize) != Some(bytes.len()) {
+                let expected = u64::from(*width) * u64::from(*height);
+                let (_, existing) = self
+                    .rasters
+                    .entry(digest.clone())
+                    .or_insert((mask, expected));
+                if *existing != expected {
                     return Err(Error::new(
                         "invalid_mask",
                         "Stored raster coverage does not match its recorded dimensions",
@@ -510,4 +707,17 @@ fn check_dependency_depth(depth: usize) -> Result<()> {
         .field("revision"));
     }
     Ok(())
+}
+
+fn checked_grid(width: u32, height: u32) -> Result<u64> {
+    let count = u64::from(width) * u64::from(height);
+    if !(1..=MAX_IMAGE_PIXELS.min(isize::MAX as u64 / 32)).contains(&count) {
+        return Err(Error::new(
+            "unsupported_dimensions",
+            "Pixel grid lies outside the supported dimensions",
+        )
+        .field("resolution")
+        .detail("max_pixels", MAX_IMAGE_PIXELS));
+    }
+    Ok(count)
 }

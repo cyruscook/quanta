@@ -5980,6 +5980,13 @@
           "document": {
             "type": "string"
           },
+          "frame": {
+            "description": "Reuse the exact settings of a retained observation of this revision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "height": {
             "default": null,
             "format": "uint32",

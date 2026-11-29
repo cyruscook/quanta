@@ -287,28 +287,7 @@ pub fn compile<'a>(
         .filter(|calibration| recipe.dependencies.contains(&calibration.digest))
         .map(|calibration| calibration.digest)
         .collect();
-    let sharpening = if spec.profile == OutputProfile::Working || spec.coverage.is_some() {
-        Vec::new()
-    } else {
-        plan.steps
-            .iter()
-            .filter_map(|step| match &step.kind {
-                PlanStepKind::Operation {
-                    node,
-                    stage: Stage::Output,
-                } if node.kind == "sharpen" => Some(node),
-                _ => None,
-            })
-            .map(|node| {
-                let radius = number(node, "radius")?;
-                Ok(SharpenSettings {
-                    amount: number(node, "amount")? as f32,
-                    radius_x: (radius * sx).round().min(f64::from(full_width)) as u32,
-                    radius_y: (radius * sy).round().min(f64::from(full_height)) as u32,
-                })
-            })
-            .collect::<QResult<Vec<_>>>()?
-    };
+    let sharpening = sharpening_settings(&plan, spec, full_width, full_height)?;
     let settings = RenderSettings {
         renderer_version: recipe.renderer_version.clone(),
         profile: spec.profile,
@@ -392,6 +371,102 @@ pub fn compile<'a>(
         graph: compiler.graph,
         action_key,
     })
+}
+
+fn sharpening_settings(
+    plan: &ResolvedPlan,
+    spec: &RenderSpec,
+    full_width: u32,
+    full_height: u32,
+) -> QResult<Vec<SharpenSettings>> {
+    let sx = f64::from(full_width) / f64::from(plan.geometry.width);
+    let sy = f64::from(full_height) / f64::from(plan.geometry.height);
+    Ok(
+        if spec.profile == OutputProfile::Working || spec.coverage.is_some() {
+            Vec::new()
+        } else {
+            plan.steps
+                .iter()
+                .filter_map(|step| match &step.kind {
+                    PlanStepKind::Operation {
+                        node,
+                        stage: Stage::Output,
+                    } if node.kind == "sharpen" => Some(node),
+                    _ => None,
+                })
+                .map(|node| {
+                    let radius = number(node, "radius")?;
+                    Ok(SharpenSettings {
+                        amount: number(node, "amount")? as f32,
+                        radius_x: (radius * sx).round().min(f64::from(full_width)) as u32,
+                        radius_y: (radius * sy).round().min(f64::from(full_height)) as u32,
+                    })
+                })
+                .collect::<QResult<Vec<_>>>()?
+        },
+    )
+}
+
+/// Peak output-grid bytes, including mapped geometry passes, neighborhood scratch and cropping.
+/// Source decoding, development, retained mask data and encoding have separate lifetimes.
+pub fn output_working_bytes(
+    plan: &ResolvedPlan,
+    spec: &RenderSpec,
+    reference: bool,
+) -> QResult<u64> {
+    let (width, height) = output_dimensions(spec, &plan.geometry)?;
+    pixel_count(width, height)?;
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    let region = spec.region.unwrap_or(full);
+    if !region.fits(width, height) {
+        return Err(Error::new(
+            "invalid_parameter",
+            "Region exceeds the full output grid or is empty",
+        )
+        .field("region"));
+    }
+    let sharpening = sharpening_settings(plan, spec, width, height)?;
+    let work = if reference {
+        full
+    } else {
+        output_footprint(full, region, &sharpening).1
+    };
+    let plane = |width: u32, height: u32| u64::from(width) * u64::from(height) * 16;
+    let work_bytes = plane(work.width, work.height);
+    let bounded = !reference && region != full;
+    let scratch = sharpening
+        .iter()
+        .filter(|kernel| kernel.is_active())
+        .map(|kernel| {
+            u64::from(work.width)
+                * pixels::sharpen_scratch_rows(work.height, kernel.radius_y, bounded) as u64
+                * 32
+        })
+        .max()
+        .unwrap_or(0);
+    let crop = if work != region {
+        plane(region.width, region.height)
+    } else {
+        0
+    };
+    let geometry = &plan.geometry;
+    let maps = if geometry.explicit_map && spec.coverage.is_none() {
+        let final_resize = plane(geometry.width, geometry.height) + work_bytes;
+        geometry
+            .map
+            .steps
+            .iter()
+            .map(|step| plane(step.input[0], step.input[1]) + plane(step.output[0], step.output[1]))
+            .fold(final_resize, u64::max)
+    } else {
+        0
+    };
+    Ok((work_bytes + scratch.max(crop)).max(maps))
 }
 
 fn output_footprint(
@@ -523,7 +598,13 @@ impl CompiledRender<'_> {
                 apply_view(&mut output, plan.view);
             }
             for sharpen_settings in &settings.sharpening {
-                sharpen(&mut output, work.width, work.height, sharpen_settings)?;
+                sharpen(
+                    &mut output,
+                    work.width,
+                    work.height,
+                    sharpen_settings,
+                    !reference && settings.region != self.full_rect,
+                )?;
             }
             output
         };

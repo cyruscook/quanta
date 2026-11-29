@@ -24,12 +24,16 @@ impl Service {
             .map(|id| manifest.frame(id))
             .transpose()?;
         let revisions = [&request.revision, &request.other_revision];
-        let context = self.evaluation(
+        let context = self.evaluation_for(
             &store,
             &manifest,
             &[revisions[0], revisions[1]],
             &request.settings,
             None,
+            crate::evaluation::Work::Compare {
+                frame,
+                mode: request.mode,
+            },
         )?;
         let left = context.render(revisions[0], &request.settings)?;
         let right = context.render(revisions[1], &request.settings)?;

@@ -305,21 +305,31 @@ impl Store {
     }
 
     fn read_snapshot(&self) -> Result<(Manifest, catalog::Publication)> {
+        #[derive(Deserialize)]
+        struct RootVersion {
+            version: u32,
+        }
         let path = self.root.join(MANIFEST_FILE);
         let file = files::open_safe(&self.root, &path, false)
             .map_err(|error| manifest_io_error(error, &path))?;
-        files::checked_length(&file, MAX_ROOT_BYTES, &path)?;
-        let root: catalog::Root = serde_json::from_reader(file.take(MAX_ROOT_BYTES + 1))
-            .map_err(|error| invalid_manifest(error, &path))?;
-        if root.version != CAS_MANIFEST_VERSION {
+        let length = files::checked_length(&file, MAX_ROOT_BYTES, &path)?;
+        let mut bytes = Vec::with_capacity(length as usize);
+        file.take(MAX_ROOT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| manifest_io_error(error, &path))?;
+        let header: RootVersion =
+            serde_json::from_slice(&bytes).map_err(|error| invalid_manifest(error, &path))?;
+        if header.version != CAS_MANIFEST_VERSION {
             return Err(Error::new(
                 "unsupported_manifest",
                 "Document manifest version is unavailable",
             )
             .field("version")
-            .detail("manifest_version", root.version)
+            .detail("manifest_version", header.version)
             .detail("available_version", CAS_MANIFEST_VERSION));
         }
+        let root =
+            serde_json::from_slice(&bytes).map_err(|error| invalid_manifest(error, &path))?;
         catalog::read(self, root, &path)
     }
 
@@ -475,20 +485,33 @@ impl Store {
         self.transfer_source(manifest, files::MAX_PAYLOAD, io::sink())
     }
 
+    pub fn source_length_from(&self, manifest: &Manifest) -> Result<u64> {
+        let (path, file) = self.open_source_from(manifest)?;
+        file.metadata()
+            .map(|metadata| metadata.len())
+            .map_err(|error| store_io_error(error, &path).field("source"))
+    }
+
+    fn open_source_from(&self, manifest: &Manifest) -> Result<(PathBuf, File)> {
+        let path = self.source_path_from(manifest)?;
+        let file = if matches!(manifest.source_storage, SourceStorage::Linked { .. }) {
+            open_linked_source(&path)?
+        } else {
+            files::open_blob(&self.root, &path, &manifest.source.identity.digest)
+                .map_err(|error| error.field("source"))?
+        };
+        Ok((path, file))
+    }
+
     fn transfer_source(
         &self,
         manifest: &Manifest,
         max_bytes: u64,
         writer: impl Write,
     ) -> Result<u64> {
-        let path = self.source_path_from(manifest)?;
+        let (path, file) = self.open_source_from(manifest)?;
         let digest = &manifest.source.identity.digest;
         let linked = matches!(manifest.source_storage, SourceStorage::Linked { .. });
-        let file = if linked {
-            open_linked_source(&path)?
-        } else {
-            files::open_blob(&self.root, &path, digest).map_err(|error| error.field("source"))?
-        };
         let length = files::transfer_verified(
             file,
             digest,

@@ -52,12 +52,13 @@ impl Service {
         };
         guard(&destination)?;
 
-        let context = self.evaluation(
+        let context = self.evaluation_for(
             &store,
             &manifest,
             &[&request.revision],
             &request.settings,
             None,
+            crate::evaluation::Work::Export,
         )?;
         let rendered = context.render(&request.revision, &request.settings)?;
         let color = match transfer {
@@ -120,9 +121,8 @@ impl Service {
             },
             |prepared| prepared.bytes().len() + 1024,
         )?;
-        let output = store.guard_source(&manifest, || {
-            prepared.publish(&source, &destination, request.encoding.replace, guard)
-        })?;
+        let staged = prepared.stage(&source, &destination, request.encoding.replace)?;
+        let output = store.guard_source(&manifest, || staged.publish(guard))?;
         Ok(ExportResult {
             document,
             revision: request.revision,

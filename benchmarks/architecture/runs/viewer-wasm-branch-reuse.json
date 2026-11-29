@@ -1,0 +1,44 @@
+{
+  "dependency_requests": 1,
+  "results": [
+    {
+      "revision": "244384162b6c4a92960ed32e2c5ae57528a09ca8ba9c716f849419c3a8a12a9a",
+      "edge": 96,
+      "pixel_digest": "3b78be48faa7c659e1ee4c48dc32e7e71f975df829b8131255d01fa7f80c0aed",
+      "checkpoints": {
+        "hits": 0,
+        "misses": 2,
+        "resident_bytes": 3276800
+      },
+      "raster_bytes": 102400,
+      "raster_count": 1
+    },
+    {
+      "revision": "21a2729c58e11eb0f40d0f041d9be8269bda50e19dc7d50488ce662dc4d8af2b",
+      "edge": 98,
+      "pixel_digest": "114f3d50577034f5668d43cbace1b084177286bd30ce0139fd121084ea7c1b2f",
+      "checkpoints": {
+        "hits": 1,
+        "misses": 3,
+        "resident_bytes": 4915200
+      },
+      "raster_bytes": 102400,
+      "raster_count": 1
+    },
+    {
+      "revision": "244384162b6c4a92960ed32e2c5ae57528a09ca8ba9c716f849419c3a8a12a9a",
+      "edge": 97,
+      "pixel_digest": "3215f735a1682b00a072572a9ff24044b8a744eb34d0e2812c486fd8bc0ad134",
+      "checkpoints": {
+        "hits": 2,
+        "misses": 3,
+        "resident_bytes": 4915200
+      },
+      "raster_bytes": 102400,
+      "raster_count": 1
+    }
+  ],
+  "commit": "2f0bd9f491e51221fff7778eb2c7ee4dd425daf9",
+  "source_fixture": "tests/fixtures/segmentation-final/apollo11-earth.png",
+  "source_sha256": "25b544a1e2e9de7efaa93c27225563fcae15eb0426f16a53499b46604ef9f345"
+}

@@ -113,6 +113,8 @@ fn disk_actions_survive_process_exit_and_repair_corruption() {
     assert_eq!(work["decodes"], 1);
     assert_eq!(work["renders"], 1);
     assert_eq!(work["encodes"], 1);
+    assert!(work["working_reserved_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(work["resource_rejections"], 0);
     let pixels = Path::new(cold["pixels"]["path"].as_str().unwrap());
     let preview = Path::new(cold["preview"]["path"].as_str().unwrap());
     let modified = fs::metadata(pixels).unwrap().modified().unwrap();
@@ -194,6 +196,17 @@ fn measurement_and_export_reuse_verified_work_across_processes() {
     assert_eq!(second["measurements"], 0);
     assert_eq!(second["renders"], 0);
     assert_eq!(second["decodes"], 0);
+    let (replayed, replay) = project.success(
+        "enabled",
+        "measure",
+        json!({
+            "document": project.document,
+            "revision": project.revision,
+            "frame": measurement["frame"]["id"],
+        }),
+    );
+    assert_eq!(replayed, measurement);
+    assert_eq!(replay["measurements"], 0);
 
     let mut export_request = request;
     let first_path = project.root.path().join("first.png");

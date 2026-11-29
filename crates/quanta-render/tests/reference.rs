@@ -2101,3 +2101,39 @@ fn sharpen_prefix_accumulates_neighborhoods_and_preserves_rolling_sums() {
         }
     }
 }
+
+#[test]
+fn sharpen_memory_bound_includes_window_scratch_and_complete_warp_steps() {
+    use quanta_render::output_working_bytes;
+
+    let source = raster(61, 173, 1, vec![[0.25, 0.5, 0.75, 1.0]; 61 * 173]);
+    let base = baseline(&source);
+    let spec = RenderSpec {
+        region: Some(Rect {
+            x: 10,
+            y: 104,
+            width: 6,
+            height: 4,
+        }),
+        ..RenderSpec::default()
+    };
+    let sharpen = || insert("fine", "sharpen", json!({"amount": 0.9, "radius": 3}), None);
+    let plan = base.patch(&[sharpen()]).unwrap().resolve_plan().unwrap();
+    assert_eq!(
+        output_working_bytes(&plan, &spec, false).unwrap(),
+        19 * (111 * 16 + 8 * 32)
+    );
+    assert_eq!(
+        output_working_bytes(&plan, &spec, true).unwrap(),
+        61 * 173 * 48
+    );
+    let warped = base
+        .patch(&[
+            insert("level", "straighten", json!({"degrees": 17.5}), None),
+            sharpen(),
+        ])
+        .unwrap()
+        .resolve_plan()
+        .unwrap();
+    assert!(output_working_bytes(&warped, &spec, false).unwrap() >= 2 * 61 * 173 * 16);
+}

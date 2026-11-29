@@ -535,28 +535,103 @@ pub(crate) fn sharpen(
     width: u32,
     height: u32,
     settings: &SharpenSettings,
+    bounded: bool,
 ) -> QResult<()> {
     if !settings.is_active() {
         return Ok(());
     }
-    box_neighborhood(
-        pixels,
-        width,
-        height,
-        settings.radius_x as usize,
-        settings.radius_y as usize,
-        |pixel, _, sum| {
-            if sum[3] > 0.0 && pixel[3] > 0.0 {
-                for (channel, &blur) in pixel[..3].iter_mut().zip(&sum[..3]) {
-                    let original = f64::from(*channel);
-                    let detail = original - blur / sum[3];
-                    *channel =
-                        (original + f64::from(settings.amount) * detail).clamp(0.0, 1.0) as f32;
-                }
+    let update = |pixel: &mut [f32; 4], sum: [f64; 4]| {
+        if sum[3] > 0.0 && pixel[3] > 0.0 {
+            for (channel, &blur) in pixel[..3].iter_mut().zip(&sum[..3]) {
+                let original = f64::from(*channel);
+                let detail = original - blur / sum[3];
+                *channel = (original + f64::from(settings.amount) * detail).clamp(0.0, 1.0) as f32;
             }
+        }
+    };
+    let rx = settings.radius_x as usize;
+    let ry = settings.radius_y as usize;
+    let scratch_rows = sharpen_scratch_rows(height, settings.radius_y, bounded);
+    if scratch_rows < height as usize {
+        sharpen_rows(
+            pixels,
+            width as usize,
+            height as usize,
+            rx,
+            ry,
+            scratch_rows,
+            update,
+        )
+    } else {
+        box_neighborhood(pixels, width, height, rx, ry, |pixel, _, sum| {
+            update(pixel, sum);
             Ok(())
-        },
-    )
+        })
+    }
+}
+
+pub(crate) fn sharpen_scratch_rows(height: u32, radius_y: u32, bounded: bool) -> usize {
+    if bounded {
+        (radius_y as usize * 2 + 2).min(height as usize)
+    } else {
+        height as usize
+    }
+}
+
+fn sharpen_rows(
+    pixels: &mut [[f32; 4]],
+    width: usize,
+    height: usize,
+    rx: usize,
+    ry: usize,
+    scratch_rows: usize,
+    update: impl Fn(&mut [f32; 4], [f64; 4]),
+) -> QResult<()> {
+    let mut scratch = Vec::new();
+    scratch
+        .try_reserve_exact(width * scratch_rows)
+        .map_err(|_| allocation_error())?;
+    scratch.resize(width * scratch_rows, [0.0; 4]);
+    let (sums, window) = scratch.split_at_mut(width);
+    let window_rows = scratch_rows - 1;
+    let slot = |row| {
+        let start = (row % window_rows) * width;
+        start..start + width
+    };
+    let input = |row| {
+        let start = row * width;
+        start..start + width
+    };
+    let enter = |y, source: &[[f32; 4]], window: &mut [[f64; 4]], sums: &mut [[f64; 4]]| {
+        for ((entry, sum), value) in window[slot(y)]
+            .iter_mut()
+            .zip(sums)
+            .zip(horizontal_sums(&source[input(y)], rx))
+        {
+            *entry = value;
+            accumulate(sum, value, 1.0);
+        }
+    };
+    for y in 0..=ry {
+        enter(y, pixels, window, sums);
+    }
+    for y in 0..height {
+        for (pixel, &sum) in pixels[input(y)].iter_mut().zip(sums.iter()) {
+            update(pixel, sum);
+        }
+        // Every incoming row is still unmodified. Remove the old row before
+        // recycling its storage to keep the reference's subtraction/addition order.
+        if y >= ry {
+            for (sum, &old) in sums.iter_mut().zip(&window[slot(y - ry)]) {
+                accumulate(sum, old, -1.0);
+            }
+        }
+        let next = y + ry + 1;
+        if next < height {
+            enter(next, pixels, window, sums);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn box_neighborhood(
@@ -573,19 +648,7 @@ pub(crate) fn box_neighborhood(
         .try_reserve_exact(pixels.len())
         .map_err(|_| allocation_error())?;
     for row in pixels.chunks_exact(width) {
-        let mut sum = [0.0; 4];
-        for pixel in &row[..=(rx.min(width - 1))] {
-            accumulate(&mut sum, associated(*pixel), 1.0);
-        }
-        for x in 0..width {
-            horizontal.push(sum);
-            if x >= rx {
-                accumulate(&mut sum, associated(row[x - rx]), -1.0);
-            }
-            if let Some(pixel) = row.get(x + rx + 1) {
-                accumulate(&mut sum, associated(*pixel), 1.0);
-            }
-        }
+        horizontal.extend(horizontal_sums(row, rx));
     }
     for x in 0..width {
         let mut sum = [0.0; 4];
@@ -606,6 +669,23 @@ pub(crate) fn box_neighborhood(
     Ok(())
 }
 
+fn horizontal_sums(row: &[[f32; 4]], rx: usize) -> impl Iterator<Item = [f64; 4]> + '_ {
+    let mut sum = [0.0; 4];
+    for pixel in &row[..=(rx.min(row.len() - 1))] {
+        accumulate(&mut sum, associated(*pixel), 1.0);
+    }
+    (0..row.len()).map(move |x| {
+        let current = sum;
+        if x >= rx {
+            accumulate(&mut sum, associated(row[x - rx]), -1.0);
+        }
+        if let Some(pixel) = row.get(x + rx + 1) {
+            accumulate(&mut sum, associated(*pixel), 1.0);
+        }
+        current
+    })
+}
+
 pub(crate) fn associated(pixel: [f32; 4]) -> [f64; 4] {
     let alpha = f64::from(pixel[3]);
     [
@@ -619,5 +699,43 @@ pub(crate) fn associated(pixel: [f32; 4]) -> [f64; 4] {
 pub(crate) fn accumulate(sum: &mut [f64; 4], value: [f64; 4], sign: f64) {
     for (channel, value) in sum.iter_mut().zip(value) {
         *channel += sign * value;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_sharpen_preserves_reference_bits_across_window_reuse() {
+        for width in [1, 5, 19] {
+            for height in [1, 5, 17, 70] {
+                let input = (0..width * height)
+                    .map(|index| {
+                        let value = ((index * 173 + 31) % 391) as f32 / 391.0;
+                        [
+                            value,
+                            value / 32768.0,
+                            value * 0.85,
+                            (index % 11) as f32 / 10.0,
+                        ]
+                    })
+                    .collect::<Vec<_>>();
+                for (radius_x, radius_y) in [(0, 0), (0, 7), (7, 0), (1, 2), (21, 12)] {
+                    let settings = SharpenSettings {
+                        amount: 1.7,
+                        radius_x,
+                        radius_y,
+                    };
+                    let mut reference = input.clone();
+                    sharpen(&mut reference, width, height, &settings, false).unwrap();
+                    let mut bounded = input.clone();
+                    sharpen(&mut bounded, width, height, &settings, true).unwrap();
+                    assert_eq!(crate::pack_pixels(&bounded), crate::pack_pixels(&reference));
+                }
+            }
+        }
+        assert_eq!(sharpen_scratch_rows(4096, 20, true), 42);
+        assert_eq!(sharpen_scratch_rows(16, 20, true), 16);
     }
 }

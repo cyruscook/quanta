@@ -375,23 +375,46 @@ impl PreparedExport {
         &self.bytes
     }
 
-    pub fn publish(
-        &self,
-        source: &Path,
-        destination: &Path,
-        replace: bool,
-        guard: impl FnOnce(&Path) -> QResult<()>,
-    ) -> QResult<ExportReceipt> {
+    pub fn stage(&self, source: &Path, destination: &Path, replace: bool) -> QResult<StagedExport> {
         let (source, publication_path, parent) = checked_paths(source, destination, replace)?;
         let mut temporary = NamedTempFile::new_in(&parent).map_err(export_io)?;
         temporary.write_all(&self.bytes).map_err(export_io)?;
         temporary.as_file().sync_all().map_err(export_io)?;
-        guard(&publication_path)?;
-        publish_file(temporary, &source, &publication_path, &parent, replace)?;
-        Ok(ExportReceipt {
-            destination: publication_path,
-            ..self.receipt.clone()
+        Ok(StagedExport {
+            temporary,
+            source,
+            parent,
+            replace,
+            receipt: ExportReceipt {
+                destination: publication_path,
+                ..self.receipt.clone()
+            },
         })
+    }
+}
+
+#[cfg(feature = "native")]
+pub struct StagedExport {
+    temporary: NamedTempFile,
+    source: PathBuf,
+    parent: PathBuf,
+    replace: bool,
+    receipt: ExportReceipt,
+}
+
+#[cfg(feature = "native")]
+impl StagedExport {
+    pub fn publish(self, guard: impl FnOnce(&Path) -> QResult<()>) -> QResult<ExportReceipt> {
+        let destination = &self.receipt.destination;
+        guard(destination)?;
+        publish_file(
+            self.temporary,
+            &self.source,
+            destination,
+            &self.parent,
+            self.replace,
+        )?;
+        Ok(self.receipt)
     }
 }
 
