@@ -24,6 +24,7 @@ const MAX_OUTPUT_PIXELS: u64 = 4_000_000;
 const MAX_OUTPUT_DIMENSION: u32 = 4096;
 const MAX_EXPORT_PIXELS: u64 = 24_000_000;
 const MAX_RENDER_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_EXPORT_RENDER_BYTES: u64 = 1536 * 1024 * 1024;
 const MAX_RASTER_BYTES: u64 = 192 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -53,6 +54,12 @@ struct Receipt {
     frame: Frame,
     settings: RenderSettings,
     pixel_digest: String,
+}
+
+#[derive(Serialize)]
+struct ExportDimensions {
+    width: u32,
+    height: u32,
 }
 
 /// Owns one verified, decoded source across sequential renders in the worker.
@@ -140,6 +147,24 @@ pub fn renderer_version() -> String {
     RENDERER_VERSION.into()
 }
 
+/// Read the revision's full output grid without opening its source or mask blobs.
+#[wasm_bindgen(js_name = exportDimensions)]
+pub fn export_dimensions(manifest_json: &str, revision: &str) -> Result<String, JsError> {
+    let dimensions = resolve_export_dimensions(manifest_json, revision).map_err(js_error)?;
+    serde_json::to_string(&dimensions)
+        .map_err(|error| js_error(Error::new("render_error", error.to_string())))
+}
+
+fn resolve_export_dimensions(manifest_json: &str, revision: &str) -> QResult<ExportDimensions> {
+    let manifest = parse_manifest(manifest_json)?;
+    let plan = manifest
+        .verified_revision(revision)?
+        .recipe
+        .resolve_plan()?;
+    let (width, height) = output_dimensions(&RenderSpec::default(), &plan.geometry)?;
+    Ok(ExportDimensions { width, height })
+}
+
 impl ViewerRenderer {
     fn open(source_json: &str, source_bytes: &[u8]) -> QResult<Self> {
         let source: ViewerSource = parse_json(source_json, "source")?;
@@ -192,18 +217,7 @@ impl ViewerRenderer {
     }
 
     fn read_manifest(&mut self, manifest_json: &str) -> QResult<()> {
-        let manifest: Manifest = parse_json(manifest_json, "manifest")?;
-        if manifest.version != 1 {
-            return Err(Error::new(
-                "unsupported_manifest",
-                "The manifest version is unavailable",
-            )
-            .field("version")
-            .detail("version", manifest.version));
-        }
-        if !manifest.revisions.contains_key(&manifest.head) {
-            return Err(Error::new("invalid_manifest", "Head revision is missing").field("head"));
-        }
+        let manifest = parse_manifest(manifest_json)?;
         if manifest.source.identity != self.source.identity
             || manifest.source.interpretation_override != self.source.interpretation_override
         {
@@ -300,7 +314,7 @@ impl ViewerRenderer {
                     ..RenderSpec::default()
                 },
             },
-            Some(encoding.format),
+            Some(&encoding),
         )?;
         let color = match (transfer, rendered.settings.renderer_version.as_str()) {
             (Transfer::Srgb, _) => ExportColor::Srgb,
@@ -321,7 +335,7 @@ impl ViewerRenderer {
     fn render_image(
         &mut self,
         request: Request,
-        export_format: Option<ExportFormat>,
+        encoding: Option<&ExportOptions>,
     ) -> QResult<Rendered> {
         let manifest = self.manifest.as_ref().ok_or_else(|| {
             Error::new(
@@ -342,7 +356,7 @@ impl ViewerRenderer {
         let recipe = &dependencies.recipes[&revision];
         let plan = recipe.resolve_plan()?;
         let geometry = &plan.geometry;
-        if export_format.is_none()
+        if encoding.is_none()
             && settings.long_edge.is_none()
             && settings.width.is_none()
             && settings.height.is_none()
@@ -350,11 +364,20 @@ impl ViewerRenderer {
             settings.long_edge = Some(geometry.width.max(geometry.height).min(1600));
         }
         let (width, height) = output_dimensions(&settings, geometry)?;
-        let output_pixels = match export_format {
-            Some(format) => check_export_size(width, height, format)?,
+        let output_pixels = match encoding {
+            Some(encoding) => check_export_size(width, height, encoding.format)?,
             None => check_output_size(width, height)?,
         };
-        dependencies.check_memory(&plan, output_pixels, settings.coverage.is_some())?;
+        let bounded_encoding = encoding.is_some_and(|encoding| {
+            encoding.bit_depth == 8
+                && matches!(encoding.format, ExportFormat::Jpeg | ExportFormat::Png)
+        });
+        dependencies.check_memory(
+            &plan,
+            output_pixels,
+            settings.coverage.is_some(),
+            bounded_encoding,
+        )?;
 
         // Discard coverage outside the requested dependency graph before asking for any more.
         self.rasters
@@ -509,10 +532,131 @@ fn parse_json<'a, T: Deserialize<'a>>(text: &'a str, field: &str) -> QResult<T> 
         .map_err(|error| Error::new("invalid_json", error.to_string()).field(field))
 }
 
+fn parse_manifest(text: &str) -> QResult<Manifest> {
+    let manifest: Manifest = parse_json(text, "manifest")?;
+    if manifest.version != 1 {
+        return Err(Error::new(
+            "unsupported_manifest",
+            "The manifest version is unavailable",
+        )
+        .field("version")
+        .detail("version", manifest.version));
+    }
+    if !manifest.revisions.contains_key(&manifest.head) {
+        return Err(Error::new("invalid_manifest", "Head revision is missing").field("head"));
+    }
+    Ok(manifest)
+}
+
 fn memory_limit(message: &str) -> Error {
     Error::new("viewer_memory_limit", message)
 }
 
 fn js_error(error: Error) -> JsError {
     JsError::new(&serde_json::to_string(&error).unwrap_or_else(|_| error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use quanta_core::{Alpha, Edit, InputDomain, Interpretation, Recipe, Revision};
+    use serde_json::json;
+
+    use super::*;
+
+    fn source_identity(width: u32, height: u32, orientation: u8) -> SourceIdentity {
+        SourceIdentity {
+            digest: "01".repeat(32),
+            plane: 0,
+            interpretation: Interpretation {
+                domain: InputDomain::DisplayReferred,
+                width,
+                height,
+                orientation,
+                bit_depth: 16,
+                profile: "srgb-v1".into(),
+                transfer: Transfer::Srgb,
+                alpha: Alpha::Straight,
+                decoder: "tiff".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn resolves_full_export_grid_for_an_unavailable_native_source() {
+        let source = source_identity(7000, 5000, 6);
+        let base = Revision::new(None, Recipe::new(source.clone()));
+        let edits: Vec<Edit> = serde_json::from_value(json!([
+            { "action": "insert", "node": {
+                "id": "masked-exposure", "type": "exposure", "version": 1,
+                "mask": "02".repeat(32), "params": { "ev": 0.25 }
+            }},
+            { "action": "insert", "node": {
+                "id": "crop", "type": "crop", "version": 1,
+                "params": { "x": 60, "y": 20, "width": 4200, "height": 6100 }
+            }},
+            { "action": "insert", "node": {
+                "id": "turn", "type": "rotate", "version": 1,
+                "params": { "degrees": 90 }
+            }}
+        ]))
+        .unwrap();
+        let candidate = Revision::new(Some(base.id.clone()), base.recipe.patch(&edits).unwrap());
+        let mut manifest = json!({
+            "version": 1,
+            "head": candidate.id,
+            "source": { "identity": source },
+            "revisions": { (base.id.clone()): base, (candidate.id.clone()): candidate }
+        });
+        let text = manifest.to_string();
+        let base_size = resolve_export_dimensions(&text, &base.id).unwrap();
+        assert_eq!((base_size.width, base_size.height), (5000, 7000));
+        let size = resolve_export_dimensions(&text, &candidate.id).unwrap();
+        assert_eq!((size.width, size.height), (6100, 4200));
+
+        manifest["revisions"][&candidate.id]["recipe_digest"] = json!("changed");
+        let error = resolve_export_dimensions(&manifest.to_string(), &candidate.id).err();
+        assert_eq!(error.unwrap().code, "revision_digest_mismatch");
+    }
+
+    #[test]
+    fn large_exports_keep_the_render_scratch_limit() {
+        let source = source_identity(6000, 4000, 1);
+        let base = Revision::new(None, Recipe::new(source.clone()));
+        let manifest = parse_manifest(
+            &json!({
+                "version": 1, "head": base.id, "source": { "identity": source },
+                "revisions": { (base.id.clone()): base }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let dependencies = Dependencies::new(&manifest, None);
+        let plan = base.recipe.resolve_plan().unwrap();
+        assert!(
+            dependencies
+                .check_memory(&plan, MAX_EXPORT_PIXELS, false, true)
+                .is_ok()
+        );
+        assert_eq!(
+            dependencies
+                .check_memory(&plan, MAX_EXPORT_PIXELS, false, false)
+                .unwrap_err()
+                .code,
+            "viewer_memory_limit"
+        );
+
+        let edit: Edit = serde_json::from_value(json!({
+            "action": "insert",
+            "node": { "id": "sharpen", "type": "sharpen", "version": 1 }
+        }))
+        .unwrap();
+        let sharpened = base.recipe.patch(&[edit]).unwrap().resolve_plan().unwrap();
+        assert_eq!(
+            dependencies
+                .check_memory(&sharpened, MAX_EXPORT_PIXELS, false, true)
+                .unwrap_err()
+                .code,
+            "viewer_memory_limit"
+        );
+    }
 }

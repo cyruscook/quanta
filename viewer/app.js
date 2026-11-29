@@ -175,8 +175,8 @@ function renderTop() {
   show("project-context", project);
   show("show-export", project && state.selected);
   if (exportSession) {
-    if (exportSession.project.key !== project?.key) closeExport();
-    else updateExportControls();
+    if (exportSession.project.key !== project?.key || exportSession.project.mode !== project?.mode) closeExport();
+    else refreshExportProject(project);
   }
   show("open-folder", project && folderSupported);
   show("import-snapshot", project && project.mode === "live");
@@ -1337,7 +1337,7 @@ function browserExportIssue(project, revision) {
 }
 
 function updateExportControls() {
-  const { revision, controller, status, error } = exportSession;
+  const { revision, controller, dimensions, dimensionRequest, dimensionError, status, error } = exportSession;
   const format = byId("export-format").value;
   const profile = byId("export-profile");
   const depth = byId("export-depth");
@@ -1363,27 +1363,87 @@ function updateExportControls() {
   show("export-quality-label", jpeg);
   byId("export-quality").disabled = !jpeg;
   byId("export-options").disabled = Boolean(controller);
+  byId("export-revision-select").disabled = Boolean(controller);
+  write("export-dimensions", dimensions ? `Full resolution · ${dimensions.width} × ${dimensions.height} px`
+    : dimensionRequest ? "Checking full-resolution dimensions…" : "Full-resolution dimensions unavailable.");
   const reason = browserExportIssue(state.project, revision);
-  write("export-status", controller ? "Rendering and encoding the full image…" : reason || error || status);
+  write("export-status", controller ? "Rendering and encoding the full image…" : reason || error || status || dimensionError);
   write("close-export", controller ? "Cancel" : "Close");
-  byId("download-export").disabled = Boolean(controller || reason);
-  byId("copy-export").disabled = Boolean(controller);
+  byId("download-export").disabled = Boolean(controller || reason || dimensionRequest);
+  byId("copy-export").disabled = Boolean(controller || !Object.hasOwn(availableRevisions(), revision));
+}
+
+function clearExportFeedback(session) {
+  session.status = "";
+  session.error = "";
+  session.copyRequest = undefined;
+  write("export-copy-status", "");
+  show("export-request", false);
+}
+
+async function readExportDimensions(session) {
+  session.dimensionRequest?.abort();
+  session.dimensions = undefined;
+  session.dimensionError = "";
+  const revision = session.revision;
+  const request = Object.hasOwn(availableRevisions(), revision) ? new AbortController() : undefined;
+  session.dimensionRequest = request;
+  updateExportControls();
+  if (!request) return;
+  const isCurrent = () => exportSession === session && session.dimensionRequest === request;
+  try {
+    const dimensions = await renderer.exportDimensions(revision, { signal: request.signal });
+    if (isCurrent()) session.dimensions = dimensions;
+  } catch (error) {
+    if (isCurrent()) session.dimensionError = error?.message || "Unable to determine the output dimensions.";
+  } finally {
+    if (isCurrent()) {
+      session.dimensionRequest = undefined;
+      updateExportControls();
+    }
+  }
+}
+
+function refreshExportProject(project) {
+  const session = exportSession;
+  const previous = session.project;
+  session.project = project;
+  const manifestChanged = previous?.manifestText !== project.manifestText;
+  if (manifestChanged) {
+    const revisions = availableRevisions();
+    const options = state.tree.order.map(({ id }) => {
+      const tags = [];
+      if (id === state.selected) tags.push("Selected");
+      if (id === project.manifest.head) tags.push("Saved");
+      return new Option([revisionSummary(revisions[id], revisions), prefix(id), ...tags].join(" · "), id);
+    });
+    if (!Object.hasOwn(revisions, session.revision)) {
+      const unavailable = new Option(`Unavailable · ${prefix(session.revision)}`, session.revision);
+      unavailable.disabled = true;
+      options.unshift(unavailable);
+      clearExportFeedback(session);
+    }
+    const picker = byId("export-revision-select");
+    picker.replaceChildren(...options);
+    picker.value = session.revision;
+  }
+  if (manifestChanged || previous?.source.state !== project.source.state) void readExportDimensions(session);
+  else updateExportControls();
 }
 
 function openExport() {
-  if (!state.project || !state.selected) return;
-  exportSession = { project: state.project, revision: state.selected, status: "", error: "" };
-  const revisions = availableRevisions();
-  const name = revisionSummary(revisions[state.selected], revisions);
-  write("export-revision", [name, prefix(state.selected), "Full resolution"].join(" · "));
-  write("export-copy-status", "");
-  show("export-request", false);
-  updateExportControls();
-  byId("export-dialog").showModal();
+  const dialog = byId("export-dialog");
+  if (!state.project || !state.selected || dialog.open) return;
+  closeExport();
+  exportSession = { revision: state.selected };
+  clearExportFeedback(exportSession);
+  refreshExportProject(state.project);
+  dialog.showModal();
 }
 
 function closeExport() {
   exportSession?.controller?.abort();
+  exportSession?.dimensionRequest?.abort();
   exportSession = undefined;
   if (byId("export-dialog").open) byId("export-dialog").close();
 }
@@ -1411,21 +1471,27 @@ function exportFilename({ project, revision }, format) {
 async function downloadExport(event) {
   event.preventDefault();
   const session = exportSession;
-  if (!session || session.controller || browserExportIssue(state.project, session.revision)) return;
+  if (!session || session.controller || session.dimensionRequest || browserExportIssue(state.project, session.revision)) return;
+  const { dimensions, revision } = session;
   const options = exportOptions();
+  const filename = exportFilename(session, options.encoding.format);
   const controller = new AbortController();
   session.controller = controller;
   session.error = "";
   session.status = "";
   updateExportControls();
   try {
-    const { bytes, receipt } = await renderer.exportImage(session.revision, options, { signal: controller.signal });
+    const { bytes, receipt } = await renderer.exportImage(revision, options, { signal: controller.signal });
     if (exportSession !== session || !byId("export-dialog").open) return;
+    const { width, height } = receipt.frame;
+    if (dimensions && (dimensions.width !== width || dimensions.height !== height)) {
+      throw new Error(`Expected ${dimensions.width} × ${dimensions.height} px but received ${width} × ${height} px.`);
+    }
     const format = options.encoding.format;
     const url = URL.createObjectURL(new Blob([bytes], { type: exportFormats[format].type }));
     const link = make("a");
     link.href = url;
-    link.download = exportFilename(session, format);
+    link.download = filename;
     document.body.append(link);
     try {
       link.click();
@@ -1434,7 +1500,6 @@ async function downloadExport(event) {
       // Keep the URL alive until the browser has taken ownership of the download.
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
-    const { width, height } = receipt.frame;
     session.status = `Download started · ${width} × ${height}`;
   } catch (error) {
     if (error?.name !== "AbortError") {
@@ -1448,7 +1513,8 @@ async function downloadExport(event) {
 
 async function copyExport() {
   const session = exportSession;
-  if (!session || session.controller || !byId("export-form").reportValidity()) return;
+  if (!session || session.controller || !Object.hasOwn(availableRevisions(), session.revision)
+      || !byId("export-form").reportValidity()) return;
   const { profile, encoding } = exportOptions();
   const request = {
     document: session.project.name, revision: session.revision,
@@ -1456,11 +1522,13 @@ async function copyExport() {
   };
   const message = "Use Quanta to export this revision at full resolution. Resolve the project and destination paths on this system.\n\n"
     + JSON.stringify(request, null, 2);
+  session.copyRequest = request;
+  const isCurrent = () => exportSession === session && session.copyRequest === request && byId("export-dialog").open;
   try {
     await navigator.clipboard.writeText(message);
-    if (exportSession === session) write("export-copy-status", "Agent request copied.");
+    if (isCurrent()) write("export-copy-status", "Agent request copied.");
   } catch {
-    if (exportSession !== session) return;
+    if (!isCurrent()) return;
     const input = byId("export-request");
     input.value = message;
     show("export-request", true);
@@ -1586,13 +1654,16 @@ byId("show-export").addEventListener("click", openExport);
 byId("export-dialog").addEventListener("close", () => {
   if (!byId("export-dialog").open) closeExport();
 });
+byId("export-revision-select").addEventListener("change", ({ currentTarget }) => {
+  if (!exportSession || exportSession.controller || exportSession.revision === currentTarget.value) return;
+  exportSession.revision = currentTarget.value;
+  clearExportFeedback(exportSession);
+  void readExportDimensions(exportSession);
+});
 byId("export-form").addEventListener("submit", downloadExport);
 byId("export-form").addEventListener("input", () => {
   if (!exportSession) return;
-  exportSession.status = "";
-  exportSession.error = "";
-  write("export-copy-status", "");
-  show("export-request", false);
+  clearExportFeedback(exportSession);
   updateExportControls();
 });
 byId("copy-export").addEventListener("click", copyExport);

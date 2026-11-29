@@ -226,15 +226,18 @@
     <label class="visually-hidden" for="copy-value">Full revision ID</label>
     <input id="copy-value" type="text" readonly>
   </dialog>
-  <dialog id="export-dialog" aria-labelledby="export-heading" aria-describedby="export-revision">
+  <dialog id="export-dialog" aria-labelledby="export-heading">
     <header class="dialog-heading">
       <h2 id="export-heading">Export image</h2>
       <form method="dialog"><button id="close-export" type="submit">Close</button></form>
     </header>
-    <p id="export-revision"></p>
+    <label class="export-revision" id="export-revision">Revision
+      <select id="export-revision-select" aria-describedby="export-dimensions" autofocus></select>
+    </label>
+    <p id="export-dimensions" role="status"></p>
     <form id="export-form">
       <fieldset class="export-options" id="export-options" aria-label="Export settings">
-        <label>Format <select id="export-format" autofocus>
+        <label>Format <select id="export-format">
           <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="tiff">TIFF</option>
         </select></label>
         <label>Color profile <select id="export-profile">

@@ -146,6 +146,14 @@ export class RenderClient {
     return this.#wait(job, signal);
   }
 
+  async exportDimensions(revision, { signal } = {}) {
+    if (signal?.aborted) throw abortError();
+    const project = this.#projectFor(revision);
+    const job = { type: 'exportDimensions', key: Symbol(), project, revision, priority: 'export', waiters: new Set() };
+    this.#jobs.set(job.key, job);
+    return this.#wait(job, signal);
+  }
+
   #projectFor(revision) {
     const project = this.#project;
     if (!project || !SHA256.test(revision) || !Object.hasOwn(project.manifest.revisions, revision)) {
@@ -162,8 +170,13 @@ export class RenderClient {
         const error = abortError();
         reject(error);
         if (job.waiters.size) return;
-        if (this.#active !== job) this.#jobs.delete(job.key);
-        else if (job.type === 'export') this.#stopWorker(error);
+        if (this.#active === job) {
+          if (job.type === 'render') return;
+          if (this.#pending) this.#stopWorker(error);
+          this.#active = undefined;
+        }
+        this.#jobs.delete(job.key);
+        this.#runNext();
       };
       job.waiters.add(waiter);
       signal?.addEventListener('abort', waiter.abort, { once: true });
@@ -239,9 +252,11 @@ export class RenderClient {
     const id = ++this.#nextId;
     return new Promise((resolve, reject) => {
       const exporting = this.#active.type === 'export';
+      const dimensions = this.#active.type === 'exportDimensions';
       const seconds = exporting ? 240 : 90;
+      const operation = exporting ? 'export' : dimensions ? 'export dimensions check' : 'preview';
       const timeout = setTimeout(() => this.#stopWorker(renderError(exporting ? 'export_timeout' : 'render_timeout',
-        `The browser renderer did not finish this ${exporting ? 'export' : 'preview'} within ${seconds} seconds.`)), seconds * 1000);
+        `The browser renderer did not finish this ${operation} within ${seconds} seconds.`)), seconds * 1000);
       this.#pending = { id, resolve, reject, timeout };
       try {
         worker.postMessage({ id, type, payload }, transfer);
@@ -252,7 +267,7 @@ export class RenderClient {
   }
 
   #assertActive(job) {
-    if (this.#active !== job || (job.type === 'export' && !job.waiters.size)) throw abortError();
+    if (this.#active !== job) throw abortError();
   }
 
   async #runNext() {
@@ -261,12 +276,17 @@ export class RenderClient {
     const job = queued.find(({ priority }) => priority !== 'thumbnail') ?? queued[0];
     this.#active = job;
     try {
-      const result = await (job.type === 'export' ? this.#renderWasm(job) : this.#render(job));
+      let result;
+      if (job.type === 'exportDimensions') {
+        result = await this.#send('exportDimensions', { manifestText: job.project.manifestText, revision: job.revision });
+      } else {
+        result = await (job.type === 'export' ? this.#renderWasm(job) : this.#render(job));
+      }
       this.#assertActive(job);
       if (job.type === 'export') {
         // WebAssembly linear memory cannot shrink after a large export.
         if (result.wasmMemoryBytes >= EXPORT_WORKER_RECYCLE_BYTES) this.#stopWorker();
-      } else if (result.source !== 'native' || job.project === this.#project) {
+      } else if (job.type === 'render' && (result.source !== 'native' || job.project === this.#project)) {
         this.#remember(job, result);
       }
       this.#settle(job, undefined, result);
