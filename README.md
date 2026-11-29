@@ -37,16 +37,16 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
-## Install Quanta 3.1.0
+## Install Quanta 3.2.0
 
 Download the archive and its SHA-256 sidecar for your platform.
 
 | Platform | Archive |
 | --- | --- |
-| macOS on Apple Silicon | `quanta-3.1.0-macos-arm64.tar.gz` |
-| Linux x86-64 | `quanta-3.1.0-linux-x86_64.tar.gz` |
+| macOS on Apple Silicon | `quanta-3.2.0-macos-arm64.tar.gz` |
+| Linux x86-64 | `quanta-3.2.0-linux-x86_64.tar.gz` |
 
-Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.1.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
+Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.2.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
 For releases that include the [Quanta Agent Skill](skills/quanta/SKILL.md), copy the extracted `skills/quanta` directory into your agent client's skills directory.
 
@@ -56,15 +56,15 @@ Run `quanta --schemas` to discover the versioned command contracts. Run `describ
 
 Open your `.quanta` project folder in desktop Chrome or Edge, or import a snapshot. If the original JPEG or PNG lives outside the folder, select it when prompted. An agent can use `review-link` to open a particular project or revision and `label` to name a revision. The first time you follow a link, choose the matching local project. Project files and pixels stay on your device. [Quanta Viewer](https://cyruscook.github.io/quanta/)
 
-Browse a parent’s children or open the full tree. Compare a candidate with its parent, the saved revision, or another baseline. Switch between the two images, place them side by side, or open the current image full screen. Export a full-resolution JPEG, PNG, or TIFF from a browser-renderable revision. For a project that requires native replay, choose **Copy agent request** in the export dialog and give it to your agent to export with the same settings. The CLI and MCP server handle project edits and saves.
+Browse a parent’s children or open the full tree. Compare a candidate with its parent, the saved revision, or another baseline. Switch between the two images, place them side by side, or open the current image full screen. Scroll over a preview to zoom in and out. Export a full-resolution JPEG, PNG, or TIFF from a browser-renderable revision. For a project that requires native replay, choose **Copy agent request** in the export dialog and give it to your agent to export with the same settings. The CLI and MCP server handle project edits and saves.
 
 For a revision that needs a native preview, ask your agent to render that revision with the default sRGB profile and a `long_edge` such as 1600. Keep the document’s `cache` directory in a snapshot so the viewer can verify and display the preview. [Agent review workflow](skills/quanta/SKILL.md#review-a-candidate-with-someone)
 
-To run the viewer locally, download `quanta-3.1.0-viewer.zip` and its SHA-256 sidecar. Verify and extract the archive, then open `http://localhost:8080/`. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.1.0)
+To run the viewer locally, download `quanta-3.2.0-viewer.zip` and its SHA-256 sidecar. Verify and extract the archive, then open `http://localhost:8080/`. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.2.0)
 
 ```sh
-shasum -a 256 -c quanta-3.1.0-viewer.zip.sha256
-unzip quanta-3.1.0-viewer.zip
+shasum -a 256 -c quanta-3.2.0-viewer.zip.sha256
+unzip quanta-3.2.0-viewer.zip
 python3 -m http.server 8080 --bind 127.0.0.1 --directory viewer
 ```
 

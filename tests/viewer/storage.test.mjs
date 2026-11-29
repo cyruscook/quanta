@@ -94,6 +94,22 @@ test('linked folders verify manifest identity before any source access and allow
   assert.equal(snapshot.manifest.project_id, projectId);
 });
 
+test('a folder picker from a previous review target cannot replace the current project', async () => {
+  const projectId = 'a'.repeat(64);
+  const manifest = { ...nativeManifest(), project_id: projectId };
+  const { handle, reads } = liveFolder({ 'manifest.json': JSON.stringify(manifest) });
+  const picker = Promise.withResolvers();
+  const store = new ProjectStorage({ pickDirectory: () => picker.promise });
+  store.setReviewTarget({ projectId: 'b'.repeat(64), name: handle.name });
+  const pending = store.openFolder();
+  store.setReviewTarget({ projectId, name: handle.name });
+  const current = await store.importSnapshot(imported(manifest));
+  picker.resolve(handle);
+  assert.equal(await pending, current);
+  assert.deepEqual(reads, []);
+  assert.equal(store.status.state, 'ready');
+});
+
 test('linked recent folders can reconnect after a permission prompt', async () => {
   const projectId = 'a'.repeat(64);
   const manifest = { ...nativeManifest(), project_id: projectId };

@@ -540,16 +540,17 @@ export class ProjectStorage {
 
   async openFolder() {
     if (!this.#pickDirectory) fail('folder_unsupported', 'Import a snapshot to review a project in this browser.');
-    let handle;
-    try {
-      handle = await this.#pickDirectory(READ);
-    } catch (cause) {
-      if (cause?.name === 'AbortError') return this.#project;
-      const error = accessError(cause, 'read_failed', 'Could not open the project folder.');
-      this.#error(error);
-      throw error;
-    }
     return this.#select(async (generation) => {
+      let handle;
+      try {
+        handle = await this.#pickDirectory(READ);
+      } catch (cause) {
+        if (generation !== this.#generation || cause?.name === 'AbortError') return this.#project;
+        const error = accessError(cause, 'read_failed', 'Could not open the project folder.');
+        this.#error(error);
+        throw error;
+      }
+      if (generation !== this.#generation) return this.#project;
       const project = await this.#load(folderFiles(handle), generation);
       if (generation === this.#generation) {
         void recentFolder(this.#indexedDB, { handle, projectId: project.manifest.project_id });
@@ -560,7 +561,7 @@ export class ProjectStorage {
 
   async restoreFolder() {
     const target = this.#reviewTarget;
-    if (!this.supportsLiveFolder || (this.#files && (!target || this.#project.manifest.project_id === target.projectId))) {
+    if (!this.supportsLiveFolder || this.#selecting || (this.#files && (!target || this.#project.manifest.project_id === target.projectId))) {
       return this.#project;
     }
     const generation = this.#generation;

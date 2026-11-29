@@ -25,6 +25,7 @@ const fullscreenPane = {
   message: "fullscreen-message",
 };
 const list = byId("revision-list");
+const previewZoom = new WeakMap();
 const folderSupported = typeof window.showDirectoryPicker === "function";
 const state = {
   project: null,
@@ -144,7 +145,7 @@ function renderNotice() {
       ? `Could not read a coherent update. Showing the last readable project. ${errorMessage(storageStatus.error)}`
       : errorMessage(storageStatus.error));
   } else if (linkedRevisionMissing) {
-    write("notice-message", `This copy of ${reviewLink.name} does not contain revision ${reviewLink.revision.slice(0, 12)}. Open an updated folder or import a newer snapshot.`);
+    write("notice-message", `This copy of ${reviewLink.name} does not contain revision ${reviewLink.revision}. Check the full revision ID in the link, or open a copy that contains it.`);
   } else if (needsSource) {
     const source = project.source;
     let message = `Select the original source${source.name ? ` (${source.name})` : ""} to render this project.`;
@@ -805,7 +806,9 @@ function clearPair() {
   clearFullscreenPreview();
   photo.replaceChildren();
   photo.hidden = true;
+  resetPreviewZoom(photo);
   for (const pane of [...Object.values(comparisonPanes), fullscreenPane]) {
+    resetPreviewZoom(pane.photo);
     pane.photo.replaceChildren();
     pane.photo.hidden = true;
   }
@@ -886,6 +889,36 @@ function fitPhoto(element, area, frame) {
   if (fit <= 0) return;
   element.style.width = `${frame.width * fit}px`;
   element.style.height = `${frame.height * fit}px`;
+  const zoom = previewZoom.get(element);
+  if (zoom) applyPreviewZoom(element, area, zoom);
+}
+
+function resetPreviewZoom(element) {
+  previewZoom.delete(element);
+  element.style.transform = "";
+}
+
+function applyPreviewZoom(element, area, zoom) {
+  const limit = (imageSize, areaSize) => Math.max(0, (imageSize * zoom.scale - areaSize) / 2);
+  const clamp = (value, max) => Math.max(-max, Math.min(max, value));
+  zoom.x = clamp(zoom.x, limit(element.offsetWidth, area.clientWidth));
+  zoom.y = clamp(zoom.y, limit(element.offsetHeight, area.clientHeight));
+  element.style.transform = zoom.scale === 1 ? "" : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
+}
+
+function zoomPreview(event, element, area) {
+  if (element.hidden || !event.deltaY || event.metaKey || event.ctrlKey) return;
+  event.preventDefault();
+  const zoom = previewZoom.get(element) ?? { scale: 1, x: 0, y: 0 };
+  const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientHeight : 1);
+  const scale = Math.max(1, Math.min(8, zoom.scale * Math.exp(-pixels * 0.002)));
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const ratio = scale / zoom.scale;
+  zoom.x += (event.clientX - left - width / 2) * (1 - ratio);
+  zoom.y += (event.clientY - top - height / 2) * (1 - ratio);
+  zoom.scale = scale;
+  previewZoom.set(element, zoom);
+  applyPreviewZoom(element, area, zoom);
 }
 
 function previewFailure(id, failure) {
@@ -917,6 +950,7 @@ function renderImagePane(pane, side, slots) {
   const message = previewFailure(id, failure) || (loading ? `Rendering ${prefix(id)}…` : "");
   if (slot) {
     slot.canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
+    if (pane.photo.firstChild?.dataset.revision !== slot.id) resetPreviewZoom(pane.photo);
     if (pane.photo.firstChild !== slot.canvas) pane.photo.replaceChildren(slot.canvas);
     pane.photo.hidden = false;
     fitPhoto(pane.photo, pane.area, slot.frame);
@@ -1002,6 +1036,7 @@ function renderVisible() {
   const displayed = slot ?? state.visible;
   if (displayed && (state.visible !== displayed || photo.firstChild !== displayed.canvas)) {
     clearMask();
+    if (state.visible?.id !== displayed.id) resetPreviewZoom(photo);
     state.visible = displayed;
     photo.replaceChildren(displayed.canvas);
     photo.hidden = false;
@@ -1018,13 +1053,13 @@ function renderVisible() {
     const read = state.project?.lastRead;
     const lastRead = read ? new Date(read).toLocaleTimeString() : "unknown";
     const parts = [
-      `Fit · ${describePreview(current)}`,
+      describePreview(current),
       stale ? `Last read ${lastRead}` : "",
       older ? `Retained preview for ${reference}` : "",
     ];
     statusText = parts.filter(Boolean).join(" · ");
   } else {
-    statusText = `Fit · ${prefix(activeId)}`;
+    statusText = prefix(activeId);
   }
 
   const errorText = previewFailure(activeId, failure);
@@ -1524,8 +1559,9 @@ compact.addEventListener("change", ({ matches }) => {
   renderPanels();
 });
 const previewResize = new ResizeObserver(layoutChanged);
-for (const area of [photoInner, comparisonPanes.a.area, comparisonPanes.b.area, fullscreenPane.area]) {
+for (const { area, photo: image } of [{ area: photoInner, photo }, ...Object.values(comparisonPanes), fullscreenPane]) {
   previewResize.observe(area);
+  image.addEventListener("wheel", (event) => zoomPreview(event, image, area), { passive: false });
 }
 storage.watch(useProject);
 if (!folderSupported) {

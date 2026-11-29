@@ -327,6 +327,7 @@ async function verifyDisplayModes(page, project) {
     await page.locator('#revision-level').click();
   }
 
+  await checkWheelZoom(page, "#comparison-photo-b");
   await fullscreenButton.click();
   await fullscreen.locator(`canvas[data-revision="${project.selected}"]`).waitFor();
   if (['chromium', 'firefox'].includes(page.context().browser().browserType().name())) {
@@ -340,6 +341,7 @@ async function verifyDisplayModes(page, project) {
     const edge = Math.max(192, Math.min(1984, Math.ceil(bounds * density / 64) * 64));
     return canvas && Math.max(canvas.width, canvas.height) === edge;
   });
+  await checkWheelZoom(page, "#fullscreen-photo");
   await fullscreen.getByRole('button', { name: 'Exit fullscreen' }).click();
   await fullscreen.waitFor({ state: 'hidden' });
   await left.waitFor();
@@ -364,6 +366,7 @@ async function verifyDisplayModes(page, project) {
   await page.locator('#view-b').click();
   await frame(page, project.selected);
   assert.deepEqual(await canvasData(page), original, 'Leaving fullscreen restores the ordinary review render');
+  await checkWheelZoom(page, "#photo");
   await page.locator('#compare-saved').click();
 }
 
@@ -689,6 +692,20 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
   }
 }
 
+async function checkWheelZoom(page, selector) {
+  const preview = page.locator(`${selector} canvas[data-preview]`);
+  await preview.hover();
+  const fitted = (await preview.boundingBox()).width;
+  await page.mouse.wheel(0, -350);
+  await page.waitForFunction(({ selector, fitted }) => {
+    return document.querySelector(selector).getBoundingClientRect().width > fitted * 1.5;
+  }, { selector, fitted });
+  await page.mouse.wheel(0, 700);
+  await page.waitForFunction(({ selector, fitted }) => {
+    return Math.abs(document.querySelector(selector).getBoundingClientRect().width - fitted) < 1;
+  }, { selector, fitted });
+}
+
 async function reviewLinkFlow(browser, url, location) {
   const project = await stageProject(binary, repository, join(location, 'linked'), 'png16');
   const different = await stageProject(binary, repository, join(location, 'different'), 'png16');
@@ -708,7 +725,7 @@ async function reviewLinkFlow(browser, url, location) {
     await matches(page, '#notice-message', 'does not match');
     await page.locator('#workspace').waitFor({ state: 'hidden' });
     await page.locator('#snapshot-input').setInputFiles(old);
-    await matches(page, '#notice-message', 'does not contain revision');
+    await matches(page, '#notice-message', `does not contain revision ${revision}`);
     await page.locator('#workspace').waitFor({ state: 'hidden' });
     await page.locator('#snapshot-input').setInputFiles(current);
     await frame(page, revision);
@@ -718,6 +735,11 @@ async function reviewLinkFlow(browser, url, location) {
     await frame(page, project.saved);
     await page.goBack();
     await frame(page, revision);
+    const mistyped = revision.slice(0, -1) + (revision.endsWith('0') ? '1' : '0');
+    await page.evaluate(hash => { location.hash = hash; }, exact.fragment.replace(revision, mistyped));
+    await matches(page, '#notice-message', `does not contain revision ${mistyped}`);
+    await page.locator('#clear-review-link').click();
+    await frame(page, project.saved);
     verifyTraffic();
   } finally {
     await context.close();

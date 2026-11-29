@@ -63,6 +63,7 @@ kbd { font-size: .85em; padding: 1px 4px; border: 1px solid #666; border-radius:
 .top-indicator { margin-left: auto; color: var(--muted); font-size: 12px; }
 .top-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 .notice { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; flex: none; padding: 8px 16px; background: #383838; border-bottom: 1px solid #717171; }
+#notice-message { min-width: 0; overflow-wrap: anywhere; }
 .notice-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 .notice-actions:has([hidden]):not(:has(button:not([hidden]))) { display: none; }
 
@@ -158,6 +159,7 @@ kbd { font-size: .85em; padding: 1px 4px; border: 1px solid #666; border-radius:
 .pane-label .assigned-name { font-weight: 500; color: var(--muted); }
 .image-area { display: grid; place-items: center; min-width: 0; min-height: 0; }
 .comparison-pane .image-area { margin: clamp(4px, 1.4vw, 18px); }
+.photo-inner, .image-area { overflow: hidden; }
 .photo { position: relative; background: var(--alpha-background); overflow: hidden; }
 .photo[data-alpha="white"] { --alpha-background: white; }
 .photo[data-alpha="black"] { --alpha-background: black; }
