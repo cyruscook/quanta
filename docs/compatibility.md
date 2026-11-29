@@ -6,14 +6,14 @@ Quanta saves edits as immutable recipes. A document names one original, each rec
 
 | Surface | Version rule |
 | --- | --- |
-| Manifest | The directory's `manifest.json` has an integer `version`. Quanta 3.1 reads version-1 documents, including those written by 0.0.1, 1.x and 2.x. Unsupported format versions return `unsupported_manifest` with the observed and available versions. Future incompatible storage changes require a new manifest version and an explicit upgrade procedure. |
+| Manifest | The directory's `manifest.json` has an integer `version`. Quanta 3.3 reads version-1 documents, including those written by 0.0.1, 1.x and 2.x. Unsupported format versions return `unsupported_manifest` with the observed and available versions. Future incompatible storage changes require a new manifest version and an explicit upgrade procedure. |
 | Operations | The stable `type` and integer `version` identify parameter semantics, defaults, units, legal stage, and maskability. A behavioral or default change requires a new operation version. Old definitions stay discoverable while their renderer is supported. |
-| Renderer | `recipe.renderer_version` pins the engine version. Quanta 3.1 creates and replays `2.0.0` recipes using the same renderer pin as Quanta 2.0.0. Its built-in `1.0.0` renderer replays recipes from Quanta 1.0.0, Quanta 1.0.1 and the subsequent gradient-endpoint fix on `main`. The `0.0.1` renderer is installed separately. |
+| Renderer | `recipe.renderer_version` pins the engine version. Quanta 3.3 creates and replays `2.0.0` recipes using the same renderer pin as Quanta 2.0.0. Its built-in `1.0.0` renderer replays recipes from Quanta 1.0.0, Quanta 1.0.1 and the subsequent gradient-endpoint fix on `main`. The `0.0.1` renderer is installed separately. |
 | Commands and MCP | The JSON contract has its own major version, currently 1. CLI subcommands and their `quanta_<command>` MCP tools have equivalent input, result, and error schemas. Compatible releases may add optional request fields or result fields and add capabilities. Breaking schema or behavior changes require a new contract major. Discover operations and codecs before sending their parameters. |
 
 Use `quanta --schemas` to get the contract version, command schemas, error schema, and operation catalog. MCP publishes the same command schemas in its tool list. Consumers should tolerate added result fields and use schemas from the service they are calling. Deprecated interfaces keep their published semantics for the rest of the contract major. A removal requires a replacement or migration path and a published change notice.
 
-With a document and revision, `discover` lists workflows supported by that revision's pinned renderer. The `rgb_matrix`, `hue_grade`, and `luminance_curve` operations require renderer 2.0.0.
+With a document and revision, `discover` lists workflows supported by that revision's pinned renderer. The `rgb_matrix`, `hue_grade`, `luminance_curve`, and `remove` operations require renderer 2.0.0. Replaying a revision containing `remove` v1 requires Quanta 3.3 or later. Its ancestry, source and mask assets use the existing document format.
 
 Quanta can inspect historical recipes and dependencies even when the renderer or original image is unavailable. Use the newest service to write a document after upgrading. The compatibility bridge gives the 0.0.1 executable an isolated temporary copy of the relevant manifest entries, verified original bytes, and referenced blobs. It reads verified packed pixels back into the current service.
 

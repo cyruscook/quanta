@@ -13,8 +13,9 @@ pub use frame::{Frame, Mask, MaskKind, MaskOperation, Rect};
 pub use geometry::{Affine, CanvasGeometry, GeometryMap, GeometryStep, GeometryTransform};
 pub use operation::{
     OperationSchema, OperationSignalContract, ParameterSchema, ParameterType, Stage,
-    available_operations, available_operations_for_renderer, operation_schema,
-    operation_schema_for_renderer, retouch_sample_revision,
+    available_operations, available_operations_for_renderer, normalize_remove_guides,
+    operation_mask_references, operation_masks, operation_schema, operation_schema_for_renderer,
+    retouch_sample_revision,
 };
 pub use operations_geometry::{
     LensCalibration, available_lens_calibrations, lens_calibration, lens_calibration_for,

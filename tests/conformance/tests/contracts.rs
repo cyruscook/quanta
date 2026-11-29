@@ -580,6 +580,205 @@ async fn discovered_silhouette_covers_bright_openings_and_preserves_the_neighbor
     assert_eq!(reopened["head"], bindings["silhouette_revision"]);
 }
 
+#[tokio::test]
+async fn discovered_remove_workflow_remains_editable_across_cli_and_mcp() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("remove.quanta");
+    let source = temp.path().join("source.png");
+    image::RgbImage::from_fn(32, 24, |x, y| {
+        if (14..18).contains(&x) && (10..14).contains(&y) {
+            image::Rgb([232, 38, 47])
+        } else {
+            let texture = ((x * 7 + y * 11) % 17) as u8;
+            image::Rgb([70 + texture, 125 + texture, 163 + texture])
+        }
+    })
+    .save(&source)
+    .unwrap();
+    let source_bytes = fs::read(&source).unwrap();
+    let config = ProcessEnvironment::default();
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({"document": document, "source": source}),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let discovered = Transport::Mcp
+        .call(
+            Command::Discover,
+            json!({"document": document, "revision": base, "intent": "remove_distraction"}),
+            &config,
+        )
+        .await
+        .success();
+    let recipe = &discovered["recipes"][0];
+    assert_eq!(recipe["operation"]["type"], "remove");
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+        ("expected_head".into(), base.clone()),
+        (
+            "target_geometry".into(),
+            json!({"type":"polygon", "points":[[325,225],[475,225],[475,375],[325,375]]}),
+        ),
+        (
+            "review_region".into(),
+            json!({"x":12,"y":8,"width":8,"height":8}),
+        ),
+    ]);
+    for (index, step) in recipe["steps"].as_array().unwrap().iter().enumerate() {
+        let transport = if index % 2 == 0 {
+            Transport::Cli
+        } else {
+            Transport::Mcp
+        };
+        run_discovered_step(transport, step, &mut bindings, &config).await;
+    }
+    let candidate = &bindings["removed_revision"];
+
+    let preview = Transport::Mcp
+        .call(
+            Command::Render,
+            json!({"document": document, "revision": candidate, "long_edge": 16}),
+            &config,
+        )
+        .await
+        .success();
+    let frame = &preview["frame"]["id"];
+    let sampling = Transport::Cli
+        .call(
+            Command::Mask,
+            json!({"document": document, "frame": frame, "geometry": {
+                "type":"polygon", "points":[[1,1],[14,1],[14,10],[1,10]]
+            }}),
+            &config,
+        )
+        .await
+        .success();
+    let protection = Transport::Mcp
+        .call(
+            Command::Mask,
+            json!({"document": document, "frame": frame, "geometry": {
+                "type":"polygon", "points":[[7,5],[7.75,5],[7.75,5.75],[7,5.75]]
+            }}),
+            &config,
+        )
+        .await
+        .success();
+    let set = |frame: &Value, guides: Value| {
+        json!({
+            "document": document, "base_revision": candidate, "edits": [{
+                "action":"set", "node_id":"remove_distraction", "params":{
+                    "frame": frame, "guides": guides, "grain": 0.5,
+                    "sampling_mask": sampling["mask"]["id"], "protection_mask": protection["mask"]["id"]
+                }
+            }]
+        })
+    };
+    let observed = Transport::Mcp
+        .call(
+            Command::Apply,
+            set(frame, json!([[[5.0, 7.0], [10.0, 7.0]]])),
+            &config,
+        )
+        .await
+        .success();
+    let canonical = Transport::Cli
+        .call(
+            Command::Apply,
+            set(&json!("source"), json!([[[10.0, 14.0], [20.0, 14.0]]])),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(observed, canonical);
+    let operation = &canonical["revision"]["recipe"]["operations"][0];
+    assert_eq!(operation["mask"], bindings["target_mask"]);
+    assert_eq!(operation["params"]["frame"], "source");
+    assert_eq!(
+        operation["params"]["guides"],
+        json!([[[10.0, 14.0], [20.0, 14.0]]])
+    );
+    let invalid = Transport::Cli
+        .call(
+            Command::Apply,
+            set(frame, json!([[[5.0, 7.0], [16.0, 7.0]]])),
+            &config,
+        )
+        .await;
+    assert!(invalid.error);
+    assert_eq!(invalid.body["error"]["field"], "params.guides");
+    assert_eq!(invalid.body["error"]["node_id"], "remove_distraction");
+
+    let selected = &canonical["revision"]["id"];
+    let native = Transport::Cli
+        .call(
+            Command::Render,
+            json!({"document": document, "revision": selected}),
+            &config,
+        )
+        .await
+        .success();
+    let output = temp.path().join("removed.png");
+    let exported = Transport::Mcp
+        .call(
+            Command::Export,
+            json!({"document": document, "revision": selected, "destination": output}),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(exported["frame"], native["frame"]);
+    assert_eq!(exported["pixel_digest"], native["pixel_digest"]);
+    let image = image::open(output).unwrap().into_rgb8();
+    assert_eq!(image.dimensions(), (32, 24));
+    assert!(image.get_pixel(16, 12)[0] < image.get_pixel(16, 12)[2]);
+    assert!(image.get_pixel(14, 10)[0] > image.get_pixel(14, 10)[2]);
+
+    bindings.insert("selected_revision".into(), selected.clone());
+    run_discovered_step(Transport::Mcp, &recipe["save"], &mut bindings, &config).await;
+    let reopened = Transport::Cli
+        .call(Command::Open, json!({"document": document}), &config)
+        .await
+        .success();
+    assert_eq!(reopened["head"], *selected);
+    assert_eq!(reopened["revision"]["recipe"]["operations"][0], *operation);
+    let remasked = Transport::Mcp
+        .call(
+            Command::Apply,
+            json!({"document": document, "base_revision": selected, "edits": [{
+                "action": "set_mask", "node_id": "remove_distraction", "mask": protection["mask"]["id"]
+            }, {
+                "action": "set", "node_id": "remove_distraction", "params": {
+                    "sampling_mask": null, "protection_mask": null, "guides": []
+                }
+            }]}),
+            &config,
+        )
+        .await
+        .success();
+    let remasked_op = &remasked["revision"]["recipe"]["operations"][0];
+    assert_eq!(remasked_op["mask"], protection["mask"]["id"]);
+    assert_eq!(remasked_op["params"]["guides"], json!([]));
+    assert!(remasked_op["params"].get("sampling_mask").is_none());
+    assert!(remasked_op["params"].get("protection_mask").is_none());
+    let removed = Transport::Cli
+        .call(
+            Command::Apply,
+            json!({"document": document, "base_revision": remasked["revision"]["id"], "edits": [{
+                "action": "remove", "node_id": "remove_distraction"
+            }]}),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(removed["revision"]["recipe"], opened["revision"]["recipe"]);
+    assert_eq!(fs::read(source).unwrap(), source_bytes);
+}
+
 async fn run_discovered_step(
     transport: Transport,
     step: &Value,

@@ -1,6 +1,8 @@
 use std::fs;
 
+use quanta_core::{Frame, MaskKind};
 use quanta_service::{Command, Service};
+use quanta_store::Store;
 use serde_json::{Value, json};
 
 fn pixels(result: &Value) -> Vec<u8> {
@@ -131,4 +133,94 @@ fn retouch_samples_the_named_branch_after_reopen_and_crops_exactly() {
     ));
     let expected = [full[128..176].to_vec(), full[256..304].to_vec()].concat();
     assert_eq!(region, expected);
+}
+
+#[test]
+fn remove_loads_auxiliary_rasters_and_resolves_guides_on_insert() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("chart.png");
+    let document = temp.path().join("chart.quanta");
+    let samples: Vec<_> = (0..96)
+        .map(|i| {
+            if (4..8).contains(&(i % 12)) && (2..6).contains(&(i / 12)) {
+                [0.9, 0.1, 0.0, 1.0]
+            } else {
+                [0.12, 0.2, 0.35, 1.0]
+            }
+        })
+        .collect();
+    fs::write(
+        &source,
+        quanta_io::encode(12, 8, &samples, &Default::default()).unwrap(),
+    )
+    .unwrap();
+    let command = |name, input| Service::new().execute(name, input).unwrap();
+    let opened = command(
+        Command::Open,
+        json!({"document": document, "source": source}),
+    );
+    let base = &opened["head"];
+    let original = command(
+        Command::Render,
+        json!({"document": document, "revision": base}),
+    );
+    let frame: Frame = serde_json::from_value(original["frame"].clone()).unwrap();
+    let preview = command(
+        Command::Render,
+        json!({"document": document, "revision": base, "long_edge": 6}),
+    );
+    let target = command(
+        Command::Mask,
+        json!({"document": document, "frame": frame.id, "geometry": {
+            "type": "rectangle", "x": 4, "y": 2, "width": 4, "height": 4
+        }}),
+    );
+    let store = Store::open(&document).unwrap();
+    let raster = |coverage: &[u8]| {
+        let digest = store.put_blob(coverage).unwrap();
+        let mask = quanta_render::create_mask(
+            &frame,
+            MaskKind::Raster {
+                digest,
+                width: frame.width,
+                height: frame.height,
+            },
+        )
+        .unwrap();
+        store
+            .transact(|manifest| {
+                manifest.masks.insert(mask.id.clone(), mask.clone());
+                Ok(())
+            })
+            .unwrap();
+        mask.id
+    };
+    let sampling = raster(&[255; 96]);
+    let mut protection = [0; 96];
+    let protected = 3 * 12 + 5;
+    protection[protected] = 255;
+    let protection = raster(&protection);
+    let candidate = command(
+        Command::Apply,
+        json!({"document": document, "base_revision": base, "edits": [{
+            "action":"insert", "node":{"id":"repair", "type":"remove", "version":1,
+                "mask": target["mask"]["id"], "params":{
+                    "frame": preview["frame"]["id"], "guides": [[[1.0, 3.0], [5.0, 3.0]]],
+                    "sampling_mask": sampling, "protection_mask": protection, "grain": 0
+                }
+            }
+        }]}),
+    );
+    let params = &candidate["revision"]["recipe"]["operations"][0]["params"];
+    assert_eq!(params["frame"], "source");
+    assert_eq!(params["guides"], json!([[[2.0, 6.0], [10.0, 6.0]]]));
+    let repaired = command(
+        Command::Render,
+        json!({"document": document, "revision": candidate["revision"]["id"]}),
+    );
+    let expected = pixels(&original);
+    let actual = pixels(&repaired);
+    let range = |i: usize| i * 16..(i + 1) * 16;
+    assert_eq!(actual[range(protected)], expected[range(protected)]);
+    assert_ne!(actual[range(protected + 1)], expected[range(protected + 1)]);
 }

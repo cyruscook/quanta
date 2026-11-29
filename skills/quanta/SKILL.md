@@ -115,6 +115,22 @@ Call `discover` with `intent` set to `quiet_greens` for a `hue_grade` v1 workflo
 
 For “half as much, same foliage,” run `half_strength`. It sets the chroma factor to 0.9 while retaining the hue center, width and any attached mask. For a custom factor `f`, set the new factor to `1 + 0.5 * (f - 1)`. Use `shift_degrees` when the brief calls for changing the selected color's hue, and compare the result before saving.
 
+## Remove a distraction
+
+Call `discover` with `intent` set to `remove_distraction`. Render the intended base revision and use its returned `frame.id` for the masks and guides. Paint the target with a `brush` or trace it with a `polygon`. For tighter control, create a sampling mask over suitable donor material, and a protection mask over details that must stay intact. A `combine` mask can unite several donor regions. Inspect each overlay on the base. Target feathering blends the repair into the original. Any positive protection coverage excludes that pixel from both repair and sampling, and any positive sampling coverage makes an otherwise eligible donor available.
+
+For a beam crossing a mountain ridge, select donors on both sides of the ridge and draw a guide along the visible ridge through the beam. Mark deck seams with separate guides. Protect the sleeve and furniture. For a zipper pull, make a second node with nearby fleece as its sampling region and the wrist as its protection region. Use native-resolution inspection to judge the knit and grain.
+
+The following `apply` example uses example coordinates in the observed frame. Substitute the real frame ID, mask IDs and guide points. Omit the sampling mask to let Quanta find donors outside the target and protected areas.
+
+```json
+{"document":"/work/photo.quanta","base_revision":"BASE","edits":[{"action":"insert","node":{"id":"beam","type":"remove","version":1,"mask":"TARGET_MASK","params":{"sampling_mask":"DONOR_MASK","protection_mask":"SLEEVE_MASK","frame":"FRAME_ID","guides":[[[220,140],[260,147],[298,155]]],"grain":1}}}]}
+```
+
+Quanta stores the guides in source coordinates and samples the working image entering that node. Set `grain` between 0 and 1 to adjust the transferred fine detail. To inspect a few hundred pixels at native scale, call `compare` in `aligned` mode with a `region` on the full output grid and omit resize dimensions. Omit both the region and resize dimensions for a full-resolution render.
+
+To revise the repair, branch from the reviewed candidate. Use `set` for grain, guides or donor and protection mask IDs. Set an optional mask ID to `null` to clear it or supply `guides: []` to clear all guides. Use `{"action":"set_mask","node_id":"beam","mask":"NEW_TARGET_MASK"}` to replace the target in place. Use `{"action":"remove","node_id":"beam"}` to discard that repair and keep later nodes. Compare before saving the chosen candidate.
+
 ## Make a silhouette
 
 Call `discover` with `intent` set to `make_silhouette`. Use the same bindings and capture rules as in the highlight workflow.

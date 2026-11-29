@@ -43,6 +43,7 @@ pub enum PhotographicIntent {
     WarmHighlights,
     QuietGreens,
     MakeSilhouette,
+    RemoveDistraction,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

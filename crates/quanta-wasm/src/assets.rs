@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quanta_core::{
     Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe, ResolvedPlan, Revision,
-    retouch_sample_revision,
+    operation_masks, retouch_sample_revision,
 };
+use quanta_render::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 
 use crate::{MAX_RASTER_BYTES, MAX_RENDER_BYTES, MAX_SOURCE_PIXELS, ViewerSource, memory_limit};
 
@@ -33,6 +34,7 @@ pub(super) struct Dependencies<'a> {
     luminance: BTreeSet<String>,
     retouch: BTreeSet<(String, String)>,
     scratch_bytes_per_pixel: u64,
+    fixed_scratch_bytes: u64,
 }
 
 struct MaskPins {
@@ -54,6 +56,7 @@ impl<'a> Dependencies<'a> {
             luminance: BTreeSet::new(),
             retouch: BTreeSet::new(),
             scratch_bytes_per_pixel: 0,
+            fixed_scratch_bytes: 0,
         }
     }
 
@@ -102,7 +105,7 @@ impl<'a> Dependencies<'a> {
             require_pin(recipe, id, profile)?;
         }
         for node in &recipe.operations {
-            if let Some(mask) = &node.mask {
+            for mask in operation_masks(node) {
                 self.add_mask(mask, depth + 1)?;
                 let pins = &self.mask_pins[mask];
                 let upstream = pins
@@ -123,6 +126,10 @@ impl<'a> Dependencies<'a> {
             let scratch = match node.kind.as_str() {
                 "denoise" => 32,
                 "clone" | "heal" | "lens_chromatic_aberration" => 16,
+                "remove" => {
+                    self.fixed_scratch_bytes = REMOVE_FIXED_SCRATCH_BYTES as u64;
+                    REMOVE_SCRATCH_BYTES_PER_PIXEL as u64
+                }
                 _ => 0,
             };
             self.scratch_bytes_per_pixel = self.scratch_bytes_per_pixel.max(scratch);
@@ -269,6 +276,7 @@ impl<'a> Dependencies<'a> {
         } else {
             let working_planes = 1 + u64::from(!self.luminance.is_empty() && !coverage_only);
             source_pixels * (16 * working_planes + self.scratch_bytes_per_pixel)
+                + self.fixed_scratch_bytes
         };
         let output_peak = (source_pixels * 16 + output_pixels * 16).max(output_pixels * 48);
         let estimate = resident + geometry_peak.max(develop_peak).max(output_peak);

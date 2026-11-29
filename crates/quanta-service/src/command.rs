@@ -72,10 +72,10 @@ impl Command {
                 "Inspect a document or retained revision. Read revision.recipe.operations for editable node IDs and order. Supply an operation type and version to look up its parameters and stage."
             }
             Self::Discover => {
-                "Find photographic workflows such as making a silhouette, warming highlights, or quieting green foliage."
+                "Find photographic workflows such as removing a distraction, making a silhouette, warming highlights, or quieting green foliage."
             }
             Self::Apply => {
-                "Create a child of a retained base revision. Inspect its recipe with describe, then set, insert, move, or remove nodes by ID. The saved head advances only with save."
+                "Create a child of a retained base revision. Inspect its recipe with describe, then insert, set, set_mask, move, or remove nodes by ID. The saved head advances only with save."
             }
             Self::Migrate => "Create a candidate pinned to the current renderer release.",
             Self::Mask => "Create or combine masks in a previously rendered frame.",

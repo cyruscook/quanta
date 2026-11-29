@@ -6,8 +6,8 @@ use std::{
 };
 
 use quanta_core::{
-    Alpha, Edit, Error, Frame, InputDomain, Interpretation, Mask, MaskKind, RENDERER_VERSION,
-    Recipe, Rect, SourceIdentity, Transfer, digest_json, sha256,
+    Alpha, Edit, Error, Frame, InputDomain, Interpretation, Mask, MaskKind, MaskOperation,
+    PlanStepKind, RENDERER_VERSION, Recipe, Rect, SourceIdentity, Transfer, digest_json, sha256,
 };
 use quanta_store::{InferenceRecord, Source, Store};
 use serde_json::{Value, json};
@@ -272,4 +272,161 @@ fn materialized_mask_and_key_survive_reopen_and_enter_recipe_identity() {
     assert_eq!(manifest.inferences.get("key"), Some(&record));
     assert_eq!(manifest.mask(&mask.id).unwrap(), &mask);
     assert_eq!(reopened.read_blob(&digest).unwrap(), coverage);
+}
+
+#[test]
+fn removal_pins_auxiliary_mask_dependencies_and_updates_them_atomically() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let base = store.read().unwrap();
+    let raster = store.put_blob(&1.0_f32.to_le_bytes()).unwrap();
+    let fingerprint = base.source.identity.fingerprint();
+    let make_mask = |id: &str, kind| Mask {
+        id: id.into(),
+        source_fingerprint: fingerprint.clone(),
+        frame: "observed".into(),
+        source_to_frame: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        geometry: None,
+        kind,
+    };
+    let rectangle = MaskKind::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+        feather: 0.0,
+    };
+    let foreign = Mask {
+        source_fingerprint: "another-source".into(),
+        ..make_mask("foreign", rectangle.clone())
+    };
+    store
+        .transact(|manifest| {
+            for mask in [
+                make_mask("target", rectangle.clone()),
+                make_mask("replacement", rectangle),
+                make_mask(
+                    "raster",
+                    MaskKind::Raster {
+                        digest: raster.clone(),
+                        width: 1,
+                        height: 1,
+                    },
+                ),
+                make_mask(
+                    "luma",
+                    MaskKind::LuminanceRange {
+                        min: 0.0,
+                        max: 1.0,
+                        feather: 0.0,
+                        upstream_revision: base.head.clone(),
+                    },
+                ),
+                make_mask(
+                    "sampling",
+                    MaskKind::Combine {
+                        operation: MaskOperation::Union,
+                        left: "raster".into(),
+                        right: "luma".into(),
+                    },
+                ),
+                foreign,
+            ] {
+                manifest.masks.insert(mask.id.clone(), mask);
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    let insert = serde_json::from_value(json!({
+        "action": "insert", "node": {"id": "spot", "type": "remove", "version": 1,
+            "mask": "target", "params": {"sampling_mask": "sampling", "protection_mask": "raster"}}
+    }))
+    .unwrap();
+    let later = serde_json::from_value(json!({
+        "action": "insert", "node": {"id": "later", "type": "denoise", "version": 1}
+    }))
+    .unwrap();
+    let candidate = store.apply(&base.head, &[insert, later]).unwrap();
+    let base_digest = &base.revision(&base.head).unwrap().recipe_digest;
+    let pins = &candidate.recipe.dependencies;
+    assert_eq!(
+        pins,
+        &[
+            "target".into(),
+            "sampling".into(),
+            "raster".into(),
+            "luma".into(),
+            raster.clone(),
+            base_digest.clone(),
+        ]
+        .into()
+    );
+    let manifest = store.read().unwrap();
+    let plan = manifest.resolve_plan(&candidate.recipe).unwrap();
+    let step = plan
+        .steps
+        .iter()
+        .find(|step| {
+            matches!(&step.kind,
+                PlanStepKind::Operation { node, .. } if node.kind == "remove"
+            )
+        })
+        .unwrap();
+    assert!(pins.is_subset(&step.dependencies));
+    assert!(step.dependencies.contains(&base.head));
+
+    for (mask, code) in [("missing", "mask_not_found"), ("foreign", "frame_mismatch")] {
+        let error = store
+            .apply(
+                &candidate.id,
+                &[Edit::Set {
+                    node_id: "spot".into(),
+                    params: [("protection_mask".into(), json!(mask))].into(),
+                }],
+            )
+            .unwrap_err();
+        assert_eq!(error.code, code);
+        assert_eq!(error.field.as_deref(), Some("params.protection_mask"));
+        assert_eq!(error.node_id.as_deref(), Some("spot"));
+        assert_eq!(store.read().unwrap(), manifest);
+    }
+    let error = store
+        .apply(
+            &candidate.id,
+            &[Edit::SetMask {
+                node_id: "spot".into(),
+                mask: None,
+            }],
+        )
+        .unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("mask"));
+    assert_eq!(store.read().unwrap(), manifest);
+
+    let child = store
+        .apply(
+            &candidate.id,
+            &[
+                Edit::SetMask {
+                    node_id: "spot".into(),
+                    mask: Some("replacement".into()),
+                },
+                Edit::Set {
+                    node_id: "spot".into(),
+                    params: [("sampling_mask".into(), Value::Null)].into(),
+                },
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        child.recipe.dependencies,
+        ["replacement".into(), "raster".into(), raster].into()
+    );
+    assert_eq!(child.recipe.operations[0].id, "spot");
+    assert_eq!(
+        child.recipe.operations[0].mask.as_deref(),
+        Some("replacement")
+    );
+    assert_eq!(child.recipe.operations[1], candidate.recipe.operations[1]);
+    assert_eq!(manifest.revision(&candidate.id).unwrap(), &candidate);
 }

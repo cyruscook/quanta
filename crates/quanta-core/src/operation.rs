@@ -12,6 +12,7 @@ use crate::{
 #[path = "operations_adjustments.rs"]
 mod adjustments;
 
+pub use adjustments::normalize_remove_guides;
 pub use adjustments::retouch_sample_revision;
 pub(crate) use adjustments::validate_retouch_coordinates;
 use adjustments::{
@@ -40,6 +41,7 @@ pub enum ParameterType {
     Integer,
     Enum,
     Point,
+    Polylines,
     Curve,
     RgbMatrix,
     RgbGains,
@@ -122,6 +124,29 @@ pub fn operation_schema(kind: &str, version: u32) -> Result<OperationSchema> {
     operation_schema_for_renderer(kind, version, RENDERER_VERSION)
 }
 
+/// The target and any auxiliary mask IDs referenced by an operation.
+pub fn operation_masks(node: &Node) -> impl Iterator<Item = &str> {
+    operation_mask_references(node).map(|(_, id)| id)
+}
+
+/// Mask references paired with their node field paths for dependency diagnostics.
+pub fn operation_mask_references(node: &Node) -> impl Iterator<Item = (&'static str, &str)> {
+    node.mask
+        .as_deref()
+        .map(|id| ("mask", id))
+        .into_iter()
+        .chain(
+            (node.kind == "remove")
+                .then_some([
+                    ("sampling_mask", "params.sampling_mask"),
+                    ("protection_mask", "params.protection_mask"),
+                ])
+                .into_iter()
+                .flatten()
+                .filter_map(|(name, field)| Some((field, node.params.get(name)?.as_str()?))),
+        )
+}
+
 pub fn operation_schema_for_renderer(
     kind: &str,
     version: u32,
@@ -131,7 +156,12 @@ pub fn operation_schema_for_renderer(
         return Err(unavailable_renderer(renderer_version));
     }
     let legacy = renderer_version == LEGACY_RENDERER_VERSION;
-    if legacy && matches!(kind, "rgb_matrix" | "hue_grade" | "luminance_curve") {
+    if legacy
+        && matches!(
+            kind,
+            "rgb_matrix" | "hue_grade" | "luminance_curve" | "remove"
+        )
+    {
         return Err(Error::new(
             "unsupported_operation",
             format!("{kind} requires the 2.0.0 renderer"),
@@ -154,7 +184,8 @@ pub fn operation_schema_for_renderer(
         | "monochrome"
         | "denoise"
         | "clone"
-        | "heal" => SignalRequirement::WorkingRgb,
+        | "heal"
+        | "remove" => SignalRequirement::WorkingRgb,
         "rgb_matrix" | "hue_grade" | "luminance_curve" => SignalRequirement::LinearWorkingRgb,
         "lens_distortion" | "crop" | "rotate" | "flip" | "straighten" | "perspective" => {
             SignalRequirement::GeometryRgb
@@ -384,6 +415,18 @@ pub(crate) fn normalize(
         .field("mask")
         .node(&node.id));
     }
+    if node.kind == "remove"
+        && node
+            .mask
+            .as_deref()
+            .is_none_or(|mask| mask.trim().is_empty())
+    {
+        return Err(
+            Error::new("invalid_parameter", "Remove requires a target mask")
+                .field("mask")
+                .node(&node.id),
+        );
+    }
     for key in node.params.keys() {
         if !schema
             .parameters
@@ -442,6 +485,7 @@ fn normalize_value(
         ParameterType::Point => {
             return adjustments::normalize_point(value, 0.0, f64::from(u32::MAX));
         }
+        ParameterType::Polylines => return normalize_remove_guides(value),
         ParameterType::Curve => return adjustments::normalize_curve(value),
         ParameterType::RgbMatrix => return adjustments::normalize_rgb_matrix(value),
         ParameterType::RgbGains => unreachable!("RGB gains canonicalize to a matrix"),

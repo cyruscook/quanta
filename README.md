@@ -37,16 +37,16 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
-## Install Quanta 3.2.0
+## Install Quanta 3.3.0
 
 Download the archive and its SHA-256 sidecar for your platform.
 
 | Platform | Archive |
 | --- | --- |
-| macOS on Apple Silicon | `quanta-3.2.0-macos-arm64.tar.gz` |
-| Linux x86-64 | `quanta-3.2.0-linux-x86_64.tar.gz` |
+| macOS on Apple Silicon | `quanta-3.3.0-macos-arm64.tar.gz` |
+| Linux x86-64 | `quanta-3.3.0-linux-x86_64.tar.gz` |
 
-Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.2.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
+Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.3.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
 For releases that include the [Quanta Agent Skill](skills/quanta/SKILL.md), copy the extracted `skills/quanta` directory into your agent client's skills directory.
 
@@ -60,11 +60,11 @@ Browse a parent’s children or open the full tree. Compare a candidate with its
 
 For a revision that needs a native preview, ask your agent to render that revision with the default sRGB profile and a `long_edge` such as 1600. Keep the document’s `cache` directory in a snapshot so the viewer can verify and display the preview. [Agent review workflow](skills/quanta/SKILL.md#review-a-candidate-with-someone)
 
-To run the viewer locally, download `quanta-3.2.0-viewer.zip` and its SHA-256 sidecar. Verify and extract the archive, then open `http://localhost:8080/`. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.2.0)
+To run the viewer locally, download `quanta-3.3.0-viewer.zip` and its SHA-256 sidecar. Verify and extract the archive, then open `http://localhost:8080/`. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.3.0)
 
 ```sh
-shasum -a 256 -c quanta-3.2.0-viewer.zip.sha256
-unzip quanta-3.2.0-viewer.zip
+shasum -a 256 -c quanta-3.3.0-viewer.zip.sha256
+unzip quanta-3.3.0-viewer.zip
 python3 -m http.server 8080 --bind 127.0.0.1 --directory viewer
 ```
 
@@ -76,6 +76,12 @@ cargo install wasm-bindgen-cli --locked --version 0.2.130
 scripts/build-viewer
 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/viewer
 ```
+
+## Remove an object
+
+Trace the distraction in a preview or paint its target with a brush mask. A `remove` v1 node fills that mask from the photograph at native resolution. Give it a sampling mask to select where texture can come from, a protection mask for areas such as a sleeve or furniture, and optional guides along ridges or seams that cross the target. The grain control adjusts how much local donor detail survives the repair. In the Viewer, choose **Remove** to draw the masks and guides, then copy the request to your agent. In fullscreen, choose **Actual pixels** to inspect a browser-renderable candidate at 100% and scroll across the repair.
+
+Use a separate node for each object. Compare the candidate with its parent at 100%, then refine its masks, guides or grain, or remove the node from the recipe. The original photo and earlier revisions remain available. Call `discover` with `{"intent":"remove_distraction"}` for the CLI and MCP workflow. [Mask and guide example](skills/quanta/SKILL.md#remove-a-distraction)
 
 ## Editing from a brief
 
@@ -89,7 +95,7 @@ The manual product benchmark includes the five supplied photographs, original ed
 
 ## Editing and delivery
 
-Quanta verifies the source fingerprint, decodes photographic plane zero and develops RAW samples into working RGB. Recipes support white balance, highlight reconstruction, exposure, black and white points, channel and luminance curves, contrast, saturation, hue rotation, hue-selective grading, RGB matrices, monochrome, denoise, sharpening, clone and heal. Geometry includes cropping, flips, rotation, perspective and calibrated lens corrections. Inspection, measurements and materialized masks name the revision and frame they belong to. A render receipt identifies the renderer, frame, settings and pixel digest over packed row-major little-endian RGBA float32.
+Quanta verifies the source fingerprint, decodes photographic plane zero and develops RAW samples into working RGB. Recipes support white balance, highlight reconstruction, exposure, black and white points, channel and luminance curves, contrast, saturation, hue rotation, hue-selective grading, RGB matrices, monochrome, denoise, sharpening, clone, heal and mask-based object removal. Geometry includes cropping, flips, rotation, perspective and calibrated lens corrections. Inspection, measurements and materialized masks name the revision and frame they belong to. A render receipt identifies the renderer, frame, settings and pixel digest over packed row-major little-endian RGBA float32.
 
 | Source or delivery | Qualified scope |
 | --- | --- |

@@ -152,6 +152,12 @@ pub enum Edit {
         /// Supply changed parameters. Other parameters and the attached mask are retained.
         params: Parameters,
     },
+    /// Replace the target mask of an existing operation in place.
+    SetMask {
+        node_id: String,
+        /// Attach a retained mask ID or clear an optional target with null.
+        mask: Option<String>,
+    },
     /// Reorder an existing operation within its stage.
     Move {
         node_id: String,
@@ -254,6 +260,12 @@ impl Recipe {
                 let index = self.node_index(node_id)?;
                 let node = &mut self.operations[index];
                 operation::set_parameters(node, params);
+                operation::normalize(node, domain, &self.renderer_version)?;
+            }
+            Edit::SetMask { node_id, mask } => {
+                let index = self.node_index(node_id)?;
+                let node = &mut self.operations[index];
+                node.mask.clone_from(mask);
                 operation::normalize(node, domain, &self.renderer_version)?;
             }
             Edit::Move { node_id, after } => {

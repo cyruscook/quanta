@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Alpha, Baseline, CanvasGeometry, Error, GeometryStep, InputDomain, LEGACY_RENDERER_VERSION,
     Node, OperationSignalContract, Recipe, Result, Stage, Transfer, lens_calibration_for,
-    operation,
+    operation, operation_masks,
     operations_geometry::{calibration_digest, is_lens_operation},
     recipe::{duplicate_node, validate_id},
     retouch_sample_revision,
@@ -540,10 +540,8 @@ impl PlanBuilder {
             .detail("signal", serde_json::json!(self.signal))
             .detail("grid", serde_json::json!(self.grid)));
         }
-        let dependencies = node
-            .mask
-            .iter()
-            .cloned()
+        let dependencies = operation_masks(node)
+            .map(str::to_owned)
             .chain(retouch_sample_revision(node).map(str::to_owned))
             .chain(operation.calibration)
             .collect();

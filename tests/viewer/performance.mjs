@@ -86,7 +86,7 @@ try {
       return { frames: window.receivedFrames, switchMs };
     });
     const assets = new Set(['', 'index.html', 'app.js', 'worker.js', 'review.js', 'review-link.js', 'storage.js',
-      'render-client.js', 'styles.css', 'version.json', 'wasm/quanta_wasm.js', 'wasm/quanta_wasm_bg.wasm']);
+      'remove-author.js', 'render-client.js', 'styles.css', 'version.json', 'wasm/quanta_wasm.js', 'wasm/quanta_wasm_bg.wasm']);
     for (const request of requests) {
       if (request.url.startsWith('data:')) continue;
       assert.equal(request.method, 'GET');

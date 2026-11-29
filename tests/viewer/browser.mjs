@@ -342,6 +342,14 @@ async function verifyDisplayModes(page, project) {
     return canvas && Math.max(canvas.width, canvas.height) === edge;
   });
   await checkWheelZoom(page, "#fullscreen-photo");
+  await fullscreen.getByRole('button', { name: 'Actual pixels' }).click();
+  const actual = fullscreen.locator('#actual-pixel-area img');
+  await actual.waitFor();
+  const full = await project.reference(project.selected, {});
+  assert.deepEqual(await actual.evaluate(img => [img.naturalWidth, img.naturalHeight, img.clientWidth, img.clientHeight]),
+    [full.frame.width, full.frame.height, full.frame.width, full.frame.height]);
+  await fullscreen.getByRole('button', { name: 'Actual pixels' }).click();
+  await fullscreen.locator('#fullscreen-photo canvas').waitFor();
   await fullscreen.getByRole('button', { name: 'Exit fullscreen' }).click();
   await fullscreen.waitFor({ state: 'hidden' });
   await left.waitFor();
@@ -417,6 +425,144 @@ async function verifyExport(page, project, options, directory) {
   assert.ok(actual.equals(expected), 'Browser and native export bytes diverged for ' + format);
   await page.locator('#close-export').click();
   return { format, width: native.frame.width, height: native.frame.height, bytes: actual.length };
+}
+
+async function verifyRemoveDraft(page, project, revision, nativeFrame) {
+  const button = page.locator('#show-remove');
+  await button.click();
+  await matches(page, '#remove-revision', revision.slice(0, 7));
+  const copy = page.locator('#copy-remove');
+  const finish = page.locator('#remove-finish');
+  const canvas = page.locator('#remove-overlay');
+  const tool = page.locator('#remove-tool');
+  assert.ok(await copy.isDisabled());
+  assert.ok(await finish.isDisabled());
+  assert.equal(await page.locator('#remove-grain').inputValue(), '1');
+  const size = await page.locator('#remove-image').evaluate(({ width, height }) => ({ width, height }));
+  async function plot(points) {
+    const { x, y, width, height } = await canvas.boundingBox();
+    for (const [u, v] of points) await page.mouse.click(x + u * width, y + v * height);
+  }
+  await plot([[0.25, 0.25], [0.44, 0.25]]);
+  assert.ok(await finish.isDisabled());
+  await page.locator('#remove-undo').click();
+  await page.setViewportSize({ width: 640, height: 700 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await plot([[0.4, 0.25], [0.25, 0.4]]);
+  await finish.click();
+  assert.ok(await copy.isEnabled());
+
+  await tool.selectOption('sampling');
+  await plot([[0.1, 0.1], [0.7, 0.1], [0.7, 0.21], [0.1, 0.21]]);
+  await finish.click();
+  await plot([[0.1, 0.5], [0.7, 0.5], [0.7, 0.75], [0.1, 0.75]]);
+  await finish.click();
+  await tool.selectOption('protection');
+  await plot([[0.28, 0.28], [0.31, 0.28], [0.28, 0.33]]);
+  await finish.click();
+  await tool.selectOption('guide');
+  await canvas.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
+  assert.ok(await copy.isDisabled(), 'Copy requires every drawn shape to be finished');
+  await finish.click();
+  const grain = page.locator('#remove-grain');
+  await grain.fill('1.5');
+  assert.ok(await copy.isDisabled());
+  await grain.fill('0.4');
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error('Clipboard denied'); };
+  });
+  await copy.click();
+  const request = page.locator('#remove-request');
+  await request.waitFor();
+  const commands = (await request.inputValue()).split('\n\n').filter(step => step.startsWith('quanta ')).map(step => {
+    const newline = step.indexOf('\n');
+    return { command: step.split(' ')[1], body: JSON.parse(step.slice(newline)) };
+  });
+  const documentPath = project.document;
+  if (!nativeFrame) {
+    assert.equal(commands[0].command, 'render');
+    assert.equal(commands[0].body.revision, revision);
+  }
+  const frameId = nativeFrame?.id ?? '<FRAME_ID>';
+  assert.deepEqual(commands.map(({ command }) => command), [
+    ...(nativeFrame ? [] : ['render']), 'mask', 'mask', 'mask', 'mask', 'mask', 'apply', 'render',
+  ]);
+  const [target, firstDonor, secondDonor, sampling, protection] = commands.filter(({ command }) => command === 'mask').map(({ body }) => body);
+  assert.equal(target.geometry.type, 'polygon');
+  assert.equal(target.geometry.points.length, 3);
+  for (const [index, [u, v]] of [[0.25, 0.25], [0.4, 0.25], [0.25, 0.4]].entries()) {
+    const [x, y] = target.geometry.points[index];
+    assert.ok(Math.abs(x - size.width * u) <= size.width / 100);
+    assert.ok(Math.abs(y - size.height * v) <= size.height / 100);
+  }
+  for (const body of [target, firstDonor, secondDonor, sampling, protection]) assert.equal(body.frame, frameId);
+  assert.deepEqual(sampling.geometry, {
+    type: 'combine', operation: 'union', left: '<DONOR_MASK_ID_PART_1>', right: '<DONOR_MASK_ID_PART_2>',
+  });
+  const apply = commands.at(-2).body;
+  assert.equal(apply.base_revision, revision);
+  const { node } = apply.edits[0];
+  assert.equal(node.type, 'remove');
+  assert.equal(node.version, 1);
+  assert.equal(node.mask, '<TARGET_MASK_ID>');
+  assert.equal(node.params.frame, frameId);
+  assert.equal(node.params.grain, 0.4);
+  assert.equal(node.params.sampling_mask, '<DONOR_MASK_ID>');
+  assert.equal(node.params.protection_mask, '<PROTECTION_MASK_ID>');
+  const [[from, to]] = node.params.guides;
+  assert.deepEqual(to, [Number((from[0] + 2).toFixed(3)), from[1]]);
+
+  await page.keyboard.press('Escape');
+  await page.locator('#remove-dialog').waitFor({ state: 'hidden' });
+  assert.ok(await button.evaluate(element => element === document.activeElement));
+  await button.click();
+  assert.ok(await copy.isDisabled(), 'Reopening starts an empty draft');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(viewport);
+
+  const saved = project.hasSaved();
+  const receipt = nativeFrame ?? cli(binary, 'render', { ...commands[0].body, document: documentPath }).frame;
+  assert.equal(receipt.width, size.width);
+  assert.equal(receipt.height, size.height);
+  const createMask = (body) => cli(binary, 'mask', { ...body, document: documentPath, frame: receipt.id }).mask.id;
+  node.mask = createMask(target);
+  sampling.geometry.left = createMask(firstDonor);
+  sampling.geometry.right = createMask(secondDonor);
+  node.params.sampling_mask = createMask(sampling);
+  node.params.protection_mask = createMask(protection);
+  node.params.frame = receipt.id;
+  const candidate = cli(binary, 'apply', { ...apply, document: documentPath }).revision;
+  assert.equal(candidate.parent, revision);
+  assert.equal(project.hasSaved(), saved);
+  const inspect = commands.at(-1).body;
+  assert.deepEqual(inspect, { document: basename(documentPath), revision: '<CANDIDATE_REVISION_ID>' });
+  const result = cli(binary, 'render', { ...inspect, document: documentPath, revision: candidate.id });
+  assert.equal(result.frame.revision, candidate.id);
+  return candidate.id;
+}
+
+async function removeAuthorFlow(browser, url, project, location) {
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    await page.goto(url);
+    const folder = await snapshot(project, join(location, 'draft', basename(project.document)));
+    const before = await fingerprintTree(folder);
+    await importSnapshot(page, folder);
+    await frame(page, project.saved);
+    const candidate = await verifyRemoveDraft(page, project, project.saved);
+    assert.deepEqual(await fingerprintTree(folder), before, 'Removal authoring must leave the snapshot unchanged');
+    await importSnapshot(page, await snapshot(project, join(location, 'candidate', basename(project.document))));
+    if (!await page.locator('#history').isVisible()) await page.locator('#toggle-history').click();
+    await page.locator('#all-revisions').click();
+    await choose(page, candidate);
+    verifyTraffic();
+  } finally {
+    await context.close();
+  }
 }
 
 async function snapshotFlow(browser, capability, url, project, location, screenshot, metrics) {
@@ -675,6 +821,7 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     });
     await page.locator('#close-export').click();
     await page.screenshot({ path: screenshot });
+    await verifyRemoveDraft(page, project, project.saved, native.frame);
     await page.locator('#source-input').setInputFiles({
       name: basename(project.source), mimeType: 'image/png', buffer: Buffer.from('unrelated bytes'),
     });
@@ -857,6 +1004,18 @@ try {
         }
       }
       if (browserName === browserNames[0]) {
+        const author = { mode: 'remove-author' };
+        record.checks.push(author);
+        try {
+          const directory = join(location, 'remove-author');
+          const project = await stageProject(binary, repository, directory, 'orientation');
+          await removeAuthorFlow(browser, url, project, directory);
+          author.result = 'pass';
+        } catch (error) {
+          author.error = error.stack;
+          console.error(error);
+          process.exitCode = 1;
+        }
         const check = { mode: 'native-fallback' };
         record.checks.push(check);
         try {
@@ -869,13 +1028,17 @@ try {
           console.error(error);
           process.exitCode = 1;
         }
-        for (const scenario of ['orientation', 'icc', 'png16', 'mask', 'crop', 'retouch']) {
+        for (const scenario of ['orientation', 'icc', 'png16', 'mask', 'crop', 'retouch', 'remove']) {
           const check = { mode: 'renderer-parity', scenario };
           record.checks.push(check);
           try {
-            const format = ['mask', 'crop', 'retouch'].includes(scenario) ? 'png' : scenario;
-            const project = await stageProject(binary, repository, join(location, scenario), format);
-            const revision = scenario === 'retouch' ? project.retouch : scenario === 'crop' ? project.changedGeometry : project.selected;
+            const format = ['mask', 'crop', 'retouch', 'remove'].includes(scenario) ? 'png' : scenario;
+            const project = await stageProject(binary, repository, join(location, scenario), format, {
+              includeRemoval: scenario === 'remove',
+            });
+            const revisions = { retouch: project.retouch, crop: project.changedGeometry, remove: project.removed };
+            const revision = scenario in revisions ? revisions[scenario] : project.selected;
+            assert.ok(revision, `Revision for renderer parity scenario ${scenario}`);
             const settings = scenario === 'mask' ? { long_edge: 96, coverage: project.mask } : { long_edge: 96 };
             check.parity = await rendererParity(browser, url, project, scenario, revision, settings);
             check.result = 'pass';

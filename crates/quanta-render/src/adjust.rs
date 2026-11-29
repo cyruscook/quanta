@@ -463,7 +463,10 @@ fn blend(node: &Node, pixel: &mut [f32; 4], adjusted: [f64; 3], weight: f32) -> 
     Ok(())
 }
 
-fn parameter_value<T: serde::de::DeserializeOwned>(node: &Node, name: &str) -> QResult<T> {
+pub(crate) fn parameter_value<T: serde::de::DeserializeOwned>(
+    node: &Node,
+    name: &str,
+) -> QResult<T> {
     serde_json::from_value(node.params.get(name).cloned().unwrap_or_default())
         .map_err(|_| invalid(node, name, "Expected a normalized operation parameter"))
 }

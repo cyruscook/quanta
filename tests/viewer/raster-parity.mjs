@@ -22,7 +22,7 @@ function pngChunk(name, data = Buffer.alloc(0)) {
   return Buffer.concat([length, content, checksum]);
 }
 
-function makePng(bitDepth, gamma) {
+function makePng(bitDepth, gamma, sampleAt = sample => (sample * 37) % 256) {
   const width = 512;
   const height = 64;
   const header = Buffer.alloc(13);
@@ -36,7 +36,7 @@ function makePng(bitDepth, gamma) {
   const samples = Buffer.alloc(stride * height);
   for (let row = 0; row < height; row++) {
     for (let sample = 0; sample < stride - 1; sample++) {
-      samples[row * stride + sample + 1] = (sample * 37) % 256;
+      samples[row * stride + sample + 1] = sampleAt(sample, row);
     }
   }
   return Buffer.concat([
@@ -56,6 +56,63 @@ const browser = await import('data:text/javascript;base64,' + bindings.toString(
 await browser.default({ module_or_path: await readFile(join(site, 'wasm/quanta_wasm_bg.wasm')) });
 
 const temp = await mkdtemp(join(tmpdir(), 'quanta-viewer-raster-'));
+
+async function checkRemoval() {
+  const source = join(temp, 'blemish.png');
+  const document = join(temp, 'blemish.quanta');
+  const original = makePng(8, null, (x, y) => (
+    x >= 210 && x < 228 && y >= 27 && y < 35 ? 215 : 74 + x % 5 + y % 3
+  ));
+  await writeFile(source, original);
+  const { head } = cli(binary, 'open', { document, source });
+  const base = cli(binary, 'render', { document, revision: head });
+  const mask = geometry => cli(binary, 'mask', { document, frame: base.frame.id, geometry }).mask.id;
+  const target = mask({ type: 'rectangle', x: 210, y: 27, width: 18, height: 8, feather: 0 });
+  const protection = mask({ type: 'rectangle', x: 217, y: 30, width: 2, height: 2, feather: 0 });
+  const sampling = mask({ type: 'luminance_range', min: 0, max: 0.2, feather: 0, upstream_revision: head });
+  const { revision } = cli(binary, 'apply', {
+    document,
+    base_revision: head,
+    edits: [{ action: 'insert', node: {
+      id: 'clear-blemish', type: 'remove', version: 1, mask: target,
+      params: { sampling_mask: sampling, protection_mask: protection, guides: [[[202.5, 31.5], [238.5, 31.5]]], grain: 0.85 },
+    } }],
+  });
+  const settings = { long_edge: 256 };
+  const native = cli(binary, 'render', { document, revision: revision.id, ...settings });
+  const unchanged = cli(binary, 'render', { document, revision: head, ...settings });
+  assert.notEqual(native.pixel_digest, unchanged.pixel_digest);
+  const destination = join(temp, 'blemish-repaired.png');
+  const encoding = { format: 'png' };
+  const exported = cli(binary, 'export', { document, revision: revision.id, destination, ...encoding });
+  const manifest = await readFile(join(document, 'manifest.json'), 'utf8');
+  const renderer = new browser.ViewerRenderer(JSON.stringify(JSON.parse(manifest).source), original);
+  try {
+    renderer.setManifest(manifest);
+    const frame = renderer.render(JSON.stringify({ revision: revision.id, settings }));
+    try {
+      const receipt = JSON.parse(frame.receipt);
+      assert.deepEqual(receipt.frame, native.frame);
+      assert.equal(receipt.pixel_digest, native.pixel_digest);
+      assert.deepEqual(frame.takePixels(), browser.decodePreview(
+        await readFile(native.preview.path), native.frame.width, native.frame.height,
+      ));
+    } finally {
+      frame.free();
+    }
+    const output = renderer.exportImage(JSON.stringify({ revision: revision.id, profile: 'srgb', encoding }));
+    try {
+      assert.equal(JSON.parse(output.receipt).pixel_digest, exported.pixel_digest);
+      assert.deepEqual(output.takeBytes(), new Uint8Array(await readFile(destination)));
+    } finally {
+      output.free();
+    }
+  } finally {
+    renderer.free();
+  }
+  console.log('Remove preview and full-resolution PNG export parity passed');
+}
+
 try {
   for (const { bitDepth, gamma } of [{ bitDepth: 1 }, { bitDepth: 2 }, { bitDepth: 4 }, { bitDepth: 8, gamma: 65000 }]) {
     const source = join(temp, `source-${bitDepth}.png`);
@@ -95,6 +152,7 @@ try {
       renderer.free();
     }
   }
+  await checkRemoval();
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

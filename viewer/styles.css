@@ -192,6 +192,10 @@ kbd { font-size: .85em; padding: 1px 4px; border: 1px solid #666; border-radius:
 .fullscreen-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; }
 .fullscreen-header .pane-label { min-width: 0; }
 .fullscreen-header button { flex: none; }
+#actual-pixels { margin-left: auto; }
+#actual-pixel-area { position: absolute; inset: 0; overflow: auto; }
+#actual-pixel-area img { display: block; max-width: none; margin: auto; }
+#actual-pixel-status { margin: 0; padding: 4px 10px; }
 
 .inspector-body { overflow-y: auto; padding: 2px 13px 14px; }
 .inspector-body label { display: block; margin-top: 12px; margin-bottom: 4px; color: var(--muted); }
@@ -239,6 +243,15 @@ dialog p { color: var(--muted); margin-top: 4px; }
 }
 .export-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 #export-request { width: 100%; margin-top: 8px; resize: vertical; font: inherit; }
+#remove-dialog { width: min(96vw, 880px); max-height: 96dvh; }
+.remove-tools, .remove-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 9px 0; }
+.remove-tools label, .remove-actions label { display: flex; align-items: center; gap: 6px; }
+.remove-tools p, .remove-actions p { margin: 0; }
+.remove-actions input { width: 68px; min-height: 34px; padding: 5px; }
+.remove-stage { display: grid; place-items: center; height: min(49dvh, 480px); background: var(--alpha-background); }
+#remove-overlay { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+#remove-overlay:focus-visible { outline-offset: -2px; }
+#remove-request { width: 100%; resize: vertical; font: inherit; }
 button.primary:disabled { opacity: .55; }
 .key-list { margin: 7px 0; }
 .key-list div { display: grid; grid-template-columns: 102px 1fr; gap: 5px; margin-bottom: 6px; }

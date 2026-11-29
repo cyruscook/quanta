@@ -1355,6 +1355,127 @@ fn heal_transfers_detail_while_clone_transfers_the_sampled_value() {
 }
 
 #[test]
+fn remove_replays_with_auxiliary_masks_before_geometry() {
+    let (width, height) = (34, 26);
+    let clean = [0.25, 0.5, 0.75, 1.0];
+    let blemish = [0.8, 0.1, 0.2, 0.5];
+    let mut source = vec![clean; (width * height) as usize];
+    for y in 11..15 {
+        for x in 13..19 {
+            source[(y * width + x) as usize] = blemish;
+        }
+    }
+    let image = raster(width, height, 1, source.clone());
+    let base = baseline(&image);
+    let no_masks = BTreeMap::new();
+    let no_rasters = BTreeMap::new();
+    let recipes = BTreeMap::from([("base".into(), base.clone())]);
+    let frame = render(
+        &image,
+        &base,
+        "base",
+        &working(),
+        MaskResources {
+            masks: &no_masks,
+            rasters: &no_rasters,
+            recipes: &recipes,
+        },
+    )
+    .unwrap()
+    .frame;
+    let rectangle = |x, y, width, height| {
+        create_mask(
+            &frame,
+            MaskKind::Rectangle {
+                x,
+                y,
+                width,
+                height,
+                feather: 0.0,
+            },
+        )
+        .unwrap()
+    };
+    let target = rectangle(13.0, 11.0, 6.0, 4.0);
+    let protection = rectangle(15.0, 12.0, 1.0, 1.0);
+    let sampling = create_mask(
+        &frame,
+        MaskKind::LuminanceRange {
+            upstream_revision: "base".into(),
+            min: 0.35,
+            max: 0.6,
+            feather: 0.0,
+        },
+    )
+    .unwrap();
+    let recipe = base
+        .patch(&[insert(
+            "remove-blemish",
+            "remove",
+            json!({
+                "sampling_mask": sampling.id,
+                "protection_mask": protection.id,
+                "guides": [[[9.5, 12.5], [22.5, 12.5]]],
+                "grain": 0
+            }),
+            Some(target.id.clone()),
+        )])
+        .unwrap();
+    let masks = [target, sampling.clone(), protection]
+        .into_iter()
+        .map(|mask| (mask.id.clone(), mask))
+        .collect::<BTreeMap<_, _>>();
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &no_rasters,
+        recipes: &recipes,
+    };
+    let painted = render(&image, &recipe, "painted", &working(), resources).unwrap();
+    for (index, pixel) in painted.pixels.iter().copied().enumerate() {
+        let (x, y) = (index as u32 % width, index as u32 / width);
+        if source[index] == blemish && (x, y) != (15, 12) {
+            assert_eq!(pixel, [clean[0], clean[1], clean[2], blemish[3]]);
+        } else {
+            assert_eq!(pixel, source[index]);
+        }
+    }
+
+    let mut incomplete_masks = masks.clone();
+    incomplete_masks.remove(&sampling.id);
+    let error = render(
+        &image,
+        &recipe,
+        "painted",
+        &working(),
+        MaskResources {
+            masks: &incomplete_masks,
+            ..resources
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "mask_not_found");
+
+    let cropped = recipe
+        .patch(&[insert(
+            "crop",
+            "crop",
+            json!({"x": 9, "y": 8, "width": 14, "height": 11}),
+            None,
+        )])
+        .unwrap();
+    let replay: Recipe = serde_json::from_slice(&serde_json::to_vec(&cropped).unwrap()).unwrap();
+    let rendered = render(&image, &replay, "cropped", &working(), resources).unwrap();
+    let expected = painted
+        .pixels
+        .chunks_exact(width as usize)
+        .skip(8)
+        .take(11)
+        .flat_map(|row| row[9..23].iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(rendered.pixels, expected);
+}
+
+#[test]
 fn color_adjustments_match_reference_patches_and_the_view_clips() {
     let image = raster(1, 1, 1, vec![[0.25, 0.5, 0.75, 0.5]]);
     let base = baseline(&image);
