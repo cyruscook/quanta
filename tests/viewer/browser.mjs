@@ -477,7 +477,8 @@ async function verifyRemoveDraft(page, project, revision, nativeFrame) {
   await copy.click();
   const request = page.locator('#remove-request');
   await request.waitFor();
-  const commands = (await request.inputValue()).split('\n\n').filter(step => step.startsWith('quanta ')).map(step => {
+  const message = await request.inputValue();
+  const commands = message.split('\n\n').filter(step => step.startsWith('quanta ')).map(step => {
     const newline = step.indexOf('\n');
     return { command: step.split(' ')[1], body: JSON.parse(step.slice(newline)) };
   });
@@ -525,6 +526,7 @@ async function verifyRemoveDraft(page, project, revision, nativeFrame) {
 
   const saved = project.hasSaved();
   const receipt = nativeFrame ?? cli(binary, 'render', { ...commands[0].body, document: documentPath }).frame;
+  if (!nativeFrame) assert.ok(message.includes(`observed browser frame ${receipt.id}`));
   assert.equal(receipt.width, size.width);
   assert.equal(receipt.height, size.height);
   const createMask = (body) => cli(binary, 'mask', { ...body, document: documentPath, frame: receipt.id }).mask.id;
