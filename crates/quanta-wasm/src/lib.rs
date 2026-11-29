@@ -24,6 +24,7 @@ const MAX_OUTPUT_PIXELS: u64 = 4_000_000;
 const MAX_OUTPUT_DIMENSION: u32 = 4096;
 const MAX_EXPORT_PIXELS: u64 = 24_000_000;
 const MAX_RENDER_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_EXPORT_RENDER_BYTES: u64 = 1536 * 1024 * 1024;
 const MAX_RASTER_BYTES: u64 = 192 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -313,7 +314,7 @@ impl ViewerRenderer {
                     ..RenderSpec::default()
                 },
             },
-            Some(encoding.format),
+            Some(&encoding),
         )?;
         let color = match (transfer, rendered.settings.renderer_version.as_str()) {
             (Transfer::Srgb, _) => ExportColor::Srgb,
@@ -334,7 +335,7 @@ impl ViewerRenderer {
     fn render_image(
         &mut self,
         request: Request,
-        export_format: Option<ExportFormat>,
+        encoding: Option<&ExportOptions>,
     ) -> QResult<Rendered> {
         let manifest = self.manifest.as_ref().ok_or_else(|| {
             Error::new(
@@ -355,7 +356,7 @@ impl ViewerRenderer {
         let recipe = &dependencies.recipes[&revision];
         let plan = recipe.resolve_plan()?;
         let geometry = &plan.geometry;
-        if export_format.is_none()
+        if encoding.is_none()
             && settings.long_edge.is_none()
             && settings.width.is_none()
             && settings.height.is_none()
@@ -363,11 +364,20 @@ impl ViewerRenderer {
             settings.long_edge = Some(geometry.width.max(geometry.height).min(1600));
         }
         let (width, height) = output_dimensions(&settings, geometry)?;
-        let output_pixels = match export_format {
-            Some(format) => check_export_size(width, height, format)?,
+        let output_pixels = match encoding {
+            Some(encoding) => check_export_size(width, height, encoding.format)?,
             None => check_output_size(width, height)?,
         };
-        dependencies.check_memory(&plan, output_pixels, settings.coverage.is_some())?;
+        let bounded_encoding = encoding.is_some_and(|encoding| {
+            encoding.bit_depth == 8
+                && matches!(encoding.format, ExportFormat::Jpeg | ExportFormat::Png)
+        });
+        dependencies.check_memory(
+            &plan,
+            output_pixels,
+            settings.coverage.is_some(),
+            bounded_encoding,
+        )?;
 
         // Discard coverage outside the requested dependency graph before asking for any more.
         self.rasters
@@ -553,23 +563,27 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn resolves_full_export_grid_for_an_unavailable_native_source() {
-        let source = SourceIdentity {
+    fn source_identity(width: u32, height: u32, orientation: u8) -> SourceIdentity {
+        SourceIdentity {
             digest: "01".repeat(32),
             plane: 0,
             interpretation: Interpretation {
                 domain: InputDomain::DisplayReferred,
-                width: 7000,
-                height: 5000,
-                orientation: 6,
+                width,
+                height,
+                orientation,
                 bit_depth: 16,
                 profile: "srgb-v1".into(),
                 transfer: Transfer::Srgb,
                 alpha: Alpha::Straight,
                 decoder: "tiff".into(),
             },
-        };
+        }
+    }
+
+    #[test]
+    fn resolves_full_export_grid_for_an_unavailable_native_source() {
+        let source = source_identity(7000, 5000, 6);
         let base = Revision::new(None, Recipe::new(source.clone()));
         let edits: Vec<Edit> = serde_json::from_value(json!([
             { "action": "insert", "node": {
@@ -602,5 +616,47 @@ mod tests {
         manifest["revisions"][&candidate.id]["recipe_digest"] = json!("changed");
         let error = resolve_export_dimensions(&manifest.to_string(), &candidate.id).err();
         assert_eq!(error.unwrap().code, "revision_digest_mismatch");
+    }
+
+    #[test]
+    fn large_exports_keep_the_render_scratch_limit() {
+        let source = source_identity(6000, 4000, 1);
+        let base = Revision::new(None, Recipe::new(source.clone()));
+        let manifest = parse_manifest(
+            &json!({
+                "version": 1, "head": base.id, "source": { "identity": source },
+                "revisions": { (base.id.clone()): base }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let dependencies = Dependencies::new(&manifest, None);
+        let plan = base.recipe.resolve_plan().unwrap();
+        assert!(
+            dependencies
+                .check_memory(&plan, MAX_EXPORT_PIXELS, false, true)
+                .is_ok()
+        );
+        assert_eq!(
+            dependencies
+                .check_memory(&plan, MAX_EXPORT_PIXELS, false, false)
+                .unwrap_err()
+                .code,
+            "viewer_memory_limit"
+        );
+
+        let edit: Edit = serde_json::from_value(json!({
+            "action": "insert",
+            "node": { "id": "sharpen", "type": "sharpen", "version": 1 }
+        }))
+        .unwrap();
+        let sharpened = base.recipe.patch(&[edit]).unwrap().resolve_plan().unwrap();
+        assert_eq!(
+            dependencies
+                .check_memory(&sharpened, MAX_EXPORT_PIXELS, false, true)
+                .unwrap_err()
+                .code,
+            "viewer_memory_limit"
+        );
     }
 }

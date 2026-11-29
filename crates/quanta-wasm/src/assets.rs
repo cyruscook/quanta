@@ -6,7 +6,10 @@ use quanta_core::{
 };
 use quanta_render::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 
-use crate::{MAX_RASTER_BYTES, MAX_RENDER_BYTES, MAX_SOURCE_PIXELS, ViewerSource, memory_limit};
+use crate::{
+    MAX_EXPORT_RENDER_BYTES, MAX_RASTER_BYTES, MAX_RENDER_BYTES, MAX_SOURCE_PIXELS, ViewerSource,
+    memory_limit,
+};
 
 const MAX_DEPENDENCY_DEPTH: usize = 64;
 
@@ -253,6 +256,7 @@ impl<'a> Dependencies<'a> {
         plan: &ResolvedPlan,
         output_pixels: u64,
         coverage_only: bool,
+        bounded_encoding: bool,
     ) -> QResult<()> {
         // Bound the float raster set and the largest simultaneous buffers in the scalar pipeline.
         let raster_bytes: u64 = self.rasters.values().map(|pixels| pixels * 4).sum();
@@ -285,14 +289,29 @@ impl<'a> Dependencies<'a> {
                 + self.fixed_scratch_bytes
         };
         let output_peak = (source_pixels * 16 + output_pixels * 16).max(output_pixels * 48);
-        let estimate = resident + geometry_peak.max(develop_peak).max(output_peak);
-        if raster_bytes > MAX_RASTER_BYTES || estimate > MAX_RENDER_BYTES {
+        let render_peak = geometry_peak.max(develop_peak);
+        let estimate = resident + render_peak.max(output_peak);
+        // The larger download budget is for the 8-bit JPEG/PNG delivery buffers.
+        // Replay scratch and output sharpening stay on the preview budget.
+        let max_bytes = if bounded_encoding
+            && resident + render_peak <= MAX_RENDER_BYTES
+            && !plan
+                .recipe
+                .operations
+                .iter()
+                .any(|node| node.kind == "sharpen")
+        {
+            MAX_EXPORT_RENDER_BYTES
+        } else {
+            MAX_RENDER_BYTES
+        };
+        if raster_bytes > MAX_RASTER_BYTES || estimate > max_bytes {
             return Err(memory_limit(
                 "The candidate's working buffers exceed the browser memory limit",
             )
             .field("resolution")
             .detail("estimated_bytes", estimate)
-            .detail("max_bytes", MAX_RENDER_BYTES));
+            .detail("max_bytes", max_bytes));
         }
         Ok(())
     }

@@ -400,7 +400,8 @@ async function verifyCopy(page, readClipboard, project) {
   assert.equal(await readClipboard(), project.selected);
 }
 
-async function verifyExport(page, project, encoding, directory, { revision = project.selected, initialDimensions } = {}) {
+async function verifyExport(page, project, encoding, directory, options = {}) {
+  const { revision = project.selected, initialDimensions, downloadTimeout = timeout } = options;
   const { format, profile = 'srgb', bit_depth = 8, alpha_handling = 'auto',
     compression = 'auto', metadata = 'color_only', jpeg_quality = 90 } = encoding;
   await page.locator('#show-export').click();
@@ -421,9 +422,13 @@ async function verifyExport(page, project, encoding, directory, { revision = pro
   const destination = join(directory, `native-${revision.slice(0, 7)}.${extension}`);
   const native = cli(binary, 'export', { document: project.document, revision, destination, ...encoding });
   await matches(page, '#export-dimensions', `Full resolution.*${native.frame.width} × ${native.frame.height} px`);
-  const download = page.waitForEvent('download', { timeout });
-  await page.locator('#download-export').click();
-  const output = await download;
+  const [output] = await Promise.all([
+    page.waitForEvent('download', { timeout: downloadTimeout }),
+    page.locator('#download-export').click(),
+  ]).catch(async error => {
+    const status = await page.locator('#export-status').textContent();
+    throw new Error(`Export download failed. ${status}`, { cause: error });
+  });
   assert.match(output.suggestedFilename(), new RegExp(`-${revision.slice(0, 7)}\\.${extension}$`));
   await matches(page, '#export-status', `Download started.*${native.frame.width} × ${native.frame.height}`);
   const actual = await readFile(await output.path());
@@ -445,6 +450,49 @@ async function verifyExport(page, project, encoding, directory, { revision = pro
   }
   await page.locator('#close-export').click();
   return { format, width: native.frame.width, height: native.frame.height, bytes: actual.length };
+}
+
+async function largeExportFlow(browser, url, directory) {
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    await page.goto(url);
+    const dimensions = { width: 6000, height: 4000 };
+    const jpeg = await page.evaluate(({ width, height }) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d', { colorSpace: 'srgb' });
+      const gradient = context.createLinearGradient(0, 0, width, height);
+      gradient.addColorStop(0, '#3c7293');
+      gradient.addColorStop(0.5, '#98bbb1');
+      gradient.addColorStop(1, '#c47657');
+      context.fillStyle = gradient;
+      context.fillRect(0, 0, width, height);
+      return canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+    }, dimensions);
+    await mkdir(directory, { recursive: true });
+    const source = join(directory, 'gradient.jpg');
+    await writeFile(source, jpeg, 'base64');
+    const document = join(directory, 'large.quanta');
+    const { head } = cli(binary, 'open', { document, source });
+    const { revision } = cli(binary, 'apply', { document, base_revision: head, edits: [{
+      action: 'insert', node: { id: 'brighten-gradient', type: 'exposure', version: 1, params: { ev: 0.45 } },
+    }] });
+    cli(binary, 'save', { document, expected_head: head, revision: revision.id });
+    const project = { document, source, selected: revision.id };
+    await importSnapshot(page, await snapshot(project, join(directory, 'snapshot', basename(document))));
+    await frame(page, project.selected);
+    const report = await verifyExport(page, project, { format: 'jpeg', jpeg_quality: 83 }, directory, {
+      downloadTimeout: 120_000,
+    });
+    assert.equal(report.width, dimensions.width);
+    assert.equal(report.height, dimensions.height);
+    verifyTraffic();
+    return report;
+  } finally {
+    await context.close();
+  }
 }
 
 async function verifyRemoveDraft(page, project, revision, nativeFrame) {
@@ -1018,6 +1066,19 @@ try {
         try {
           const project = await stageProject(binary, repository, join(location, label), format);
           await snapshotFlow(browser, capability, url, project, join(location, label), join(output, label + '.png'), check);
+          check.result = 'pass';
+        } catch (error) {
+          check.error = error.stack;
+          console.error(error);
+          process.exitCode = 1;
+        }
+      }
+      if (browserName === browserNames.find(name => name === 'chromium' || name === 'chrome')) {
+        const check = { mode: 'large-export' };
+        record.checks.push(check);
+        console.log(`Checking ${browserName}-large-export`);
+        try {
+          check.export = await largeExportFlow(browser, url, join(location, 'large-export'));
           check.result = 'pass';
         } catch (error) {
           check.error = error.stack;
