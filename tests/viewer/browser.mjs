@@ -587,11 +587,45 @@ async function verifyRemoveDraft(page, project, revision, nativeFrame) {
   const [[from, to]] = node.params.guides;
   assert.deepEqual(to, [Number((from[0] + 2).toFixed(3)), from[1]]);
 
+  const scope = page.locator('#remove-region');
+  const addRegion = page.locator('#remove-add-region');
+  await addRegion.click();
+  assert.equal(await scope.inputValue(), '0');
+  assert.equal(await tool.inputValue(), 'target');
+  assert.ok(await tool.locator('option[value="guide"]').evaluate(option => option.disabled));
+  assert.ok(await copy.isDisabled());
+  await plot([[0.26, 0.26], [0.35, 0.26], [0.26, 0.34]]);
+  await finish.click();
+  await scope.selectOption('');
+  assert.ok(await copy.isDisabled(), 'Every region needs finished target and donor masks');
+  await scope.selectOption('0');
+  await tool.selectOption('sampling');
+  await plot([[0.4, 0.34], [0.6, 0.34], [0.4, 0.5]]);
+  await finish.click();
+  assert.ok(await copy.isEnabled());
+  await addRegion.click();
+  await plot([[0.31, 0.30]]);
+  await scope.selectOption('0');
+  assert.ok(await copy.isDisabled(), 'An unfinished region in another scope blocks copying');
+  await scope.selectOption('1');
+  await page.locator('#remove-delete-region').click();
+  assert.ok(await copy.isEnabled());
+  await copy.click();
+  await request.waitFor();
+  const guided = (await request.inputValue()).split('\n\n').find(step => step.startsWith('quanta apply '));
+  const guidedNode = JSON.parse(guided.slice(guided.indexOf('\n'))).edits[0].node;
+  assert.equal(guidedNode.mask, node.mask);
+  assert.equal(guidedNode.version, 2);
+  assert.deepEqual(guidedNode.params, { ...node.params, donor_regions: [
+    { target_mask: '<REGION_1_TARGET_MASK_ID>', sampling_mask: '<REGION_1_DONOR_MASK_ID>' },
+  ] });
+
   await page.keyboard.press('Escape');
   await page.locator('#remove-dialog').waitFor({ state: 'hidden' });
   assert.ok(await button.evaluate(element => element === document.activeElement));
   await button.click();
   assert.ok(await copy.isDisabled(), 'Reopening starts an empty draft');
+  assert.ok(await scope.isHidden(), 'Reopening clears donor regions');
   await page.keyboard.press('Escape');
   await page.setViewportSize(viewport);
 
