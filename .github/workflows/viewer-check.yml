@@ -13,7 +13,7 @@ env:
 jobs:
   viewer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,13 +41,13 @@ jobs:
             export QUANTA_VIEWER_TAG="$GITHUB_REF_NAME"
           fi
           scripts/build-viewer
-          cargo build --locked -p quanta-cli
+          cargo build --release --locked -p quanta-cli
       - name: Verify project storage and worker behavior
         run: node --test tests/viewer/*.test.mjs
       - name: Smoke test under the GitHub Pages project path
         env:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
-        run: scripts/check-viewer-browser dist/viewer target/debug/quanta
+        run: scripts/check-viewer-browser dist/viewer target/release/quanta
       - name: Upload the viewer for native Safari tests
         if: inputs.upload-pages-artifact == false
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

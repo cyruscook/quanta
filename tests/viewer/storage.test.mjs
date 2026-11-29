@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import { ProjectStorage } from '../../viewer/storage.js';
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const ROOT = '1'.repeat(64);
+const CANDIDATE = '2'.repeat(64);
+const PHOTO_NAME = 'portrait.jpg';
+const PHOTO = 'original photo bytes';
+
+function nativeManifest({ withCandidate = false, saved = ROOT } = {}) {
+  const identity = { digest: sha256(PHOTO), plane: 0, interpretation: {} };
+  const recipe = { source: identity, renderer_version: '2.0.0', baseline: {}, operations: [] };
+  const revision = (id, parent) => ({ id, parent, recipe, recipe_digest: '3'.repeat(64) });
+  const revisions = { [ROOT]: revision(ROOT, null) };
+  if (withCandidate) revisions[CANDIDATE] = revision(CANDIDATE, ROOT);
+  return {
+    version: 1,
+    source: { locator: `/private/photos/${PHOTO_NAME}`, identity },
+    head: saved,
+    revisions,
+  };
+}
+
+function file(path, content) {
+  const source = new File([content], path.split('/').at(-1), { lastModified: 1 });
+  if (path.includes('/')) Object.defineProperty(source, 'webkitRelativePath', { value: path });
+  return source;
+}
+
+function imported(manifest, extras = {}, root = 'portrait.quanta') {
+  return Object.entries({ 'manifest.json': JSON.stringify(manifest), ...extras })
+    .map(([name, contents]) => file(`${root}/${name}`, contents));
+}
+
+function liveFolder(init, name = 'portrait.quanta') {
+  const files = new Map(Object.entries(init));
+  const reads = [];
+  const missing = () => { throw new DOMException('Missing file', 'NotFoundError'); };
+  const handle = {
+    name,
+    permission: 'granted',
+    async queryPermission(options) {
+      assert.deepEqual(options, { mode: 'read' });
+      return this.permission;
+    },
+    async requestPermission(options) {
+      assert.deepEqual(options, { mode: 'read' });
+      return this.permission = 'granted';
+    },
+    async getFileHandle(path) {
+      reads.push(path);
+      if (!files.has(path)) missing();
+      return {
+        async getFile() {
+          const value = files.get(path);
+          return file(path, typeof value === 'function' ? value() : value);
+        },
+      };
+    },
+    async getDirectoryHandle() { missing(); },
+  };
+  return { handle, files, reads };
+}
+
+test('snapshot reimport retains project identity, verifies explicitly supplied originals, and reports new candidates', async () => {
+  const store = new ProjectStorage();
+  const first = await store.importSnapshot(imported(nativeManifest()));
+  assert.equal(first.mode, 'snapshot');
+  assert.equal(first.source.state, 'missing');
+  await assert.rejects(first.reader.readSource(), { code: 'source_unavailable' });
+  await assert.rejects(store.attachSource(file(PHOTO_NAME, 'other photo')), { code: 'source_digest_mismatch' });
+  await store.attachSource(file(PHOTO_NAME, PHOTO));
+  const latest = nativeManifest({ withCandidate: true, saved: CANDIDATE });
+  const reimported = await store.importSnapshot(imported(latest));
+  assert.equal(reimported.key, first.key);
+  assert.equal(reimported.source.state, 'ready');
+  assert.deepEqual(reimported.addedRevisionIds, [CANDIDATE]);
+  assert.equal(reimported.previousHead, ROOT);
+  assert.equal(reimported.manifest.head, CANDIDATE);
+  assert.equal(reimported.manifestText, JSON.stringify(latest));
+  assert.equal(Buffer.from(await reimported.reader.readSource()).toString(), PHOTO);
+  const other = await store.importSnapshot(imported(latest, {}, 'copy.quanta'));
+  assert.notEqual(other.key, first.key);
+  assert.equal(other.source.state, 'missing');
+});
+
+test('portable folders can include copied originals and content-addressed dependencies', async () => {
+  const store = new ProjectStorage();
+  const dependency = 'retained mask bytes';
+  const digest = sha256(dependency);
+  const snapshot = await store.importSnapshot(imported(nativeManifest(), {
+    [PHOTO_NAME]: PHOTO,
+    [`blobs/${digest}`]: dependency,
+    [`blobs/${'4'.repeat(64)}`]: 'corrupt',
+  }));
+  assert.equal(snapshot.source.state, 'ready');
+  assert.equal(Buffer.from(await snapshot.reader.readSource()).toString(), PHOTO);
+  assert.equal(Buffer.from(await snapshot.reader.readBlob(digest)).toString(), dependency);
+  await assert.rejects(snapshot.reader.readBlob('4'.repeat(64)), { code: 'blob_digest_mismatch' });
+  await assert.rejects(snapshot.reader.readBlob('5'.repeat(64)), { code: 'blob_missing' });
+  await assert.rejects(snapshot.reader.readBlob('../manifest.json'), { code: 'invalid_digest' });
+});
+
+test('oversized originals preserve history without reading source bytes', async () => {
+  const store = new ProjectStorage();
+  const oversized = {
+    name: PHOTO_NAME,
+    size: 128 * 1024 * 1024 + 1,
+    webkitRelativePath: `portrait.quanta/${PHOTO_NAME}`,
+    arrayBuffer() { assert.fail('oversized original should not be read'); },
+  };
+  const project = await store.importSnapshot([...imported(nativeManifest()), oversized]);
+  assert.equal(project.manifest.head, ROOT);
+  assert.equal(project.source.error.code, 'source_size_limit');
+  await assert.rejects(project.reader.readSource(), { code: 'source_size_limit' });
+  await assert.rejects(store.attachSource(oversized), { code: 'source_size_limit' });
+});
+
+test('live refresh rereads replaced manifests and retains history after interruption or revoked permission', async () => {
+  const initial = JSON.stringify(nativeManifest());
+  const changed = JSON.stringify(nativeManifest({ withCandidate: true, saved: CANDIDATE }));
+  const { handle, files, reads } = liveFolder({ 'manifest.json': initial });
+  const store = new ProjectStorage({ pickDirectory: async (options) => {
+    assert.deepEqual(options, { mode: 'read' });
+    return handle;
+  } });
+  const first = await store.openFolder();
+  assert.equal(first.source.state, 'missing');
+  assert.ok(!reads.some((name) => name.includes('/') || name === '..'));
+
+  let readCount = 0;
+  files.set('manifest.json', () => ++readCount === 1 ? initial : changed);
+  const updated = await store.refresh();
+  assert.ok(readCount >= 4, 'manifest was reopened after detecting the change');
+  assert.equal(updated.key, first.key);
+  assert.deepEqual(updated.addedRevisionIds, [CANDIDATE]);
+  assert.equal(updated.manifest.head, CANDIDATE);
+
+  files.set('manifest.json', '{');
+  await assert.rejects(store.refresh(), { code: 'invalid_manifest' });
+  assert.equal(store.status.state, 'stale');
+  assert.equal(store.project, updated);
+  assert.equal(store.status.lastRead, updated.lastRead);
+
+  files.set('manifest.json', changed);
+  handle.permission = 'prompt';
+  await assert.rejects(store.refresh(), { code: 'permission_denied' });
+  assert.equal(store.status.state, 'permission');
+  assert.equal(store.project, updated);
+  const reconnected = await store.reconnect();
+  assert.equal(store.status.state, 'ready');
+  assert.equal(reconnected.key, first.key);
+  assert.equal(reconnected.manifest.head, CANDIDATE);
+});
+
+test('snapshot replacement wins against an in-flight live refresh', async () => {
+  const manifest = nativeManifest();
+  const { handle } = liveFolder({ 'manifest.json': JSON.stringify(manifest) });
+  const store = new ProjectStorage({ pickDirectory: async () => handle });
+  await store.openFolder();
+  let permit;
+  handle.queryPermission = () => new Promise((resolve) => { permit = resolve; });
+  const refresh = store.refresh();
+  await Promise.resolve();
+  const portable = await store.importSnapshot(imported(manifest));
+  permit('granted');
+  await refresh;
+  assert.equal(store.project, portable);
+  assert.equal(store.project.mode, 'snapshot');
+});
+
+test('native preview requires matching full frame, source and PNG digest', async () => {
+  const manifest = nativeManifest();
+  const frame = '6'.repeat(64);
+  const fingerprint = '7'.repeat(64);
+  const region = { x: 0, y: 0, width: 1, height: 1 };
+  manifest.frames = { [frame]: {
+    id: frame, revision: ROOT, source_fingerprint: fingerprint, width: 1, height: 1,
+    full_width: 1, full_height: 1, region,
+  } };
+  manifest.frame_settings = { [frame]: { profile: 'srgb', region: null } };
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+  const digest = sha256(png);
+  const receipt = {
+    version: 1, revision: ROOT, renderer_version: manifest.revisions[ROOT].recipe.renderer_version,
+    source_digest: manifest.source.identity.digest, source_fingerprint: fingerprint,
+    width: 1, height: 1, profile: 'srgb-v1', digest, frame,
+  };
+  const indexName = `cache/preview-${ROOT}.json`;
+  const pngName = `cache/${digest}.png`;
+  const store = new ProjectStorage();
+  const load = async (meta = receipt, bytes = png) => store.importSnapshot(imported(manifest, {
+    [indexName]: JSON.stringify(meta), [pngName]: bytes,
+  }));
+  const { reader } = await load();
+  const preview = await reader.readPreview(ROOT);
+  assert.deepEqual(preview.receipt, receipt);
+  assert.deepEqual(Buffer.from(preview.bytes), png);
+  const badSource = await load({ ...receipt, source_digest: '8'.repeat(64) });
+  await assert.rejects(badSource.reader.readPreview(ROOT), { code: 'invalid_preview' });
+  const edited = await load(receipt, 'different pixels');
+  await assert.rejects(edited.reader.readPreview(ROOT), { code: 'preview_digest_mismatch' });
+});

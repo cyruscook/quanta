@@ -4,6 +4,12 @@ const HASH = /^[0-9a-f]{64}$/;
 const DATABASE = 'quanta-review';
 const STORE = 'folder';
 const FOLDER_KEY = 'last-opened';
+const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
+const MAX_ASSET_BYTES = 24_000_000;
+const MAX_PREVIEW_RECEIPT_BYTES = 4096;
+const MAX_PREVIEW_EDGE = 4096;
+const MAX_PREVIEW_PIXELS = 4_000_000;
 let nextProjectKey = 0;
 
 export class ProjectAccessError extends Error {
@@ -119,6 +125,14 @@ async function verifyFile(file, expected, code, message) {
   return bytes;
 }
 
+function checkSize(file, limit, code, message) {
+  if (file.size > limit) fail(code, message);
+}
+
+function checkSourceSize(file) {
+  checkSize(file, MAX_SOURCE_BYTES, 'source_size_limit', 'The original photograph exceeds the 128 MiB browser limit.');
+}
+
 function accessError(error, code, message) {
   if (error instanceof ProjectAccessError) return error;
   if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
@@ -202,6 +216,7 @@ function snapshotFiles(selected) {
 async function readManifest(files) {
   const file = await files.get(MANIFEST);
   if (!file) fail('document_not_found', 'The selected project has no manifest.json.');
+  checkSize(file, MAX_MANIFEST_BYTES, 'manifest_size_limit', 'The project manifest exceeds the 16 MiB browser limit.');
   try {
     return await file.text();
   } catch (error) {
@@ -219,6 +234,7 @@ async function verifiedSource(files, manifest, attached, previous) {
     if (!file || checked.has(file)) return null;
     checked.add(file);
     try {
+      checkSourceSize(file);
       if (previous?.path !== path || previous.digest !== expected || previous.file.name !== file.name
         || previous.file.size !== file.size || previous.file.lastModified !== file.lastModified) {
         await verifyFile(file, expected, 'source_digest_mismatch', 'This file differs from the original photograph.');
@@ -250,8 +266,9 @@ function validatePreview(receipt, manifest, revision) {
     || receipt.renderer_version !== revision.recipe.renderer_version || receipt.profile !== 'srgb-v1'
     || receipt.source_digest !== manifest.source.identity.digest || !digest(receipt.frame)
     || !digest(receipt.source_fingerprint) || !digest(receipt.digest)
-    || !Number.isSafeInteger(receipt.width) || receipt.width < 1
-    || !Number.isSafeInteger(receipt.height) || receipt.height < 1) {
+    || !Number.isSafeInteger(receipt.width) || receipt.width < 1 || receipt.width > MAX_PREVIEW_EDGE
+    || !Number.isSafeInteger(receipt.height) || receipt.height < 1 || receipt.height > MAX_PREVIEW_EDGE
+    || receipt.width * receipt.height > MAX_PREVIEW_PIXELS) {
     previewError('Its receipt does not match this revision.');
   }
   const frame = manifest.frames[receipt.frame];
@@ -262,14 +279,15 @@ function validatePreview(receipt, manifest, revision) {
     || frame.full_width !== receipt.width || frame.full_height !== receipt.height
     || frame.region?.x !== 0 || frame.region?.y !== 0
     || frame.region?.width !== receipt.width || frame.region?.height !== receipt.height
-    || !object(settings) || settings.region != null) {
+    || !object(settings) || (settings.region != null && !equalValue(settings.region, frame.region))
+    || settings.overlay != null || settings.coverage != null || settings.profile !== 'srgb') {
     previewError('Its full-image frame is unavailable or differs from the receipt.');
   }
 }
 
 function checkPng(bytes, width, height) {
   const data = new DataView(bytes);
-  if (data.byteLength < 24 || data.getUint32(0) !== 0x89504e47 || data.getUint32(4) !== 0x0d0a1a0a
+  if (data.byteLength < 33 || data.getUint32(0) !== 0x89504e47 || data.getUint32(4) !== 0x0d0a1a0a
     || data.getUint32(8) !== 13 || data.getUint32(12) !== 0x49484452
     || data.getUint32(16) !== width || data.getUint32(20) !== height) {
     previewError('Its PNG dimensions differ from the receipt.');
@@ -281,6 +299,7 @@ function projectReader(files, manifest, source) {
     async readSource() {
       if (!source.file) throw source.error;
       try {
+        checkSourceSize(source.file);
         return await verifyFile(source.file, manifest.source.identity.digest, 'source_digest_mismatch',
           'This file differs from the original photograph.');
       } catch (error) {
@@ -292,6 +311,7 @@ function projectReader(files, manifest, source) {
       const file = await files.get(`blobs/${id}`);
       if (!file) fail('blob_missing', `Dependency blob ${id} is missing.`);
       try {
+        checkSize(file, MAX_ASSET_BYTES, 'dependency_size_limit', 'This dependency exceeds the browser input limit.');
         return await verifyFile(file, id, 'blob_digest_mismatch', `Dependency blob ${id} is damaged.`);
       } catch (error) {
         throw accessError(error, 'read_failed', `Could not read dependency blob ${id}.`);
@@ -304,10 +324,12 @@ function projectReader(files, manifest, source) {
       const index = await files.get(`cache/preview-${revisionId}.json`);
       if (!index) fail('preview_missing', 'No native preview is available for this revision.');
       try {
+        checkSize(index, MAX_PREVIEW_RECEIPT_BYTES, 'invalid_preview', 'The native preview receipt exceeds the browser limit.');
         const receipt = parseJson(await index.text(), 'invalid_preview', 'The native preview receipt');
         validatePreview(receipt, manifest, manifest.revisions[revisionId]);
         const file = await files.get(`cache/${receipt.digest}.png`);
         if (!file) fail('preview_missing', `Native preview ${receipt.digest} is missing.`);
+        checkSize(file, MAX_ASSET_BYTES, 'invalid_preview', 'The native preview exceeds the browser input limit.');
         const bytes = await verifyFile(file, receipt.digest, 'preview_digest_mismatch', 'The native preview PNG is damaged.');
         checkPng(bytes, receipt.width, receipt.height);
         return { bytes, receipt };
@@ -325,8 +347,10 @@ function projectSource(source) {
 
 function sameProject(previous, files, manifest) {
   return previous && previous.mode === files.mode && previous.name === files.name
-    && equalValue(previous.manifest.source.identity, manifest.source.identity)
-    && Object.keys(previous.manifest.revisions).some((id) => Object.hasOwn(manifest.revisions, id));
+    && (previous.manifest === manifest || (
+      equalValue(previous.manifest.source.identity, manifest.source.identity)
+      && Object.keys(previous.manifest.revisions).some((id) => Object.hasOwn(manifest.revisions, id))
+    ));
 }
 
 async function sameFolder(a, b) {
@@ -432,7 +456,8 @@ export class ProjectStorage {
           fail('permission_denied', 'Read access to the folder is unavailable.');
         }
         const raw = await readManifest(files);
-        const manifest = validateManifest(parseJson(raw, 'invalid_manifest', 'The project manifest'));
+        const manifest = raw === previous?.manifestText ? previous.manifest
+          : validateManifest(parseJson(raw, 'invalid_manifest', 'The project manifest'));
         const same = sameLocation && sameProject(previous, files, manifest);
         let source = await verifiedSource(files, manifest, same ? this.#attached : null,
           same && files === this.#files ? this.#verified : null);
@@ -445,7 +470,9 @@ export class ProjectStorage {
           source = { file, attached: true, name: file.name };
         }
         const lastRead = new Date();
-        const revisions = Object.keys(manifest.revisions);
+        const addedRevisionIds = same && previous.manifest !== manifest
+          ? Object.keys(manifest.revisions).filter((id) => !Object.hasOwn(previous.manifest.revisions, id))
+          : [];
         this.#project = {
           key: same ? previous.key : `project-${++nextProjectKey}`,
           mode: files.mode,
@@ -455,7 +482,7 @@ export class ProjectStorage {
           reader: projectReader(files, manifest, source),
           source: projectSource(source),
           lastRead,
-          addedRevisionIds: same ? revisions.filter((id) => !Object.hasOwn(previous.manifest.revisions, id)) : [],
+          addedRevisionIds,
           previousHead: same ? previous.manifest.head : null,
         };
         this.#status = { state: 'ready', lastRead };
@@ -552,6 +579,7 @@ export class ProjectStorage {
     if (!project) fail('document_not_found', 'Open a project before choosing its original photograph.');
     const { digest: expected } = project.manifest.source.identity;
     try {
+      checkSourceSize(file);
       await verifyFile(file, expected, 'source_digest_mismatch', 'This file differs from the original photograph.');
     } catch (error) {
       throw accessError(error, 'source_unavailable', 'Could not read the original photograph.');
