@@ -131,6 +131,26 @@ pub struct RevisionResult {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
+pub struct ApplyResult {
+    pub document: PathBuf,
+    pub revision: Revision,
+    /// Advisory warnings about the candidate recipe.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<ApplyWarning>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum ApplyWarning {
+    CloneSampleGradeMismatch {
+        node_id: String,
+        field: &'static str,
+        sample_revision: String,
+        message: &'static str,
+    },
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct MaskResult {
     pub document: PathBuf,
     pub mask: Mask,

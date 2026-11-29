@@ -95,6 +95,10 @@ Use the frame ID from the preview on which you chose the region. Coordinates are
 - For a point-guided selection, call `segment` with the observed revision, frame ID, an available model ID, an idempotency key and foreground points in `positive_points`. Supply `negative_points` for background when needed. Reuse the key for an identical retry and use a fresh key for changed prompts. Choose a returned ID from `mask_ids`.
 - Render the mask as an overlay to check its boundaries, then attach its ID to an edit node using the node's `mask` field. If the frame is incompatible, render the target revision again and select points in the new frame.
 
+## Sample a clone donor
+
+Set `clone.params.sample_revision` to `"upstream"` to sample the candidate immediately before the clone, including its Light-stage grade. A retained revision ID supplies that revision's developed working color. If `apply` returns `clone_sample_grade_mismatch`, the repair may differ from its graded surroundings. Switch to `"upstream"` or pin a revision with the intended donor colors, then inspect the repair and its surroundings.
+
 ## Warm the highlights
 
 Call `discover` with `{}` for the current renderer's intent recipes, or pass the document, target revision and desired intent. The CLI command is `quanta discover --json -` and the MCP tool is `quanta_discover`.

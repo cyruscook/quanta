@@ -209,7 +209,7 @@ pub(crate) fn adjustment_schema(kind: &str) -> Option<OperationSchema> {
                 ),
                 structured(
                     "sample_revision",
-                    "retained revision ID or upstream for pixels immediately before this node",
+                    "retained revision ID for its developed working RGB or upstream for current pixels immediately before this node",
                     ParameterType::Text,
                     None,
                 ),

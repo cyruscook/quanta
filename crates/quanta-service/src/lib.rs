@@ -117,7 +117,7 @@ impl Service {
             Command::Open => to_json(self.open(parse(body)?)?),
             Command::Describe => to_json(self.describe(parse(body)?)?),
             Command::Discover => to_json(self.discover(parse(body)?)?),
-            Command::Apply => to_json(self.apply(parse(body)?)?),
+            Command::Apply => to_json(self.apply_with_warnings(parse(body)?)?),
             Command::Mask => to_json(self.mask(parse(body)?)?),
             Command::Segment => to_json(self.segment(parse(body)?)?),
             Command::Render => to_json(self.render(parse(body)?)?),
@@ -300,18 +300,30 @@ impl Service {
     }
 
     pub fn apply(&self, request: ApplyRequest) -> Result<RevisionResult> {
+        let applied = self.apply_with_warnings(request)?;
+        Ok(RevisionResult {
+            document: applied.document,
+            revision: applied.revision,
+        })
+    }
+
+    pub fn apply_with_warnings(&self, request: ApplyRequest) -> Result<ApplyResult> {
         let (store, manifest) = self.open_snapshot(&request.document)?;
         store.verify_source_from(&manifest)?;
         let recipe = &manifest.revision(&request.base_revision)?.recipe;
         recipe.require_renderer()?;
         let mut edits = request.edits;
         retouch::resolve_edit_frames(&manifest, &request.base_revision, &mut edits)?;
-        let revision = store.apply_checked(
-            &request.base_revision,
-            &edits,
-            quanta_render::validate_geometry,
-        )?;
-        Ok(revision_result(&store, revision))
+        let (revision, warnings) =
+            store.apply_checked_with(&request.base_revision, &edits, |manifest, recipe| {
+                quanta_render::validate_geometry(recipe)?;
+                Ok(retouch::clone_grade_warnings(manifest, recipe))
+            })?;
+        Ok(ApplyResult {
+            document: store.root().to_path_buf(),
+            revision,
+            warnings,
+        })
     }
 
     pub fn save(&self, request: SaveRequest) -> Result<RevisionResult> {
