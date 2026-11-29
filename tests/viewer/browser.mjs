@@ -158,9 +158,11 @@ async function watch(context, url) {
   return () => {
     for (const request of requests) {
       if (/^(data|blob):/.test(request.url)) continue;
-      assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
       assert.equal(request.method, 'GET');
       assert.equal(request.hasBody, false);
+      // Edge opens its internal downloads UI after a successful image export.
+      if (new URL(request.url).protocol === 'edge:') continue;
+      assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
       assert.match(request.url.slice(url.length), /^(?:|(?:wasm\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
     }
     assert.deepEqual(errors, []);
