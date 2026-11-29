@@ -44,7 +44,7 @@ Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tool
 
 ## Qualify a release
 
-Install the checksum-verified historical renderer and set `QUANTA_RENDERER_0_0_1` to its absolute path. Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The suite exercises both transports, historical replay, the large camera corpus, mask quality, encoded exports, parser limits and resource budgets. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
+Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables, and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
 
 ## Documentation
 
