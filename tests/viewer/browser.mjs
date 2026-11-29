@@ -400,8 +400,7 @@ async function verifyCopy(page, readClipboard, project) {
   assert.equal(await readClipboard(), project.selected);
 }
 
-async function verifyExport(page, project, options, directory, initialDimensions) {
-  const { revision = project.selected, ...encoding } = options;
+async function verifyExport(page, project, encoding, directory, { revision = project.selected, initialDimensions } = {}) {
   const { format, profile = 'srgb', bit_depth = 8, alpha_handling = 'auto',
     compression = 'auto', metadata = 'color_only', jpeg_quality = 90 } = encoding;
   await page.locator('#show-export').click();
@@ -604,7 +603,7 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     await verifyCopy(page, readClipboard, project);
     await page.locator('#view-a').click();
     await frame(page, project.saved);
-    await settledFit(page);
+    if (!project.mask) await settledFit(page);
     const encodings = project.mask
       ? [{ format: 'png', bit_depth: 16, compression: 'high' },
         { format: 'tiff', profile: 'linear_srgb', bit_depth: 16, compression: 'deflate' }]
@@ -614,11 +613,11 @@ async function snapshotFlow(browser, capability, url, project, location, screens
       metrics.exports.push(await verifyExport(page, project, encoding, location));
     }
     if (project.changedGeometry) {
-      metrics.croppedExport = await verifyExport(page, project, {
-        format: 'png', revision: project.changedGeometry,
-      }, location, metrics.exports[0]);
-      assert.deepEqual({ width: metrics.croppedExport.width, height: metrics.croppedExport.height },
-        { width: 240, height: 190 });
+      metrics.croppedExport = await verifyExport(page, project, { format: 'png' }, location, {
+        revision: project.changedGeometry, initialDimensions: metrics.exports[0],
+      });
+      assert.equal(metrics.croppedExport.width, 240);
+      assert.equal(metrics.croppedExport.height, 190);
       await matches(page, '#id-b', `^${project.selected.slice(0, 7)}$`);
       await frame(page, project.saved);
     }
