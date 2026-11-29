@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+hex.workspace = true
 percent-encoding = "2.3"
 quanta-core = { path = "../quanta-core" }
 quanta-io = { path = "../quanta-io" }
@@ -15,4 +16,8 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error = "0.1"
+sha2.workspace = true
 tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

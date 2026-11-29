@@ -16,6 +16,9 @@ fn main() -> ExitCode {
         println!("{USAGE}\n");
         println!("Read one command request as JSON from standard input.");
         println!("Use --schemas to print the command, operation, and intent recipe catalog.");
+        println!(
+            "Use quanta cache stats, verify, prune [--dry-run], or clear to manage the private action cache."
+        );
         for command in Command::ALL {
             println!("  {:<12} {}", command.name(), command.description());
         }
@@ -48,6 +51,22 @@ fn main() -> ExitCode {
 }
 
 fn execute(args: &[std::ffi::OsString]) -> Result<Value, Error> {
+    if let [command, action, flags @ ..] = args
+        && command == "cache"
+    {
+        let dry_run = match flags {
+            [] => false,
+            [flag] if flag == "--dry-run" => true,
+            _ => {
+                return Err(Error::new(
+                    "invalid_request",
+                    "Use cache stats, verify, prune [--dry-run], or clear",
+                )
+                .field("arguments"));
+            }
+        };
+        return Service::new().cache_control(action.to_str().unwrap_or_default(), dry_run);
+    }
     let [command, flag, input] = args else {
         return Err(Error::new("invalid_request", USAGE).field("arguments"));
     };
@@ -67,5 +86,5 @@ fn execute(args: &[std::ffi::OsString]) -> Result<Value, Error> {
         )
         .field("json")
     })?;
-    Service::new().execute(command, request)
+    Service::one_shot().execute(command, request)
 }

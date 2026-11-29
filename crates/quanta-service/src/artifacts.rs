@@ -1,62 +1,148 @@
 use std::{
     fs,
-    io::Write,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
+    time::Instant,
 };
 
-use quanta_core::{Error, Frame, Result, sha256};
-use quanta_io::ExportOptions;
-use quanta_render::{OutputProfile, PIXEL_FORMAT, Rendered, write_packed_pixels};
+use quanta_core::{Error, Frame, Result, digest_json, sha256};
+use quanta_io::{ExportFormat, ExportOptions, encoder_version};
+use quanta_render::{OutputProfile, PIXEL_FORMAT, Rendered, pixel_digest, write_packed_pixels};
+use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
-use crate::{PixelArtifact, PreviewArtifact};
+use crate::{
+    PixelArtifact, PreviewArtifact,
+    evaluation::{Engine, MAX_ENCODED_CACHE_BYTES},
+    trace,
+};
 
 pub fn pixels(document: &Path, rendered: &Rendered) -> Result<PixelArtifact> {
     let digest = &rendered.pixel_digest;
     Ok(PixelArtifact {
-        path: artifact(document, digest, PIXEL_FORMAT, |writer| {
-            write_packed_pixels(&rendered.pixels, writer)
-        })?,
+        path: artifact(
+            document,
+            digest,
+            PIXEL_FORMAT,
+            rendered.pixels.len() as u64 * 16,
+            |writer| write_packed_pixels(&rendered.pixels, writer),
+        )?,
         digest: digest.clone(),
         format: PIXEL_FORMAT,
     })
 }
 
 pub fn output_preview(
+    engine: &Engine,
     document: &Path,
     frame: &Frame,
     pixels: &[[f32; 4]],
+    pixel_digest: &str,
     profile: OutputProfile,
 ) -> Result<Option<PreviewArtifact>> {
-    let mut converted;
-    let values = match profile {
-        OutputProfile::Srgb => pixels,
-        OutputProfile::LinearSrgb => {
-            converted = pixels.to_vec();
-            for pixel in &mut converted {
-                for value in &mut pixel[..3] {
-                    *value = linear_to_srgb(*value);
-                }
+    if profile == OutputProfile::Working {
+        return Ok(None);
+    }
+    let key = digest_json(&(
+        "native-preview-v1",
+        encoder_version(ExportFormat::Png),
+        frame.width,
+        frame.height,
+        pixel_digest,
+        profile,
+    ));
+    let disk_safe = engine.disk.outside(document);
+    let bytes = engine.encoded.get_or_compute(
+        &key,
+        || {
+            if disk_safe
+                && let Some(bytes) =
+                    engine
+                        .disk
+                        .read(&key, MAX_ENCODED_CACHE_BYTES, |reader, len| {
+                            let bytes = read_encoded(reader, len)?;
+                            if !matches_png(&bytes, frame) {
+                                return Err(io::ErrorKind::InvalidData.into());
+                            }
+                            Ok(bytes)
+                        })
+            {
+                return Ok(bytes);
             }
-            &converted
-        }
-        OutputProfile::Working => return Ok(None),
-    };
-    preview(document, frame, values).map(Some)
-}
-
-pub fn preview(document: &Path, frame: &Frame, pixels: &[[f32; 4]]) -> Result<PreviewArtifact> {
-    let bytes = quanta_io::encode(frame.width, frame.height, pixels, &ExportOptions::default())?;
+            let start = Instant::now();
+            let mut converted;
+            let values = if profile == OutputProfile::LinearSrgb {
+                converted = pixels.to_vec();
+                for pixel in &mut converted {
+                    for value in &mut pixel[..3] {
+                        *value = linear_to_srgb(*value);
+                    }
+                }
+                &converted
+            } else {
+                pixels
+            };
+            let bytes =
+                quanta_io::encode(frame.width, frame.height, values, &ExportOptions::default())?;
+            trace::record(|trace| {
+                trace.encodes += 1;
+                trace.encode_us += trace::micros(start.elapsed());
+            });
+            if disk_safe && bytes.len() as u64 <= MAX_ENCODED_CACHE_BYTES {
+                engine
+                    .disk
+                    .write(&key, bytes.len() as u64, |writer| writer.write_all(&bytes));
+            }
+            Ok(bytes)
+        },
+        |bytes| bytes.capacity() + 128,
+    )?;
     let digest = sha256(&bytes);
-    Ok(PreviewArtifact {
-        path: artifact(document, &digest, "png", |writer| writer.write_all(&bytes))?,
+    Ok(Some(PreviewArtifact {
+        path: artifact(document, &digest, "png", bytes.len() as u64, |writer| {
+            writer.write_all(&bytes)
+        })?,
         digest,
         mime_type: "image/png",
         width: frame.width,
         height: frame.height,
         profile: "srgb-v1",
         frame: frame.id.clone(),
-    })
+    }))
+}
+
+pub fn preview(
+    engine: &Engine,
+    document: &Path,
+    frame: &Frame,
+    pixels: &[[f32; 4]],
+) -> Result<PreviewArtifact> {
+    output_preview(
+        engine,
+        document,
+        frame,
+        pixels,
+        &pixel_digest(pixels),
+        OutputProfile::Srgb,
+    )
+    .map(Option::unwrap)
+}
+
+pub(crate) fn read_encoded(reader: &mut dyn Read, len: u64) -> io::Result<Vec<u8>> {
+    let capacity = usize::try_from(len).map_err(|_| io::ErrorKind::InvalidData)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(capacity)
+        .map_err(|_| io::ErrorKind::OutOfMemory)?;
+    reader.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn matches_png(bytes: &[u8], frame: &Frame) -> bool {
+    bytes.get(..16) == Some(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+        && bytes.get(16..20) == Some(&frame.width.to_be_bytes())
+        && bytes.get(20..24) == Some(&frame.height.to_be_bytes())
+        && bytes.get(24..26) == Some(&[8, 6])
 }
 
 /// Publish the receipt after the PNG and its manifest frame are both readable.
@@ -93,10 +179,15 @@ pub fn index_preview(
     if !fs::symlink_metadata(&cache).map_err(cache_error)?.is_dir() {
         return Err(cache_error("Invalid preview cache directory"));
     }
+    let bytes = serde_json::to_vec(&receipt).map_err(cache_error)?;
+    let path = cache.join(format!("preview-{}.json", frame.revision));
+    if matches_digest(&path, &sha256(&bytes), bytes.len() as u64) {
+        trace::record(|trace| trace.artifact_dedup += 1);
+        return Ok(());
+    }
     let mut temp = NamedTempFile::new_in(&cache).map_err(cache_error)?;
-    serde_json::to_writer(temp.as_file_mut(), &receipt).map_err(cache_error)?;
-    temp.persist(cache.join(format!("preview-{}.json", frame.revision)))
-        .map_err(cache_error)?;
+    temp.write_all(&bytes).map_err(cache_error)?;
+    temp.persist(path).map_err(cache_error)?;
     Ok(())
 }
 
@@ -104,6 +195,7 @@ fn artifact(
     document: &Path,
     digest: &str,
     suffix: &str,
+    bytes: u64,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> Result<PathBuf> {
     let cache = document.join("cache");
@@ -114,10 +206,47 @@ fn artifact(
         ));
     }
     let path = cache.join(format!("{digest}.{suffix}"));
+    if matches_digest(&path, digest, bytes) {
+        trace::record(|trace| trace.artifact_dedup += 1);
+        return Ok(path);
+    }
     let mut temp = NamedTempFile::new_in(&cache).map_err(cache_error)?;
     write(temp.as_file_mut()).map_err(cache_error)?;
-    temp.persist(&path).map_err(cache_error)?;
+    match temp.persist_noclobber(&path) {
+        Ok(_) => {}
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+            if matches_digest(&path, digest, bytes) {
+                trace::record(|trace| trace.artifact_dedup += 1);
+            } else {
+                // A stale or imported file may occupy the right name with unrelated bytes.
+                error.file.persist(&path).map_err(cache_error)?;
+            }
+        }
+        Err(error) => return Err(cache_error(error.error)),
+    }
     Ok(path)
+}
+
+fn matches_digest(path: &Path, digest: &str, length: u64) -> bool {
+    if !fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == length)
+    {
+        return false;
+    }
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut file = file.take(length + 1);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return format!("{:x}", hasher.finalize()) == digest,
+            Ok(count) => hasher.update(&buffer[..count]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
 }
 
 fn linear_to_srgb(value: f32) -> f32 {

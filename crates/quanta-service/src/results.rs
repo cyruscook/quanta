@@ -3,13 +3,13 @@ use std::{collections::BTreeMap, path::PathBuf};
 use quanta_core::{Error, Frame, Mask, OperationSchema, ResolvedPlan, Revision, Source};
 use quanta_io::ExportReceipt;
 use quanta_ml::Model;
-use quanta_render::{Comparison, Measurement, RenderSettings};
+use quanta_render::{Comparison, ExecutionGraph, Measurement, PhysicalPlan, RenderSettings};
 use quanta_store::InferenceRecord;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{CompareMode, PhotographicIntent};
+use crate::{CompareMode, PhotographicIntent, SourceMode};
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct ReviewLinkResult {
@@ -33,6 +33,9 @@ pub struct DescribeResult {
     pub document: PathBuf,
     pub manifest_version: u32,
     pub source: Source,
+    pub source_mode: SourceMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linked_locator: Option<PathBuf>,
     /// Saved head, which may differ from the selected revision.
     pub head: String,
     /// Selected revision and its recipe, including ordered editable operation nodes.
@@ -53,6 +56,33 @@ pub struct DescribeResult {
     pub model_discovery_error: Option<quanta_core::Error>,
     pub codec_support: Value,
     pub lens_calibrations: Vec<quanta_core::LensCalibration>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct DocumentSnapshotResult {
+    pub document: PathBuf,
+    pub manifest_version: u32,
+    pub head: String,
+    pub source_mode: SourceMode,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct VerifyResult {
+    pub document: PathBuf,
+    #[serde(flatten)]
+    pub verification: quanta_store::Verification,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct ExplainResult {
+    pub frame: Frame,
+    pub settings: RenderSettings,
+    pub graph: ExecutionGraph,
+    pub physical_plan: PhysicalPlan,
+    pub action_key: String,
+    pub memory_cache: bool,
+    pub disk_cache: bool,
+    pub reference_path: bool,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
@@ -101,46 +131,6 @@ pub struct RevisionResult {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-pub struct MigrateResult {
-    pub document: PathBuf,
-    pub revision: Revision,
-    pub report: MigrationReport,
-}
-
-#[derive(Debug, JsonSchema, Serialize)]
-pub struct MigrationReport {
-    pub baseline_revision: String,
-    pub baseline_renderer_version: String,
-    pub candidate_renderer_version: String,
-    pub baseline_pixel_digest: String,
-    pub candidate_pixel_digest: String,
-    pub pixel_identical: bool,
-    pub comparison: Comparison,
-    pub measurements: MigrationMeasurements,
-}
-
-#[derive(Debug, JsonSchema, Serialize)]
-pub struct MigrationMeasurements {
-    pub units: &'static str,
-    pub stage: &'static str,
-    pub threshold: f64,
-    pub before_weight: f64,
-    pub after_weight: f64,
-    pub channels: [MigrationChannel; 3],
-}
-
-#[derive(Debug, JsonSchema, Serialize)]
-pub struct MigrationChannel {
-    pub channel: &'static str,
-    pub before_mean: Option<f64>,
-    pub after_mean: Option<f64>,
-    pub mean_difference: Option<f64>,
-    pub before_clipped_weight: f64,
-    pub after_clipped_weight: f64,
-    pub clipped_weight_difference: f64,
-}
-
-#[derive(Debug, JsonSchema, Serialize)]
 pub struct MaskResult {
     pub document: PathBuf,
     pub mask: Mask,
@@ -180,7 +170,8 @@ pub struct RenderResult {
     pub frame: Frame,
     pub settings: RenderSettings,
     pub pixel_digest: String,
-    pub pixels: PixelArtifact,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixels: Option<PixelArtifact>,
     pub preview: Option<PreviewArtifact>,
 }
 

@@ -1,14 +1,17 @@
+mod action_cache;
 mod artifacts;
 mod command;
 mod compare;
 mod discover;
+mod evaluation;
 mod export;
-mod migration;
 mod requests;
 mod results;
 mod retouch;
 mod review_link;
+mod schedule;
 mod segment;
+mod trace;
 
 pub use command::Command;
 pub use quanta_core::{Error, Result};
@@ -16,39 +19,105 @@ pub use requests::*;
 pub use results::*;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
     fs,
+    io::Read,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use quanta_core::{
-    Frame, MaskKind, RENDERER_VERSION, Recipe, Revision, Source, SourceIdentity,
-    available_operations_for_renderer, operation_masks, operation_schema_for_renderer, sha256,
+    Frame, MaskKind, Recipe, Revision, Source, SourceIdentity, available_operations_for_renderer,
+    operation_schema_for_renderer, sha256,
 };
-use quanta_io::DecodedImage;
-use quanta_render::{
-    MaskResources, MeasureStage, OutputProfile, RenderSpec, Rendered, create_mask,
-};
-use quanta_store::{Manifest, Store};
+use quanta_render::{MeasureStage, OutputProfile, RenderSpec, create_mask};
+use quanta_store::{Manifest, SourceStorage, Store};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 #[derive(Clone, Debug, Default)]
-pub struct Service;
+pub struct Service {
+    engine: Arc<evaluation::Engine>,
+    inference: Arc<quanta_ml::WorkerPool>,
+    cancellation: schedule::Cancellation,
+    linked_source: Option<PathBuf>,
+}
 
 impl Service {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    pub fn one_shot() -> Self {
+        Self {
+            engine: Arc::new(evaluation::Engine::new(false)),
+            inference: Arc::default(),
+            linked_source: None,
+            cancellation: schedule::Cancellation::default(),
+        }
     }
 
     pub fn execute(&self, command: Command, body: Value) -> Result<Value> {
+        trace::command(command.name(), || self.execute_request(command, body))
+    }
+
+    fn execute_request(&self, command: Command, mut body: Value) -> Result<Value> {
         command.require_known_fields(&body)?;
+        if let Some(path) = body
+            .as_object_mut()
+            .and_then(|body| body.remove("linked_source"))
+        {
+            let Some(path) = path.as_str() else {
+                return Err(
+                    Error::new("invalid_request", "Linked source must be a path")
+                        .field("linked_source"),
+                );
+            };
+            return self
+                .with_linked_source(PathBuf::from(path))
+                .execute_command(command, body);
+        }
+        self.execute_command(command, body)
+    }
+
+    pub fn with_request_cancellation(
+        &self,
+        is_cancelled: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let mut service = self.clone();
+        service.cancellation = schedule::Cancellation::new(is_cancelled);
+        service
+    }
+
+    pub fn with_linked_source(&self, source: PathBuf) -> Self {
+        let mut service = self.clone();
+        service.linked_source = Some(source);
+        service
+    }
+
+    fn open_store(&self, document: &Path) -> Result<Store> {
+        self.open_snapshot(document).map(|(store, _)| store)
+    }
+
+    fn open_snapshot(&self, document: &Path) -> Result<(Store, Manifest)> {
+        let (store, manifest) = Store::open_snapshot(document)?;
+        Ok((self.authorize_source(store, &manifest)?, manifest))
+    }
+
+    fn authorize_source(&self, store: Store, manifest: &Manifest) -> Result<Store> {
+        if matches!(manifest.source_storage, SourceStorage::Linked { .. })
+            && let Some(source) = &self.linked_source
+        {
+            return store.authorize_linked_source(source);
+        }
+        Ok(store)
+    }
+
+    fn execute_command(&self, command: Command, body: Value) -> Result<Value> {
         match command {
             Command::Open => to_json(self.open(parse(body)?)?),
             Command::Describe => to_json(self.describe(parse(body)?)?),
             Command::Discover => to_json(self.discover(parse(body)?)?),
             Command::Apply => to_json(self.apply(parse(body)?)?),
-            Command::Migrate => to_json(self.migrate(parse(body)?)?),
             Command::Mask => to_json(self.mask(parse(body)?)?),
             Command::Segment => to_json(self.segment(parse(body)?)?),
             Command::Render => to_json(self.render(parse(body)?)?),
@@ -58,13 +127,33 @@ impl Service {
             Command::Label => to_json(self.label(parse(body)?)?),
             Command::Export => to_json(self.export(parse(body)?)?),
             Command::ReviewLink => to_json(self.review_link(parse(body)?)?),
+            Command::Verify => to_json(self.verify(parse(body)?)?),
+            Command::Explain => to_json(self.explain(parse(body)?)?),
+            Command::Backup | Command::Restore => to_json(self.snapshot(parse(body)?)?),
         }
     }
 
+    pub fn cache_control(&self, action: &str, dry_run: bool) -> Result<Value> {
+        let report = match (action, dry_run) {
+            ("stats", false) => self.engine.disk.stats(false),
+            ("verify", false) => self.engine.disk.stats(true),
+            ("prune", _) => self.engine.disk.prune(dry_run, false),
+            ("clear", false) => self.engine.disk.prune(false, true),
+            _ => {
+                return Err(Error::new(
+                    "invalid_request",
+                    "Use cache stats, verify, prune [--dry-run], or clear",
+                )
+                .field("arguments"));
+            }
+        }
+        .map_err(|error| Error::new("cache_io", error.to_string()))?;
+        to_json(report)
+    }
+
     pub fn open(&self, request: OpenRequest) -> Result<DescribeResult> {
-        let store = match Store::open(&request.document) {
-            Ok(store) => {
-                let manifest = store.read()?;
+        let (store, manifest) = match Store::open_snapshot(&request.document) {
+            Ok((mut store, mut manifest)) => {
                 if request
                     .plane
                     .is_some_and(|plane| plane != manifest.source.identity.plane)
@@ -76,27 +165,59 @@ impl Service {
                 {
                     return Err(open_interpretation_error("interpretation"));
                 }
-                if request.source.is_some() {
-                    return Err(Error::new(
-                        "invalid_request",
-                        "A source path is only accepted when creating a project",
-                    )
-                    .field("source"));
+                match (
+                    &manifest.source_storage,
+                    request.relink,
+                    request.source.as_deref(),
+                ) {
+                    (SourceStorage::Managed { .. }, true, _)
+                    | (SourceStorage::Managed { .. }, _, Some(_)) => {
+                        return Err(Error::new(
+                            "invalid_request",
+                            "An embedded source is fixed when the project is created",
+                        )
+                        .field("source"));
+                    }
+                    (SourceStorage::Linked { .. }, true, Some(source)) => {
+                        let source = canonical_source(source)?;
+                        require_source_outside_managed_paths(store.root(), &source)?;
+                        manifest = store.relink(&source)?;
+                        store = store.authorize_linked_source(&source)?;
+                    }
+                    (SourceStorage::Linked { .. }, true, None) => {
+                        return Err(Error::new(
+                            "invalid_request",
+                            "Relinking requires the source path",
+                        )
+                        .field("source"));
+                    }
+                    (SourceStorage::Linked { .. }, false, source) => {
+                        if let Some(source) = source.or(self.linked_source.as_deref()) {
+                            store = store.authorize_linked_source(source)?;
+                        }
+                    }
+                    (SourceStorage::Managed { .. }, false, None) => {}
                 }
-                store.read_source(&manifest.source)?;
-                store
+                store.verify_source_from(&manifest)?;
+                (store, manifest)
             }
-            Err(error) if error.code == "document_not_found" => {
+            Err(error) if error.code == "document_not_found" && !request.relink => {
                 let source = request.source.ok_or(error)?;
                 let path = canonical_source(&source)?;
                 if let Ok(document) = request.document.canonicalize() {
                     require_source_outside_managed_paths(&document, &path)?;
                 }
+                let _reservation = self.engine.reserve_import(&self.cancellation)?;
                 let bytes = read_source(&path)?;
-                let decoded =
-                    quanta_io::decode(&bytes, request.plane, request.interpretation.as_deref())?;
+                let source_digest = sha256(&bytes);
+                let decoded = self.engine.decode(
+                    &bytes,
+                    &source_digest,
+                    request.plane,
+                    request.interpretation.as_deref(),
+                )?;
                 let identity = SourceIdentity {
-                    digest: sha256(&bytes),
+                    digest: source_digest,
                     plane: decoded.info.plane,
                     interpretation: decoded.info.interpretation.clone(),
                 };
@@ -107,17 +228,63 @@ impl Service {
                 let source = Source {
                     identity,
                     interpretation_override: request.interpretation,
-                    metadata: to_json(decoded.info)?,
+                    metadata: to_json(&decoded.info)?,
                 };
-                Store::create(&request.document, source, &bytes, recipe)?
+                let storage = match request.source_mode {
+                    SourceMode::Managed => SourceStorage::Managed {
+                        byte_length: Some(bytes.len() as u64),
+                        provenance: Some(path),
+                    },
+                    SourceMode::Linked => SourceStorage::Linked { locator: path },
+                };
+                let store =
+                    Store::create_with_storage(&request.document, source, &bytes, recipe, storage)?;
+                let manifest = store.read()?;
+                (store, manifest)
             }
             Err(error) => return Err(error),
         };
-        describe_store(&store, None, None)
+        describe_store(&store, manifest, None, None)
+    }
+
+    pub fn verify(&self, request: VerifyRequest) -> Result<VerifyResult> {
+        let store = self.open_store(&request.document)?;
+        Ok(VerifyResult {
+            document: store.root().to_path_buf(),
+            verification: store.verify()?,
+        })
+    }
+
+    pub fn explain(&self, request: ExplainRequest) -> Result<ExplainResult> {
+        let (store, manifest) = self.open_snapshot(&request.document)?;
+        self.evaluation(
+            &store,
+            &manifest,
+            &[&request.revision],
+            &request.settings,
+            None,
+        )?
+        .explain(&request.revision, &request.settings)
+    }
+
+    pub fn snapshot(&self, request: DocumentSnapshotRequest) -> Result<DocumentSnapshotResult> {
+        let store = self.open_store(&request.document)?;
+        let snapshot = store.snapshot_with_reviews(
+            &request.destination,
+            request.bundle_source,
+            &request.review_revisions,
+        )?;
+        let manifest = snapshot.read()?;
+        Ok(DocumentSnapshotResult {
+            document: snapshot.root().to_path_buf(),
+            manifest_version: manifest.version,
+            source_mode: source_mode(&manifest.source_storage),
+            head: manifest.head,
+        })
     }
 
     pub fn describe(&self, request: DescribeRequest) -> Result<DescribeResult> {
-        let store = Store::open(&request.document)?;
+        let (store, manifest) = Store::open_snapshot(&request.document)?;
         let operation = match request.operation.as_deref() {
             Some(kind) => Some((kind, request.version.unwrap_or(1))),
             None if request.version.is_some() => {
@@ -129,23 +296,13 @@ impl Service {
             }
             None => None,
         };
-        describe_store(&store, request.revision.as_deref(), operation)
+        describe_store(&store, manifest, request.revision.as_deref(), operation)
     }
 
     pub fn apply(&self, request: ApplyRequest) -> Result<RevisionResult> {
-        let store = Store::open(&request.document)?;
-        let manifest = store.read()?;
-        store.read_source(&manifest.source)?;
+        let (store, manifest) = self.open_snapshot(&request.document)?;
+        store.verify_source_from(&manifest)?;
         let recipe = &manifest.revision(&request.base_revision)?.recipe;
-        if recipe.renderer_version != RENDERER_VERSION && recipe.renderer_available() {
-            return Err(Error::new(
-                "migration_required",
-                "Create a candidate with the active renderer before editing this historical revision",
-            )
-            .field("base_revision")
-            .detail("revision", request.base_revision)
-            .detail("required_renderer_version", recipe.renderer_version.as_str()));
-        }
         recipe.require_renderer()?;
         let mut edits = request.edits;
         retouch::resolve_edit_frames(&manifest, &request.base_revision, &mut edits)?;
@@ -155,21 +312,6 @@ impl Service {
             quanta_render::validate_geometry,
         )?;
         Ok(revision_result(&store, revision))
-    }
-
-    pub fn migrate(&self, request: MigrateRequest) -> Result<MigrateResult> {
-        let store = Store::open(&request.document)?;
-        store.read_source(&store.read()?.source)?;
-        let (revision, report) =
-            store.with_migration(&request.base_revision, |manifest, candidate| {
-                quanta_render::validate_geometry(&candidate.recipe)?;
-                migration::report(&store, manifest, &request.base_revision, candidate)
-            })?;
-        Ok(MigrateResult {
-            document: store.root().to_path_buf(),
-            revision,
-            report,
-        })
     }
 
     pub fn save(&self, request: SaveRequest) -> Result<RevisionResult> {
@@ -185,9 +327,9 @@ impl Service {
     }
 
     pub fn mask(&self, request: MaskRequest) -> Result<MaskResult> {
-        let store = Store::open(&request.document)?;
+        let (store, manifest) = self.open_snapshot(&request.document)?;
         let document = store.root().to_path_buf();
-        store.read_source(&store.read()?.source)?;
+        store.verify_source_from(&manifest)?;
         let mask = store.transact(|manifest| {
             let frame = manifest.frame(&request.frame)?;
             validate_mask_geometry(manifest, frame, &request.geometry)?;
@@ -199,18 +341,45 @@ impl Service {
     }
 
     pub fn render(&self, request: RenderRequest) -> Result<RenderResult> {
-        let store = Store::open(&request.document)?;
+        let (want_pixels, want_preview) = render_targets(request.targets.as_deref())?;
+        if request.targets.is_some()
+            && want_preview
+            && request.settings.profile == OutputProfile::Working
+        {
+            return Err(
+                Error::new("invalid_request", "Preview requires an output profile")
+                    .field("profile"),
+            );
+        }
+        let (store, manifest) = self.open_snapshot(&request.document)?;
         let document = store.root().to_path_buf();
-        let manifest = store.read()?;
-        let rendered = render_revision(&store, &manifest, &request.revision, &request.settings)?;
-        let pixels = artifacts::pixels(&document, &rendered)?;
-        let preview = artifacts::output_preview(
-            &document,
-            &rendered.frame,
-            &rendered.pixels,
-            request.settings.profile,
+        let context = self.evaluation_for(
+            &store,
+            &manifest,
+            &[&request.revision],
+            &request.settings,
+            None,
+            evaluation::Work::Render {
+                preview: want_preview,
+            },
         )?;
-        persist_frame(&store, &rendered.frame, &request.settings)?;
+        let rendered = context.render(&request.revision, &request.settings)?;
+        let pixels = want_pixels
+            .then(|| artifacts::pixels(&document, &rendered))
+            .transpose()?;
+        let preview = if want_preview {
+            artifacts::output_preview(
+                &self.engine,
+                &document,
+                &rendered.frame,
+                &rendered.pixels,
+                &rendered.pixel_digest,
+                request.settings.profile,
+            )?
+        } else {
+            None
+        };
+        persist_frame(&store, &manifest, &rendered.frame, &request.settings)?;
         if let Some(preview) = &preview
             && request.settings.region.is_none()
             && request.settings.overlay.is_none()
@@ -227,62 +396,117 @@ impl Service {
         Ok(RenderResult {
             document,
             revision: request.revision,
-            frame: rendered.frame,
-            settings: rendered.settings,
-            pixel_digest: rendered.pixel_digest,
+            frame: rendered.frame.clone(),
+            settings: rendered.settings.clone(),
+            pixel_digest: rendered.pixel_digest.clone(),
             pixels,
             preview,
         })
     }
 
     pub fn measure(&self, mut request: MeasureRequest) -> Result<MeasureResult> {
-        match request.measurement.stage {
-            MeasureStage::Working => request.settings.profile = OutputProfile::Working,
-            MeasureStage::Output if request.settings.profile == OutputProfile::Working => {
+        if request.frame.is_none() && request.measurement.stage == MeasureStage::Working {
+            request.settings.profile = OutputProfile::Working;
+        }
+        if request.frame.is_none()
+            && request.measurement.stage == MeasureStage::Output
+            && request.settings.profile == OutputProfile::Working
+        {
+            return Err(Error::new(
+                "invalid_request",
+                "Output measurements require an output profile",
+            )
+            .field("profile"));
+        }
+        let (store, manifest) = self.open_snapshot(&request.document)?;
+        let retained_frame = if let Some(id) = request.frame.as_deref() {
+            if request.settings != RenderSpec::default() {
                 return Err(Error::new(
                     "invalid_request",
-                    "Output measurements require an output profile",
+                    "A retained frame already specifies its render settings",
                 )
-                .field("profile"));
+                .field("frame"));
             }
-            _ => {}
-        }
-        let store = Store::open(&request.document)?;
+            let frame = manifest.frame(id)?;
+            if frame.revision != request.revision {
+                return Err(measure_frame_error(id));
+            }
+            request.settings = manifest
+                .frame_settings
+                .get(id)
+                .cloned()
+                .ok_or_else(|| measure_frame_error(id))
+                .and_then(|value| {
+                    serde_json::from_value(value).map_err(|_| measure_frame_error(id))
+                })?;
+            let requires_working = request.measurement.stage == MeasureStage::Working;
+            let requires_output = request.measurement.stage == MeasureStage::Output;
+            if (requires_working && request.settings.profile != OutputProfile::Working)
+                || (requires_output && request.settings.profile == OutputProfile::Working)
+            {
+                return Err(measure_frame_error(id));
+            }
+            Some(frame)
+        } else {
+            None
+        };
         let document = store.root().to_path_buf();
-        let manifest = store.read()?;
-        let context = RenderContext::load(
+        let context = self.evaluation_for(
             &store,
             &manifest,
             &[&request.revision],
             &request.settings,
             request.measurement.mask.as_deref(),
+            evaluation::Work::Measure(&request.measurement),
         )?;
-        let rendered = context.render(&manifest, &request.revision, &request.settings)?;
-        let measurement = quanta_render::measure(
-            &context.decoded,
-            &rendered,
-            &request.measurement,
-            context.resources(&manifest),
-        )?;
-        persist_frame(&store, &rendered.frame, &request.settings)?;
+        let rendered = context.render(&request.revision, &request.settings)?;
+        if let Some(frame) = retained_frame
+            && frame != &rendered.frame
+        {
+            return Err(measure_frame_error(&frame.id));
+        }
+        let measurement = context.measure(&rendered, &request.measurement)?;
+        persist_frame(&store, &manifest, &rendered.frame, &request.settings)?;
         Ok(MeasureResult {
             document,
             revision: request.revision,
-            frame: rendered.frame,
-            settings: rendered.settings,
+            frame: rendered.frame.clone(),
+            settings: rendered.settings.clone(),
             measurement,
         })
     }
 }
 
-fn render_revision(
-    store: &Store,
-    manifest: &Manifest,
-    revision: &str,
-    settings: &RenderSpec,
-) -> Result<Rendered> {
-    let context = RenderContext::load(store, manifest, &[revision], settings, None)?;
-    context.render(manifest, revision, settings)
+fn measure_frame_error(id: &str) -> Error {
+    Error::new(
+        "frame_mismatch",
+        "The retained frame does not match this measurement",
+    )
+    .field("frame")
+    .detail("frame", id)
+}
+
+fn render_targets(targets: Option<&[RenderTarget]>) -> Result<(bool, bool)> {
+    let Some(targets) = targets else {
+        return Ok((true, true));
+    };
+    if targets.is_empty()
+        || targets.len() > 3
+        || targets
+            .iter()
+            .enumerate()
+            .any(|(index, target)| targets[..index].contains(target))
+    {
+        return Err(Error::new(
+            "invalid_request",
+            "Choose one to three distinct render targets",
+        )
+        .field("targets"));
+    }
+    Ok((
+        targets.contains(&RenderTarget::Pixels),
+        targets.contains(&RenderTarget::Preview),
+    ))
 }
 
 fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
@@ -338,20 +562,69 @@ fn is_managed_path(document: &Path, path: &Path) -> bool {
         .and_then(|relative| relative.components().next())
         .and_then(|component| component.as_os_str().to_str())
         .is_some_and(|name| {
-            [".lock", "manifest.json", "blobs", "cache"]
-                .iter()
-                .any(|protected| {
-                    if cfg!(windows) {
-                        name.eq_ignore_ascii_case(protected)
-                    } else {
-                        name == *protected
-                    }
-                })
+            [
+                ".lock",
+                ".inference",
+                "manifest.json",
+                "cache",
+                "objects",
+                "review",
+            ]
+            .iter()
+            .any(|protected| {
+                if cfg!(windows) {
+                    name.eq_ignore_ascii_case(protected)
+                } else {
+                    name == *protected
+                }
+            })
         })
 }
 
 fn read_source(path: &Path) -> Result<Vec<u8>> {
-    fs::read(path).map_err(|error| source_io_error(error, path))
+    const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| source_io_error(error, path))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| source_io_error(error, path))?;
+    if !metadata.is_file() || metadata.len() > MAX_IMPORT_BYTES {
+        return Err(Error::new(
+            "invalid_source",
+            "Source must be a regular file within the import size limit",
+        )
+        .field("source")
+        .detail("max_bytes", MAX_IMPORT_BYTES));
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(metadata.len() as usize)
+        .map_err(|_| {
+            Error::new(
+                "resource_limit",
+                "Insufficient memory for the source import",
+            )
+            .field("source")
+        })?;
+    file.take(metadata.len() + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| source_io_error(error, path))?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(
+            Error::new("source_changed", "Source size changed during import")
+                .field("source")
+                .retryable(true),
+        );
+    }
+    Ok(bytes)
 }
 
 fn source_io_error(error: std::io::Error, path: &Path) -> Error {
@@ -372,12 +645,19 @@ fn source_profile_digests(info: &quanta_io::ImageInfo) -> impl Iterator<Item = &
         .chain(info.raw.as_ref().map(|raw| raw.profile_digest.as_str()))
 }
 
+fn source_mode(storage: &SourceStorage) -> SourceMode {
+    match storage {
+        SourceStorage::Managed { .. } => SourceMode::Managed,
+        SourceStorage::Linked { .. } => SourceMode::Linked,
+    }
+}
+
 fn describe_store(
     store: &Store,
+    manifest: Manifest,
     revision: Option<&str>,
     operation: Option<(&str, u32)>,
 ) -> Result<DescribeResult> {
-    let manifest = store.read()?;
     let revision = manifest
         .revision(revision.unwrap_or(&manifest.head))?
         .clone();
@@ -405,6 +685,11 @@ fn describe_store(
         renderer_available: builtin,
         resolved_plan,
         revision,
+        source_mode: source_mode(&manifest.source_storage),
+        linked_locator: match manifest.source_storage {
+            SourceStorage::Linked { locator } => Some(locator),
+            SourceStorage::Managed { .. } => None,
+        },
         source: manifest.source,
         head: manifest.head,
         revisions: manifest.revisions,
@@ -425,7 +710,17 @@ fn revision_result(store: &Store, revision: Revision) -> RevisionResult {
     }
 }
 
-fn persist_frame(store: &Store, frame: &Frame, settings: &RenderSpec) -> Result<()> {
+fn persist_frame(
+    store: &Store,
+    manifest: &Manifest,
+    frame: &Frame,
+    settings: &RenderSpec,
+) -> Result<()> {
+    if manifest.frames.get(&frame.id) == Some(frame)
+        && manifest.frame_settings.contains_key(&frame.id)
+    {
+        return Ok(());
+    }
     store.transact(|manifest| record_frame(manifest, frame, settings))
 }
 
@@ -449,172 +744,6 @@ fn record_frame(manifest: &mut Manifest, frame: &Frame, settings: &RenderSpec) -
             .insert(frame.id.clone(), to_json(settings)?);
     }
     Ok(())
-}
-
-struct RenderContext {
-    decoded: DecodedImage,
-    rasters: BTreeMap<String, Vec<f32>>,
-    recipes: BTreeMap<String, Recipe>,
-}
-
-impl RenderContext {
-    fn load(
-        store: &Store,
-        manifest: &Manifest,
-        revisions: &[&str],
-        settings: &RenderSpec,
-        extra_mask: Option<&str>,
-    ) -> Result<Self> {
-        let mut dependencies = RenderDependencies {
-            store,
-            manifest,
-            rasters: BTreeMap::new(),
-            visited_masks: BTreeSet::new(),
-            recipes: BTreeMap::new(),
-        };
-        for revision in revisions {
-            dependencies.add_revision(revision)?;
-        }
-        for mask in [
-            settings.overlay.as_deref(),
-            settings.coverage.as_deref(),
-            extra_mask,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            dependencies.add_mask(mask)?;
-        }
-        let bytes = store.read_source(&manifest.source)?;
-        let decoded = quanta_io::decode(
-            &bytes,
-            Some(manifest.source.identity.plane),
-            manifest.source.interpretation_override.as_deref(),
-        )?;
-        let identity = &manifest.source.identity;
-        if decoded.info.interpretation != identity.interpretation
-            || decoded.info.plane != identity.plane
-            || source_profile_digests(&decoded.info).any(|digest| {
-                dependencies
-                    .recipes
-                    .values()
-                    .any(|recipe| !recipe.dependencies.contains(digest))
-            })
-        {
-            return Err(Error::new(
-                "decoder_mismatch",
-                "The active decoder does not reproduce the recorded interpretation",
-            )
-            .field("source")
-            .detail("required_decoder", identity.interpretation.decoder.as_str())
-            .detail(
-                "active_decoder",
-                decoded.info.interpretation.decoder.as_str(),
-            ));
-        }
-        Ok(Self {
-            decoded,
-            rasters: dependencies.rasters,
-            recipes: dependencies.recipes,
-        })
-    }
-
-    fn resources<'a>(&'a self, manifest: &'a Manifest) -> MaskResources<'a> {
-        MaskResources {
-            masks: &manifest.masks,
-            rasters: &self.rasters,
-            recipes: &self.recipes,
-        }
-    }
-
-    fn render(
-        &self,
-        manifest: &Manifest,
-        revision: &str,
-        settings: &RenderSpec,
-    ) -> Result<Rendered> {
-        quanta_render::render(
-            &self.decoded,
-            &manifest.revision(revision)?.recipe,
-            revision,
-            settings,
-            self.resources(manifest),
-        )
-    }
-}
-
-struct RenderDependencies<'a> {
-    store: &'a Store,
-    manifest: &'a Manifest,
-    rasters: BTreeMap<String, Vec<f32>>,
-    visited_masks: BTreeSet<String>,
-    recipes: BTreeMap<String, Recipe>,
-}
-
-impl RenderDependencies<'_> {
-    fn add_revision(&mut self, id: &str) -> Result<()> {
-        if self.recipes.contains_key(id) {
-            return Ok(());
-        }
-        let revision = self.manifest.revision(id)?;
-        revision.recipe.require_renderer()?;
-        self.recipes.insert(id.to_owned(), revision.recipe.clone());
-        for node in &revision.recipe.operations {
-            for mask in operation_masks(node) {
-                self.add_mask(mask)?;
-            }
-            if let Some(sample) = quanta_core::retouch_sample_revision(node) {
-                self.add_revision(sample).map_err(|error| {
-                    error
-                        .field("params.sample_revision")
-                        .node(&node.id)
-                        .detail("revision", sample)
-                })?;
-            }
-        }
-        Ok(())
-    }
-
-    fn add_mask(&mut self, id: &str) -> Result<()> {
-        if !self.visited_masks.insert(id.to_owned()) {
-            return Ok(());
-        }
-        match &self.manifest.mask(id)?.kind {
-            MaskKind::Combine { left, right, .. } => {
-                self.add_mask(left)?;
-                self.add_mask(right)?;
-            }
-            MaskKind::LuminanceRange {
-                upstream_revision, ..
-            } => {
-                self.add_revision(upstream_revision)?;
-            }
-            MaskKind::Raster {
-                digest,
-                width,
-                height,
-            } => {
-                if !self.rasters.contains_key(digest) {
-                    let bytes = self.store.read_blob(digest)?;
-                    if (*width as usize).checked_mul(*height as usize) != Some(bytes.len()) {
-                        return Err(Error::new(
-                            "invalid_mask",
-                            "Stored raster coverage does not match its recorded dimensions",
-                        )
-                        .field("mask")
-                        .detail("mask_id", id));
-                    }
-                    let coverage = bytes
-                        .into_iter()
-                        .map(|value| f32::from(value) / 255.0)
-                        .collect();
-                    self.rasters.insert(digest.clone(), coverage);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
 }
 
 fn validate_mask_geometry(manifest: &Manifest, frame: &Frame, kind: &MaskKind) -> Result<()> {

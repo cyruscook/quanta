@@ -19,7 +19,8 @@ ssize_t write(int file, const void *buffer, size_t length) {
             path[size] = '\0';
             size_t prefix = strlen(directory);
             if (strncmp(path, directory, prefix) == 0 &&
-                strncmp(path + prefix, "/.tmp", 5) == 0) {
+                (strncmp(path + prefix, "/.tmp", 5) == 0 ||
+                 strncmp(path + prefix, "/.staging-", 10) == 0)) {
                 errno = ENOSPC;
                 return -1;
             }

@@ -1,0 +1,332 @@
+{
+  "build": {
+    "version": "5.0.0",
+    "commit": "2f0bd9f491e51221fff7778eb2c7ee4dd425daf9"
+  },
+  "results": [
+    {
+      "browser": "chromium",
+      "liveAccess": "test-directory-bridge",
+      "checks": [
+        {
+          "format": "jpeg",
+          "mode": "live",
+          "openMs": 4981,
+          "canvas": {
+            "maxError": 0,
+            "changedSamples": 0,
+            "samples": 4827648,
+            "width": 898,
+            "height": 1344,
+            "nativeFloatDigest": "8418bc7e10cab75f385e276c8e016c847728f98d5f1a08eca1f349f59876deb2"
+          },
+          "httpRequests": 25,
+          "result": "pass"
+        },
+        {
+          "format": "jpeg",
+          "mode": "snapshot",
+          "openMs": 2169,
+          "canvas": {
+            "maxError": 0,
+            "changedSamples": 0,
+            "samples": 4827648,
+            "width": 898,
+            "height": 1344,
+            "nativeFloatDigest": "8418bc7e10cab75f385e276c8e016c847728f98d5f1a08eca1f349f59876deb2"
+          },
+          "exports": [
+            {
+              "format": "jpeg",
+              "width": 1830,
+              "height": 2740,
+              "bytes": 1085241
+            }
+          ],
+          "httpRequests": 17,
+          "result": "pass"
+        },
+        {
+          "format": "png",
+          "mode": "live",
+          "openMs": 3023,
+          "canvas": {
+            "maxError": 0,
+            "changedSamples": 0,
+            "samples": 7225344,
+            "width": 1344,
+            "height": 1344,
+            "nativeFloatDigest": "d3610cd14e2fafe98a2f382e35434a18653e1ef6a20dedd15990525eb5738153"
+          },
+          "httpRequests": 25,
+          "result": "pass"
+        },
+        {
+          "format": "png",
+          "mode": "snapshot",
+          "openMs": 1737,
+          "canvas": {
+            "maxError": 0,
+            "changedSamples": 0,
+            "samples": 7225344,
+            "width": 1344,
+            "height": 1344,
+            "nativeFloatDigest": "d3610cd14e2fafe98a2f382e35434a18653e1ef6a20dedd15990525eb5738153"
+          },
+          "exports": [
+            {
+              "format": "png",
+              "width": 320,
+              "height": 320,
+              "bytes": 62506
+            },
+            {
+              "format": "tiff",
+              "width": 320,
+              "height": 320,
+              "bytes": 71982
+            }
+          ],
+          "croppedExport": {
+            "format": "png",
+            "width": 240,
+            "height": 190,
+            "bytes": 21736
+          },
+          "httpRequests": 17,
+          "result": "pass"
+        },
+        {
+          "mode": "large-export",
+          "export": {
+            "format": "jpeg",
+            "width": 6000,
+            "height": 4000,
+            "bytes": 688774
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "review-link",
+          "result": "pass"
+        },
+        {
+          "mode": "linked-source-review",
+          "result": "pass"
+        },
+        {
+          "mode": "remove-author",
+          "result": "pass"
+        },
+        {
+          "mode": "native-fallback",
+          "preview": {
+            "width": 256,
+            "height": 256,
+            "digest": "7256ddbcdf9094631d666b15e889c85762780ac63e3f5d25391be699795ca6d0"
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "renderer-parity",
+          "scenario": "orientation",
+          "parity": {
+            "name": "orientation",
+            "width": 64,
+            "height": 96,
+            "digest": "95c3ba1041fd4fd8b72c45915add84526c7ecc637abd0720ca21e7d3b99d5407",
+            "timings": {
+              "decodeMs": 51,
+              "renderMs": 97.10000000009313,
+              "wasmMemoryBytes": 1572864,
+              "residency": {
+                "checkpoints": {
+                  "hits": 0,
+                  "misses": 2,
+                  "resident_bytes": 49152
+                },
+                "raster_bytes": 0,
+                "raster_count": 0
+              }
+            }
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "renderer-parity",
+          "scenario": "icc",
+          "parity": {
+            "name": "icc",
+            "width": 96,
+            "height": 16,
+            "digest": "a6fa553b2eab2ec5bbe080a6319c5641775800bf590c90e9f7556a02d00c1b60",
+            "timings": {
+              "decodeMs": 89.10000000009313,
+              "renderMs": 81,
+              "wasmMemoryBytes": 2031616,
+              "residency": {
+                "checkpoints": {
+                  "hits": 0,
+                  "misses": 2,
+                  "resident_bytes": 192
+                },
+                "raster_bytes": 0,
+                "raster_count": 0
+              }
+            }
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "renderer-parity",
+          "scenario": "png16",
+          "parity": {
+            "name": "png16",
+            "width": 96,
+            "height": 96,
+            "digest": "04ff1639a37eedd825400c26515580ef2438c8daed10a5996372de53fc2b3b27",
+            "timings": {
+              "decodeMs": 18.799999999813735,
+              "renderMs": 103.39999999990687,
+              "wasmMemoryBytes": 1638400,
+              "residency": {
+                "checkpoints": {
+                  "hits": 0,
+                  "misses": 2,
+                  "resident_bytes": 32768
+                },
+                "raster_bytes": 0,
+                "raster_count": 0
+              }
+            }
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "renderer-parity",
+          "scenario": "mask",
+          "parity": {
+            "name": "mask",
+            "width": 96,
+            "height": 96,
+            "digest": "48ea025152a96e3a213ab6c2afbd01daef323e3caf413558899236bd863b7c0d",
+            "timings": {
+              "decodeMs": 26.199999999953434,
+              "renderMs": 30.5,
+              "wasmMemoryBytes": 5701632,
+              "residency": {
+                "checkpoints": {
+                  "hits": 0,
+                  "misses": 0,
+                  "resident_bytes": 0
+                },
+                "raster_bytes": 102400,
+                "raster_count": 1
+              }
+            }
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "renderer-parity",
+          "scenario": "crop",
+          "parity": {
+            "name": "crop",
+            "width": 96,
+            "height": 76,
+            "digest": "3b78be48faa7c659e1ee4c48dc32e7e71f975df829b8131255d01fa7f80c0aed",
+            "timings": {
+              "decodeMs": 136.5999999998603,
+              "renderMs": 149.89999999990687,
+              "wasmMemoryBytes": 7405568,
+              "residency": {
+                "checkpoints": {
+                  "hits": 0,
+                  "misses": 2,
+                  "resident_bytes": 3276800
+                },
+                "raster_bytes": 102400,
+                "raster_count": 1
+              }
+            },
+            "reuse": {
+              "sourceReads": 1,
+              "rasterReads": 1,
+              "inactive": {
+                "checkpoints": {
+                  "hits": 1,
+                  "misses": 3,
+                  "resident_bytes": 4915200
+                },
+                "raster_bytes": 102400,
+                "raster_count": 1
+              },
+              "repeated": {
+                "checkpoints": {
+                  "hits": 2,
+                  "misses": 3,
+                  "resident_bytes": 4915200
+                },
+                "raster_bytes": 102400,
+                "raster_count": 1
+              },
+              "pixelDigest": "3215f735a1682b00a072572a9ff24044b8a744eb34d0e2812c486fd8bc0ad134"
+            }
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "renderer-parity",
+          "scenario": "retouch",
+          "parity": {
+            "name": "retouch",
+            "width": 96,
+            "height": 96,
+            "digest": "b1296f2ca7778a879823991c988fdc4b9bd20fad06288906f385cce7c2ec643a",
+            "timings": {
+              "decodeMs": 75,
+              "renderMs": 88.9000000001397,
+              "wasmMemoryBytes": 9109504,
+              "residency": {
+                "checkpoints": {
+                  "hits": 1,
+                  "misses": 3,
+                  "resident_bytes": 4915200
+                },
+                "raster_bytes": 0,
+                "raster_count": 0
+              }
+            }
+          },
+          "result": "pass"
+        },
+        {
+          "mode": "renderer-parity",
+          "scenario": "remove",
+          "parity": {
+            "name": "remove",
+            "width": 96,
+            "height": 74,
+            "digest": "c788a51a70513479306693e40d967633613ae223358f6837aa04fca984d71465",
+            "timings": {
+              "decodeMs": 63.4000000001397,
+              "renderMs": 156.5,
+              "wasmMemoryBytes": 7405568,
+              "residency": {
+                "checkpoints": {
+                  "hits": 0,
+                  "misses": 2,
+                  "resident_bytes": 3276800
+                },
+                "raster_bytes": 102400,
+                "raster_count": 1
+              }
+            }
+          },
+          "result": "pass"
+        }
+      ],
+      "version": "156.0.8078.79"
+    }
+  ]
+}

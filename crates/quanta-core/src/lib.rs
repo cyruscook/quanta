@@ -25,14 +25,14 @@ pub use plan::{
     SignalConversion, SignalIntent, SignalState, ViewTransform, WhitePoint,
 };
 pub use recipe::{
-    Alpha, Baseline, Edit, InputDomain, Interpretation, LEGACY_RENDERER_VERSION, Node, Parameters,
-    RENDERER_VERSION, Recipe, Revision, Source, SourceIdentity, Transfer,
+    Alpha, Baseline, Edit, InputDomain, Interpretation, Node, Parameters, RENDERER_VERSION, Recipe,
+    Revision, Source, SourceIdentity, Transfer,
 };
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-pub const MANIFEST_VERSION: u32 = 2;
+pub const MANIFEST_VERSION: u32 = 3;
 
 pub fn sha256(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))

@@ -1189,7 +1189,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "quanta-cli"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "quanta-core",
  "quanta-service",
@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-conformance"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "base64",
  "hex",
@@ -1215,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-core"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "hex",
  "libm",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-io"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "image",
  "moxcms",
@@ -1246,9 +1246,10 @@ dependencies = [
 
 [[package]]
 name = "quanta-mcp"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "base64",
+ "quanta-core",
  "quanta-service",
  "rmcp",
  "serde_json",
@@ -1257,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-ml"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "hex",
  "image",
@@ -1271,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-render"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "hex",
  "libm",
@@ -1285,8 +1286,10 @@ dependencies = [
 
 [[package]]
 name = "quanta-service"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
+ "hex",
+ "libc",
  "percent-encoding",
  "quanta-core",
  "quanta-io",
@@ -1297,25 +1300,28 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "sha2 0.10.9",
  "tempfile",
 ]
 
 [[package]]
 name = "quanta-store"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "getrandom",
  "hex",
  "quanta-core",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
 ]
 
 [[package]]
 name = "quanta-wasm"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "png",
  "quanta-core",

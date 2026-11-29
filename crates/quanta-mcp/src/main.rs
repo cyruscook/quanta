@@ -14,7 +14,12 @@ use rmcp::{
 };
 use serde_json::{Value, json};
 
-struct Quanta(Arc<Service>);
+const MAX_ACTIVE_REQUESTS: usize = 20;
+
+struct Quanta {
+    service: Arc<Service>,
+    requests: Arc<tokio::sync::Semaphore>,
+}
 
 impl ServerHandler for Quanta {
     fn get_info(&self) -> ServerConfig {
@@ -45,7 +50,7 @@ impl ServerHandler for Quanta {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let command = Command::ALL
             .into_iter()
@@ -58,11 +63,20 @@ impl ServerHandler for Quanta {
                 )
             })?;
         let arguments = Value::Object(request.arguments.unwrap_or_default());
-        let service = Arc::clone(&self.0);
+        let Ok(request_slot) = Arc::clone(&self.requests).try_acquire_owned() else {
+            let error = quanta_core::Error::new("resource_limit", "The request queue is full")
+                .retryable(true);
+            return Ok(CallToolResult::structured_error(json!(ErrorEnvelope { error })).into());
+        };
+        let cancellation = context.ct;
+        let service = self
+            .service
+            .with_request_cancellation(move || cancellation.is_cancelled());
 
         // A running command may finish persisting its result after the client disconnects.
-        let result =
-            tokio::task::spawn_blocking(move || match service.execute(command, arguments) {
+        let result = tokio::task::spawn_blocking(move || {
+            let _request_slot = request_slot;
+            match service.execute(command, arguments) {
                 Ok(body) => {
                     let images: Vec<_> = [
                         "/preview",
@@ -78,11 +92,12 @@ impl ServerHandler for Quanta {
                     result
                 }
                 Err(error) => CallToolResult::structured_error(json!(ErrorEnvelope { error })),
-            })
-            .await
-            .map_err(|error| {
-                ErrorData::internal_error(format!("Quanta worker failed: {error}"), None)
-            })?;
+            }
+        })
+        .await
+        .map_err(|error| {
+            ErrorData::internal_error(format!("Quanta worker failed: {error}"), None)
+        })?;
         Ok(result.into())
     }
 }
@@ -95,19 +110,28 @@ fn inline_preview(preview: &Value) -> Option<ContentBlock> {
         return None;
     }
     let path = preview.get("path")?.as_str()?;
+    let digest = preview.get("digest")?.as_str()?;
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
     let mut bytes = Vec::new();
     File::open(path)
         .ok()?
         .take(MAX_INLINE_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() <= MAX_INLINE_BYTES as usize)
+    (bytes.len() <= MAX_INLINE_BYTES as usize && quanta_core::sha256(&bytes) == digest)
         .then(|| ContentBlock::image(STANDARD.encode(bytes), mime_type))
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let server = Quanta(Arc::new(Service::new())).serve(stdio()).await?;
+    let server = Quanta {
+        service: Arc::new(Service::new()),
+        requests: Arc::new(tokio::sync::Semaphore::new(MAX_ACTIVE_REQUESTS)),
+    }
+    .serve(stdio())
+    .await?;
     if let QuitReason::JoinError(error) = server.waiting().await? {
         return Err(error.into());
     }

@@ -4,9 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Alpha, Baseline, CanvasGeometry, Error, GeometryStep, InputDomain, LEGACY_RENDERER_VERSION,
-    Node, OperationSignalContract, Recipe, Result, Stage, Transfer, lens_calibration_for,
-    operation, operation_masks,
+    Alpha, Baseline, CanvasGeometry, Error, GeometryStep, InputDomain, Node,
+    OperationSignalContract, Recipe, Result, Stage, Transfer, lens_calibration_for, operation,
+    operation_masks,
     operations_geometry::{calibration_digest, is_lens_operation},
     recipe::{duplicate_node, validate_id},
     retouch_sample_revision,
@@ -65,9 +65,8 @@ impl SignalState {
         }
     }
 
-    pub(crate) fn working(domain: InputDomain, legacy: bool) -> Self {
+    pub(crate) fn working(domain: InputDomain) -> Self {
         match domain {
-            InputDomain::DisplayReferred if legacy => Self::display(Transfer::Srgb),
             InputDomain::DisplayReferred => Self::display(Transfer::Linear),
             InputDomain::Raw | InputDomain::SceneLinear => {
                 Self::srgb(SignalIntent::Scene, Transfer::Linear, Alpha::Straight)
@@ -114,8 +113,6 @@ pub enum ViewTransform {
     Srgb,
     #[serde(rename = "scene-clip-v1")]
     SceneClipV1,
-    #[serde(rename = "raw-clip-v1")]
-    RawClipV1,
     #[serde(rename = "raw-sdr-v1")]
     RawSdrV1,
 }
@@ -125,7 +122,6 @@ impl ViewTransform {
         match self {
             Self::Srgb => "srgb",
             Self::SceneClipV1 => "scene-clip-v1",
-            Self::RawClipV1 => "raw-clip-v1",
             Self::RawSdrV1 => "raw-sdr-v1",
         }
     }
@@ -133,9 +129,7 @@ impl ViewTransform {
     pub fn description(self) -> &'static str {
         match self {
             Self::Srgb => "Preserve display intent and bound RGB to the SDR display range.",
-            Self::SceneClipV1 | Self::RawClipV1 => {
-                "Map scene values to SDR by clamping each RGB channel to [0, 1]."
-            }
+            Self::SceneClipV1 => "Map scene values to SDR by clamping each RGB channel to [0, 1].",
             Self::RawSdrV1 => concat!(
                 "Use linear sRGB luminance Y = dot(RGB, [0.2126, 0.7152, 0.0722]). ",
                 "Map Y <= 0 to black, preserve Y through 0.75, and roll off brighter ",
@@ -331,7 +325,6 @@ fn resolve(
     operations: Vec<ValidatedOperation>,
 ) -> Result<ResolvedPlan> {
     let interpretation = &recipe.source.interpretation;
-    let legacy = recipe.renderer_version == LEGACY_RENDERER_VERSION;
     let raw = interpretation.domain == InputDomain::Raw;
     let intent = if interpretation.domain == InputDomain::DisplayReferred {
         SignalIntent::Display
@@ -349,12 +342,11 @@ fn resolve(
     } else {
         SignalState::srgb(intent, interpretation.transfer, interpretation.alpha)
     };
-    let working = SignalState::working(interpretation.domain, legacy);
-    let view = match (interpretation.domain, legacy) {
-        (InputDomain::Raw, true) => ViewTransform::RawClipV1,
-        (InputDomain::Raw, false) => ViewTransform::RawSdrV1,
-        (InputDomain::SceneLinear, _) => ViewTransform::SceneClipV1,
-        (InputDomain::DisplayReferred, _) => ViewTransform::Srgb,
+    let working = SignalState::working(interpretation.domain);
+    let view = match interpretation.domain {
+        InputDomain::Raw => ViewTransform::RawSdrV1,
+        InputDomain::SceneLinear => ViewTransform::SceneClipV1,
+        InputDomain::DisplayReferred => ViewTransform::Srgb,
     };
     let source_grid = PlanGrid {
         space: GridSpace::Source,
@@ -407,10 +399,6 @@ fn resolve(
         let (node, operation) = operations.next().expect("checked operation");
         builder.operation(node, operation)?;
     }
-    if legacy {
-        builder.view(view);
-        builder.transfer(Transfer::Srgb);
-    }
     builder.orient(interpretation.orientation, orientation.clone());
     while operations
         .peek()
@@ -419,9 +407,7 @@ fn resolve(
         let (node, operation) = operations.next().expect("checked operation");
         builder.operation(node, operation)?;
     }
-    if !legacy {
-        builder.view(view);
-    }
+    builder.view(view);
     for (node, operation) in operations {
         builder.operation(node, operation)?;
     }

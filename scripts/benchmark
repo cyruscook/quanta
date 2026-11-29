@@ -61,7 +61,7 @@ def scenario(executable, name, source, nodes):
 
         opened = call("open", "open", source=str(source.resolve()))
         source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        embedded = document / "blobs" / source_digest
+        embedded = document / "objects" / "sha256" / source_digest[:2] / source_digest[2:4] / source_digest
         stored_digest = hashlib.sha256(embedded.read_bytes()).hexdigest()
         if opened["source"]["identity"]["digest"] != source_digest or stored_digest != source_digest:
             raise RuntimeError(f"{name}: project does not contain an exact copy of the source")

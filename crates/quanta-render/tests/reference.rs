@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use quanta_core::{
-    Alpha, Baseline, CanvasGeometry, Edit, InputDomain, Interpretation, LEGACY_RENDERER_VERSION,
-    MaskKind, MaskOperation, Node, Recipe, Rect, SourceIdentity, Transfer,
+    Alpha, CanvasGeometry, Edit, InputDomain, Interpretation, MaskKind, MaskOperation, Node,
+    Recipe, Rect, SourceIdentity, Transfer,
 };
 use quanta_io::{
     DecodedImage, DecodedPixels, ExportFormat, ExportOptions, ImageInfo, RawLayout, RawPlane,
@@ -145,35 +145,15 @@ fn jpeg_round_trip_keeps_appearance_and_exposure_and_resize_mix_light() {
     )
     .unwrap();
     assert!((f64::from(mixed.pixels[0][0]) - middle_linear / 2.0).abs() < 1e-7);
-
-    let mut legacy = recipe
-        .patch(&[insert("lift", "exposure", json!({"ev": 1}), None)])
-        .unwrap();
-    legacy.renderer_version = LEGACY_RENDERER_VERSION.into();
-    legacy.baseline =
-        Baseline::for_renderer(InputDomain::DisplayReferred, LEGACY_RENDERER_VERSION).unwrap();
-    let legacy = render(
-        &image,
-        &legacy,
-        "lift-v1",
-        &RenderSpec::default(),
-        resources,
-    )
-    .unwrap();
-    assert_eq!(legacy.pixels[12][0], (source[12][0] * 2.0).min(1.0));
 }
 
 #[test]
-fn v2_luminance_and_retouch_can_read_pinned_v1_display_samples() {
+fn display_luminance_and_retouch_sample_linear_retained_pixels() {
     let mut image = raster(2, 1, 1, vec![[0.25, 0.25, 0.25, 1.0], [0.5, 0.5, 0.5, 1.0]]);
     image.info.interpretation.domain = InputDomain::DisplayReferred;
     image.info.interpretation.transfer = Transfer::Srgb;
     let recipe = baseline(&image);
-    let mut legacy = recipe.clone();
-    legacy.renderer_version = LEGACY_RENDERER_VERSION.into();
-    legacy.baseline =
-        Baseline::for_renderer(InputDomain::DisplayReferred, LEGACY_RENDERER_VERSION).unwrap();
-    let recipes = BTreeMap::from([("legacy".into(), legacy)]);
+    let recipes = BTreeMap::from([("sample".into(), recipe.clone())]);
     let masks = BTreeMap::new();
     let rasters = BTreeMap::new();
     let resources = MaskResources {
@@ -188,7 +168,7 @@ fn v2_luminance_and_retouch_can_read_pinned_v1_display_samples() {
             min: 0.21,
             max: 0.22,
             feather: 0.0,
-            upstream_revision: "legacy".into(),
+            upstream_revision: "sample".into(),
         },
     )
     .unwrap();
@@ -216,7 +196,7 @@ fn v2_luminance_and_retouch_can_read_pinned_v1_display_samples() {
             "clone",
             json!({
                 "frame": "source", "source": [1.5, 0.5], "target": [0.5, 0.5],
-                "radius": 0.5, "sample_revision": "legacy"
+                "radius": 0.5, "sample_revision": "sample"
             }),
             None,
         )])
@@ -317,12 +297,6 @@ fn raw_display_view_rolls_off_textured_highlights_and_fits_saturated_patches() {
     assert_eq!(working_sharpened.pixels, developed.pixels);
     let linear_sharpened = render(&image, &sharpened, "linear", &spec, resources).unwrap();
     assert_ne!(linear_sharpened.pixels, linear.pixels);
-
-    let mut legacy = recipe;
-    legacy.renderer_version = LEGACY_RENDERER_VERSION.into();
-    legacy.baseline = Baseline::for_renderer(InputDomain::Raw, LEGACY_RENDERER_VERSION).unwrap();
-    let legacy = render(&image, &legacy, "legacy", &spec, resources).unwrap();
-    assert_eq!(legacy.pixels[5..8], [[1.0; 4]; 3]);
 }
 
 #[test]
@@ -1539,4 +1513,627 @@ fn color_adjustments_match_reference_patches_and_the_view_clips() {
     assert_eq!(error.code, "unsupported_operation");
     assert_eq!(error.field.as_deref(), Some("type"));
     assert_eq!(error.node_id.as_deref(), Some("recover"));
+}
+
+#[test]
+fn compiled_actions_share_computation_without_sharing_observation_provenance() {
+    use quanta_render::{CheckpointCache, compile};
+
+    let source = raster(9, 7, 1, vec![[0.25, 0.125, -0.0625, 1.0]; 63]);
+    let base = baseline(&source);
+    let prefix = base
+        .patch(&[insert("lift", "exposure", json!({"ev": 0.5}), None)])
+        .unwrap();
+    let candidate = |id, ev| {
+        prefix
+            .patch(&[insert(id, "exposure", json!({"ev": ev}), None)])
+            .unwrap()
+    };
+    let left = candidate("shadows", -0.25);
+    let equivalent = candidate("renamed", -0.25);
+    let right = candidate("highlights", 1.0);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let spec = RenderSpec {
+        long_edge: Some(9),
+        ..working()
+    };
+    let from_left = compile(&left, "left", &spec, resources).unwrap();
+    let from_equivalent = compile(
+        &equivalent,
+        "different-parent",
+        &RenderSpec {
+            width: Some(9),
+            height: Some(7),
+            ..working()
+        },
+        resources,
+    )
+    .unwrap();
+    let from_right = compile(&right, "right", &spec, resources).unwrap();
+    assert_eq!(from_left.action_key(), from_equivalent.action_key());
+    assert_ne!(from_left.frame().id, from_equivalent.frame().id);
+    assert_ne!(from_left.action_key(), from_right.action_key());
+    assert_ne!(
+        from_left.action_key(),
+        compile(&left, "left", &RenderSpec::default(), resources)
+            .unwrap()
+            .action_key()
+    );
+    let cache = CheckpointCache::new(4 * 9 * 7 * 16);
+    let left_result = from_left.execute(&source, Some(&cache)).unwrap();
+    let shared = from_equivalent.restore(left_result.pixels).unwrap();
+    assert_eq!(shared.pixel_digest, left_result.pixel_digest);
+    assert_eq!(shared.frame.revision, "different-parent");
+    let before = cache.stats();
+    let warm = from_right.execute(&source, Some(&cache)).unwrap();
+    let cold = from_right.execute(&source, None).unwrap();
+    assert_eq!(warm.pixel_digest, cold.pixel_digest);
+    assert_ne!(warm.pixel_digest, shared.pixel_digest);
+    assert_eq!(cache.stats().hits - before.hits, 1);
+    cache.set_max_bytes(0);
+    assert_eq!(cache.stats().resident_bytes, 0);
+}
+
+#[test]
+fn retained_mask_dependencies_are_resolved_before_any_reusable_action() {
+    use quanta_render::{CheckpointCache, compile};
+
+    let source = raster(3, 2, 1, vec![[0.25, 0.25, 0.25, 1.0]; 6]);
+    let base = baseline(&source);
+    let empty = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let frame = render(&source, &base, "input", &working(), empty)
+        .unwrap()
+        .frame;
+    let digest = quanta_core::sha256(&[255; 6]);
+    let raster = create_mask(
+        &frame,
+        MaskKind::Raster {
+            digest: digest.clone(),
+            width: 3,
+            height: 2,
+        },
+    )
+    .unwrap();
+    let upstream = base
+        .patch(&[insert(
+            "sample-lift",
+            "exposure",
+            json!({"ev": 1}),
+            Some(raster.id.clone()),
+        )])
+        .unwrap();
+    let low = create_mask(
+        &frame,
+        MaskKind::LuminanceRange {
+            min: 0.45,
+            max: 0.75,
+            feather: 0.0,
+            upstream_revision: "upstream".to_owned(),
+        },
+    )
+    .unwrap();
+    let revision = base
+        .patch(&[insert(
+            "lift",
+            "exposure",
+            json!({"ev": 2}),
+            Some(low.id.clone()),
+        )])
+        .unwrap();
+    let masks = [(raster.id.clone(), raster), (low.id.clone(), low)].into();
+    let recipes = [("upstream".to_owned(), upstream)].into();
+    let rasters = BTreeMap::from([(digest, vec![1.0_f32; 6])]);
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &rasters,
+        recipes: &recipes,
+    };
+    let checkpoints = CheckpointCache::new(2048);
+    let compiled = compile(&revision, "masked", &working(), resources).unwrap();
+    let coverage_node = compiled
+        .graph()
+        .nodes
+        .values()
+        .find(|node| node.inputs.iter().any(|input| input.role == "luminance"))
+        .unwrap();
+    assert_eq!(
+        compiled.graph().nodes[&coverage_node.inputs[0].node].operation,
+        "exposure"
+    );
+    compiled.execute(&source, Some(&checkpoints)).unwrap();
+    let broken = MaskResources {
+        rasters: &BTreeMap::new(),
+        ..resources
+    };
+    assert_eq!(
+        compile(&revision, "masked", &working(), broken)
+            .err()
+            .unwrap()
+            .code,
+        "invalid_mask_data"
+    );
+    let absent_upstream = MaskResources {
+        recipes: &BTreeMap::new(),
+        ..resources
+    };
+    assert_eq!(
+        compile(&revision, "masked", &working(), absent_upstream)
+            .err()
+            .unwrap()
+            .code,
+        "frame_mismatch"
+    );
+}
+
+#[test]
+fn warped_output_regions_match_the_full_traversal_bit_for_bit() {
+    use quanta_render::{OutputTraversal, compile, render_reference};
+
+    let source = raster(
+        11,
+        9,
+        6,
+        (0..99)
+            .map(|index| {
+                let value = (index % 17) as f32 / 13.0;
+                [
+                    value - 0.0625,
+                    value * 2.0,
+                    value / 7.0,
+                    (index % 6) as f32 / 5.0,
+                ]
+            })
+            .collect(),
+    );
+    let base = baseline(&source);
+    let warped = base
+        .patch(&[insert(
+            "level",
+            "straighten",
+            json!({"degrees": 17.5}),
+            None,
+        )])
+        .unwrap();
+    let sharpened = warped
+        .patch(&[insert(
+            "sharpen",
+            "sharpen",
+            json!({"amount": 0.7, "radius": 2}),
+            None,
+        )])
+        .unwrap();
+    let empty = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let frame = render(&source, &base, "input", &working(), empty)
+        .unwrap()
+        .frame;
+    let mask = create_mask(
+        &frame,
+        MaskKind::Gradient {
+            start: [0.0, 0.0],
+            end: [9.0, 11.0],
+        },
+    )
+    .unwrap();
+    let mask_id = mask.id.clone();
+    let masks = [(mask_id.clone(), mask)].into();
+    let resources = MaskResources {
+        masks: &masks,
+        ..empty
+    };
+    for x in [0, 2, 12] {
+        for y in [0, 3, 10] {
+            let region = Rect {
+                x,
+                y,
+                width: 3,
+                height: 3,
+            };
+            for (recipe, overlay, coverage, traversal) in [
+                (&warped, None, None, OutputTraversal::RequestedRegion),
+                (
+                    &warped,
+                    Some(mask_id.clone()),
+                    None,
+                    OutputTraversal::RequestedRegion,
+                ),
+                (
+                    &warped,
+                    None,
+                    Some(mask_id.clone()),
+                    OutputTraversal::RequestedRegion,
+                ),
+                (
+                    &sharpened,
+                    Some(mask_id.clone()),
+                    None,
+                    if x == 12 && y == 10 {
+                        OutputTraversal::FullGridSharpening
+                    } else {
+                        OutputTraversal::SharpenPrefix
+                    },
+                ),
+            ] {
+                let spec = RenderSpec {
+                    width: Some(15),
+                    height: Some(13),
+                    region: Some(region),
+                    overlay,
+                    coverage,
+                    ..RenderSpec::default()
+                };
+                let compiled = compile(recipe, "observation", &spec, resources).unwrap();
+                let exact = compiled.execute(&source, None).unwrap();
+                let reference =
+                    render_reference(&source, recipe, "observation", &spec, resources).unwrap();
+                assert_eq!(compiled.physical_plan().output_traversal, traversal);
+                assert_eq!(exact.frame.id, reference.frame.id);
+                assert_eq!(exact.settings, reference.settings);
+                assert_eq!(exact.pixel_digest, reference.pixel_digest);
+                assert_eq!(pack_pixels(&exact.pixels), pack_pixels(&reference.pixels));
+            }
+        }
+    }
+}
+
+#[test]
+fn compact_native_mask_samples_match_expanded_float_coverage() {
+    use quanta_render::{RasterCoverage, RasterSource, compile};
+
+    struct Compact(String, Vec<u8>);
+    impl RasterSource for Compact {
+        fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>> {
+            (digest == self.0).then_some(RasterCoverage::Bytes(&self.1))
+        }
+    }
+
+    let source = raster(16, 16, 1, vec![[0.33, 0.11, 0.03, 0.5]; 256]);
+    let base = baseline(&source);
+    let empty = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let frame = render(&source, &base, "input", &working(), empty)
+        .unwrap()
+        .frame;
+    let bytes = (0..=255).collect::<Vec<u8>>();
+    let digest = quanta_core::sha256(&bytes);
+    let expanded = BTreeMap::from([(
+        digest.clone(),
+        bytes.iter().map(|byte| f32::from(*byte) / 255.0).collect(),
+    )]);
+    let compact = Compact(digest.clone(), bytes);
+    let mask = create_mask(
+        &frame,
+        MaskKind::Raster {
+            digest,
+            width: 16,
+            height: 16,
+        },
+    )
+    .unwrap();
+    let id = mask.id.clone();
+    let masks = BTreeMap::from([(id.clone(), mask)]);
+    let with_floats = MaskResources {
+        masks: &masks,
+        rasters: &expanded,
+        ..empty
+    };
+    let with_bytes = MaskResources {
+        rasters: &compact,
+        ..with_floats
+    };
+    let spec = RenderSpec {
+        width: Some(29),
+        height: Some(19),
+        overlay: Some(id),
+        ..RenderSpec::default()
+    };
+    let expanded = compile(&base, "overlay", &spec, with_floats).unwrap();
+    let new = compile(&base, "overlay", &spec, with_bytes).unwrap();
+    assert_eq!(expanded.action_key(), new.action_key());
+    let reference = expanded.execute(&source, None).unwrap();
+    let exact = new.execute(&source, None).unwrap();
+    assert_eq!(reference.pixel_digest, exact.pixel_digest);
+}
+
+#[test]
+fn identity_pointwise_regions_develop_only_the_required_source_pixels() {
+    use quanta_render::{CheckpointCache, SourceTraversal, compile, render_reference};
+
+    let mut source = raster(
+        13,
+        11,
+        1,
+        (0..143)
+            .map(|index| {
+                let value = (index % 17) as f32 / 16.0;
+                [value, value / 2.0, value - 0.5, (index % 6) as f32 / 5.0]
+            })
+            .collect(),
+    );
+    source.info.interpretation.domain = InputDomain::DisplayReferred;
+    source.info.interpretation.transfer = Transfer::Srgb;
+    source.info.interpretation.bit_depth = 8;
+    let base = baseline(&source);
+    let recipe = base
+        .patch(&[
+            insert("lift", "exposure", json!({"ev": 1}), None),
+            insert("contrast", "contrast", json!({"factor": 1.25}), None),
+            insert(
+                "mix",
+                "rgb_matrix",
+                json!({ "matrix": [[0.9, 0.1, 0.1], [0.0, 1.0, 0.0], [0.1, 0.1, 0.75]] }),
+                None,
+            ),
+            insert("chroma", "saturation", json!({"factor": 0.65}), None),
+        ])
+        .unwrap();
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let cache = CheckpointCache::new(13 * 11 * 16 * 4);
+    for x in [0, 3, 10] {
+        for y in [0, 5, 8] {
+            for profile in [
+                OutputProfile::Working,
+                OutputProfile::LinearSrgb,
+                OutputProfile::Srgb,
+            ] {
+                let spec = RenderSpec {
+                    region: Some(Rect {
+                        x,
+                        y,
+                        width: 3,
+                        height: 3,
+                    }),
+                    profile,
+                    ..RenderSpec::default()
+                };
+                let compiled = compile(&recipe, "pointwise", &spec, resources).unwrap();
+                assert_eq!(
+                    compiled.physical_plan().source_traversal,
+                    SourceTraversal::PointwiseRegionIfBounded
+                );
+                let actual = compiled.execute(&source, Some(&cache)).unwrap();
+                let expected =
+                    render_reference(&source, &recipe, "pointwise", &spec, resources).unwrap();
+                assert_eq!(actual.frame.id, expected.frame.id);
+                assert_eq!(actual.pixel_digest, expected.pixel_digest);
+                assert_eq!(pack_pixels(&actual.pixels), pack_pixels(&expected.pixels));
+            }
+        }
+    }
+    assert_eq!(cache.stats().resident_bytes, 0);
+    compile(&recipe, "full", &working(), resources)
+        .unwrap()
+        .execute(&source, Some(&cache))
+        .unwrap();
+    assert!(cache.stats().resident_bytes > 0);
+    let region = RenderSpec {
+        region: Some(Rect {
+            x: 10,
+            y: 8,
+            width: 3,
+            height: 3,
+        }),
+        ..working()
+    };
+    let before = cache.stats().hits;
+    let compiled = compile(&recipe, "pointwise", &region, resources).unwrap();
+    compiled.execute(&source, Some(&cache)).unwrap();
+    assert_eq!(cache.stats().hits, before + 1);
+}
+
+#[test]
+fn source_region_fallback_keeps_errors_outside_the_requested_pixels() {
+    use quanta_render::{CheckpointCache, SourceTraversal, compile, render_reference};
+
+    let mut source = raster(5, 5, 1, vec![[0.0, 0.0, 0.0, 1.0]; 25]);
+    let base = baseline(&source);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let spec = RenderSpec {
+        region: Some(Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        }),
+        ..working()
+    };
+    let overflow = base
+        .patch(&[insert(
+            "overflow",
+            "rgb_matrix",
+            json!({"matrix": [[1e100, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]}),
+            None,
+        )])
+        .unwrap();
+    let neighborhood = base
+        .patch(&[insert("blur", "denoise", json!({"amount": 0.4}), None)])
+        .unwrap();
+    assert_eq!(
+        compile(&neighborhood, "neighborhood", &spec, resources)
+            .unwrap()
+            .physical_plan()
+            .source_traversal,
+        SourceTraversal::FullGrid
+    );
+    let compiled = compile(&overflow, "overflow", &spec, resources).unwrap();
+    assert_eq!(
+        compiled.physical_plan().source_traversal,
+        SourceTraversal::FullGrid
+    );
+    if let DecodedPixels::Raster(pixels) = &mut source.pixels {
+        pixels[24][0] = 0.5;
+    }
+    assert_eq!(
+        compiled.execute(&source, None).unwrap_err().code,
+        "render_error"
+    );
+    let region = compile(&base, "raster", &spec, resources).unwrap();
+    assert_eq!(
+        region.physical_plan().source_traversal,
+        SourceTraversal::PointwiseRegionIfBounded
+    );
+    if let DecodedPixels::Raster(pixels) = &mut source.pixels {
+        pixels[24][0] = 8.0;
+    }
+    let cache = CheckpointCache::new(2048);
+    let actual = region.execute(&source, Some(&cache)).unwrap();
+    assert!(cache.stats().resident_bytes > 0);
+    assert_eq!(
+        actual.pixel_digest,
+        render_reference(&source, &base, "raster", &spec, resources)
+            .unwrap()
+            .pixel_digest
+    );
+    if let DecodedPixels::Raster(pixels) = &mut source.pixels {
+        pixels[24][0] = f32::NAN;
+    }
+    assert_eq!(
+        region.execute(&source, None).unwrap_err().code,
+        "invalid_source"
+    );
+}
+
+#[test]
+fn sharpen_prefix_accumulates_neighborhoods_and_preserves_rolling_sums() {
+    use quanta_render::{OutputTraversal, SourceTraversal, compile, render_reference};
+
+    let source = raster(
+        31,
+        17,
+        1,
+        (0..527)
+            .map(|i| {
+                let v = ((i * 173 + 31) % 391) as f32 / 391.0;
+                [v, v * 0.85, v - 0.03, (i % 7) as f32 / 6.0]
+            })
+            .collect(),
+    );
+    let base = baseline(&source);
+    let recipe = base
+        .patch(&[
+            insert("lift", "exposure", json!({"ev": 0.6}), None),
+            insert(
+                "broad",
+                "sharpen",
+                json!({"amount": 0.4, "radius": 5}),
+                None,
+            ),
+            insert("fine", "sharpen", json!({"amount": 0.9, "radius": 2}), None),
+            insert(
+                "inactive",
+                "sharpen",
+                json!({"amount": 0.0, "radius": 19}),
+                None,
+            ),
+        ])
+        .unwrap();
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    for x in [0, 1, 12, 29] {
+        for y in [0, 3, 8, 15] {
+            let spec = RenderSpec {
+                region: Some(Rect {
+                    x,
+                    y,
+                    width: 2,
+                    height: 2,
+                }),
+                ..RenderSpec::default()
+            };
+            let compiled = compile(&recipe, "sharpened", &spec, resources).unwrap();
+            let plan = compiled.physical_plan();
+            assert_eq!(
+                plan.output_work,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: (x + 9).min(31),
+                    height: (y + 9).min(17)
+                }
+            );
+            let full = plan.output_work.width == 31 && plan.output_work.height == 17;
+            assert_eq!(
+                plan.output_traversal,
+                if full {
+                    OutputTraversal::FullGridSharpening
+                } else {
+                    OutputTraversal::SharpenPrefix
+                }
+            );
+            assert_eq!(
+                plan.source_traversal,
+                if full {
+                    SourceTraversal::FullGrid
+                } else {
+                    SourceTraversal::PointwiseRegionIfBounded
+                }
+            );
+            let actual = compiled.execute(&source, None).unwrap();
+            let expected =
+                render_reference(&source, &recipe, "sharpened", &spec, resources).unwrap();
+            assert_eq!(actual.pixel_digest, expected.pixel_digest);
+            assert_eq!(pack_pixels(&actual.pixels), pack_pixels(&expected.pixels));
+        }
+    }
+}
+
+#[test]
+fn sharpen_memory_bound_includes_window_scratch_and_complete_warp_steps() {
+    use quanta_render::output_working_bytes;
+
+    let source = raster(61, 173, 1, vec![[0.25, 0.5, 0.75, 1.0]; 61 * 173]);
+    let base = baseline(&source);
+    let spec = RenderSpec {
+        region: Some(Rect {
+            x: 10,
+            y: 104,
+            width: 6,
+            height: 4,
+        }),
+        ..RenderSpec::default()
+    };
+    let sharpen = || insert("fine", "sharpen", json!({"amount": 0.9, "radius": 3}), None);
+    let plan = base.patch(&[sharpen()]).unwrap().resolve_plan().unwrap();
+    assert_eq!(
+        output_working_bytes(&plan, &spec, false).unwrap(),
+        19 * (111 * 16 + 8 * 32)
+    );
+    assert_eq!(
+        output_working_bytes(&plan, &spec, true).unwrap(),
+        61 * 173 * 48
+    );
+    let warped = base
+        .patch(&[
+            insert("level", "straighten", json!({"degrees": 17.5}), None),
+            sharpen(),
+        ])
+        .unwrap()
+        .resolve_plan()
+        .unwrap();
+    assert!(output_working_bytes(&warped, &spec, false).unwrap() >= 2 * 61 * 173 * 16);
 }

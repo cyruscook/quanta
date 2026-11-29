@@ -38,6 +38,14 @@ pub fn fixture(path: &str) -> PathBuf {
         .join(path)
 }
 
+pub fn store_object(document: &Path, digest: &str) -> PathBuf {
+    document
+        .join("objects/sha256")
+        .join(&digest[..2])
+        .join(&digest[2..4])
+        .join(digest)
+}
+
 pub fn sha256(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }

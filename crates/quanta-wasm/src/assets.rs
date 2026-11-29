@@ -12,6 +12,7 @@ use crate::{
 };
 
 const MAX_DEPENDENCY_DEPTH: usize = 64;
+const MAX_RASTER_DEPENDENCIES: usize = 128;
 
 #[derive(serde::Deserialize)]
 pub(super) struct Manifest {
@@ -224,12 +225,19 @@ impl<'a> Dependencies<'a> {
                 height,
             } => {
                 let pixels = u64::from(*width) * u64::from(*height);
-                if pixels > MAX_SOURCE_PIXELS {
+                if pixels == 0 || pixels > MAX_SOURCE_PIXELS {
                     return Err(
                         memory_limit("Raster coverage exceeds the browser pixel limit")
                             .field("mask")
                             .detail("mask", id)
                             .detail("digest", digest.as_str()),
+                    );
+                }
+                if !valid_digest(digest) {
+                    return Err(
+                        Error::new("invalid_digest", "Invalid raster coverage digest")
+                            .field("mask")
+                            .detail("mask", id),
                     );
                 }
                 if let Some(prior) = self.rasters.insert(digest.clone(), pixels)
@@ -241,6 +249,12 @@ impl<'a> Dependencies<'a> {
                     )
                     .field("mask")
                     .detail("digest", digest.as_str()));
+                }
+                if self.rasters.len() > MAX_RASTER_DEPENDENCIES {
+                    return Err(
+                        memory_limit("This revision exceeds the browser dependency limit")
+                            .field("mask"),
+                    );
                 }
                 pins.digests.insert(digest.clone());
             }
@@ -257,9 +271,9 @@ impl<'a> Dependencies<'a> {
         output_pixels: u64,
         coverage_only: bool,
         bounded_encoding: bool,
-    ) -> QResult<()> {
-        // Bound the float raster set and the largest simultaneous buffers in the scalar pipeline.
-        let raster_bytes: u64 = self.rasters.values().map(|pixels| pixels * 4).sum();
+        display_bytes: u64,
+    ) -> QResult<u64> {
+        let raster_bytes: u64 = self.rasters.values().sum();
         let source_pixels = u64::from(plan.source_grid.width) * u64::from(plan.source_grid.height);
         let resident = raster_bytes
             + source_pixels
@@ -290,11 +304,11 @@ impl<'a> Dependencies<'a> {
         };
         let output_peak = (source_pixels * 16 + output_pixels * 16).max(output_pixels * 48);
         let render_peak = geometry_peak.max(develop_peak);
-        let estimate = resident + render_peak.max(output_peak);
+        let estimate = resident + render_peak.max(output_peak) + display_bytes;
         // The larger download budget is for the 8-bit JPEG/PNG delivery buffers.
         // Replay scratch and output sharpening stay on the preview budget.
         let max_bytes = if bounded_encoding
-            && resident + render_peak <= MAX_RENDER_BYTES
+            && resident + render_peak + display_bytes <= MAX_RENDER_BYTES
             && !plan
                 .recipe
                 .operations
@@ -313,8 +327,16 @@ impl<'a> Dependencies<'a> {
             .detail("estimated_bytes", estimate)
             .detail("max_bytes", max_bytes));
         }
-        Ok(())
+        Ok((max_bytes - estimate)
+            .min(MAX_RENDER_BYTES.saturating_sub(resident + render_peak + display_bytes)))
     }
+}
+
+pub(super) fn valid_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn require_pin(recipe: &Recipe, id: &str, digest: &str) -> QResult<()> {

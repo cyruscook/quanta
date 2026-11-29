@@ -1,7 +1,9 @@
 //! Scalar, deterministic reference rendering and measurement.
 
 mod adjust;
+mod checkpoint;
 mod geometry;
+mod graph;
 mod masks;
 mod measure;
 mod optics;
@@ -10,29 +12,34 @@ mod remove;
 mod view;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io::{self, BufWriter, Write},
+    sync::Arc,
 };
 
 use quanta_core::{
-    Affine, CanvasGeometry, Error, Frame, LEGACY_RENDERER_VERSION, MAX_IMAGE_PIXELS, PlanStepKind,
-    QResult, Recipe, Rect, ResolvedPlan, Stage, Transfer, operation_masks,
+    Affine, CanvasGeometry, Error, Frame, MAX_IMAGE_PIXELS, PlanStepKind, QResult, Recipe, Rect,
+    ResolvedPlan, Stage, operation_masks,
 };
 use quanta_io::DecodedImage;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use checkpoint::WorkingPixels;
 use geometry::append_affine;
-use masks::{MaskEvaluator, mask_dependencies};
-use pixels::{build_working_pixels, convert_legacy_output, resize, sharpen};
+use graph::{CompiledInputs, Compiler, Development};
+use masks::MaskEvaluator;
+use pixels::{build_working_pixels, resize, sharpen};
 use view::{apply_view, encode_srgb};
 
+pub use checkpoint::{CheckpointCache, CheckpointStats};
 pub use geometry::{point_from_source, point_to_source};
-pub use masks::{MaskResources, create_mask};
+pub use graph::{ExecutionGraph, GraphInput, GraphNode, KernelClass};
+pub use masks::{MaskResources, RasterCoverage, RasterSource, create_mask};
 pub use measure::{
     BlackMeasurement, ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage,
-    Measurement, compare, compare_display_outputs, measure,
+    Measurement, compare, measure, measure_observation, measure_with_checkpoints,
 };
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 
@@ -98,6 +105,12 @@ pub struct SharpenSettings {
     pub radius_y: u32,
 }
 
+impl SharpenSettings {
+    fn is_active(&self) -> bool {
+        self.amount != 0.0 && (self.radius_x != 0 || self.radius_y != 0)
+    }
+}
+
 #[derive(Debug)]
 pub struct Rendered {
     pub frame: Frame,
@@ -155,10 +168,69 @@ pub fn render(
     spec: &RenderSpec,
     resources: MaskResources<'_>,
 ) -> QResult<Rendered> {
-    let plan = verify_recipe(decoded, recipe)?;
-    let mut pipeline = Pipeline::with_source(decoded, recipe.source.fingerprint(), resources);
-    let interpretation = &recipe.source.interpretation;
-    let legacy = recipe.renderer_version == LEGACY_RENDERER_VERSION;
+    verify_decoded(decoded, recipe)?;
+    compile(recipe, revision_id, spec, resources)?.execute(decoded, None)
+}
+
+/// Evaluate the full resized grid before cropping, using the reference traversal.
+pub fn render_reference(
+    decoded: &DecodedImage,
+    recipe: &Recipe,
+    revision_id: &str,
+    spec: &RenderSpec,
+    resources: MaskResources<'_>,
+) -> QResult<Rendered> {
+    verify_decoded(decoded, recipe)?;
+    compile(recipe, revision_id, spec, resources)?.evaluate(decoded, None, true)
+}
+
+#[derive(Clone, Copy, Debug, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputTraversal {
+    RequestedRegion,
+    SharpenPrefix,
+    FullGridSharpening,
+}
+
+#[derive(Clone, Copy, Debug, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceTraversal {
+    FullGrid,
+    /// The bounded raster validates before a source-grid pointwise slice is developed.
+    PointwiseRegionIfBounded,
+    CoverageOnly,
+}
+
+#[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
+pub struct PhysicalPlan {
+    pub source_traversal: SourceTraversal,
+    pub output_traversal: OutputTraversal,
+    pub output_work: Rect,
+}
+
+pub struct CompiledRender<'a> {
+    resources: MaskResources<'a>,
+    development: Development,
+    inputs: CompiledInputs,
+    frame: Frame,
+    settings: RenderSettings,
+    full_rect: Rect,
+    full_map: Option<quanta_core::GeometryMap>,
+    to_full: Affine,
+    physical: PhysicalPlan,
+    graph: ExecutionGraph,
+    action_key: String,
+}
+
+/// Compile against an admitted snapshot. Adapters verify source and raster object bytes
+/// before accepting reusable results from the action key.
+pub fn compile<'a>(
+    recipe: &Recipe,
+    revision_id: &str,
+    spec: &RenderSpec,
+    resources: MaskResources<'a>,
+) -> QResult<CompiledRender<'a>> {
+    let plan = recipe.resolve_plan()?;
     let geometry = &plan.geometry;
     let (full_width, full_height) = output_dimensions(spec, geometry)?;
     pixel_count(full_width, full_height)?;
@@ -215,28 +287,7 @@ pub fn render(
         .filter(|calibration| recipe.dependencies.contains(&calibration.digest))
         .map(|calibration| calibration.digest)
         .collect();
-    let sharpening = if spec.profile == OutputProfile::Working || spec.coverage.is_some() {
-        Vec::new()
-    } else {
-        plan.steps
-            .iter()
-            .filter_map(|step| match &step.kind {
-                PlanStepKind::Operation {
-                    node,
-                    stage: Stage::Output,
-                } if node.kind == "sharpen" => Some(node),
-                _ => None,
-            })
-            .map(|node| {
-                let radius = number(node, "radius")?;
-                Ok(SharpenSettings {
-                    amount: number(node, "amount")? as f32,
-                    radius_x: (radius * sx).round().min(f64::from(full_width)) as u32,
-                    radius_y: (radius * sy).round().min(f64::from(full_height)) as u32,
-                })
-            })
-            .collect::<QResult<Vec<_>>>()?
-    };
+    let sharpening = sharpening_settings(&plan, spec, full_width, full_height)?;
     let settings = RenderSettings {
         renderer_version: recipe.renderer_version.clone(),
         profile: spec.profile,
@@ -245,8 +296,6 @@ pub fn render(
         view: match (spec.profile, spec.coverage.is_some()) {
             (_, true) => "mask-coverage".into(),
             (OutputProfile::Working, _) => "working-identity".into(),
-            (OutputProfile::LinearSrgb, _) if legacy => "linear-srgb-sdr".into(),
-            _ if legacy => recipe.baseline.view.clone(),
             _ => plan.view.as_str().into(),
         },
         full_width,
@@ -278,7 +327,7 @@ pub fn render(
         } else {
             hash_value(&(revision_id, recipe.digest(), &settings, to_region.0))?
         },
-        source_fingerprint: pipeline.fingerprint.clone(),
+        source_fingerprint: recipe.source.fingerprint(),
         revision: revision_id.to_owned(),
         width: region.width,
         height: region.height,
@@ -289,79 +338,352 @@ pub fn render(
         geometry: region_map,
     };
 
-    let visualize = spec.coverage.as_ref().or(spec.overlay.as_ref());
-    if let Some(mask) = visualize {
-        pipeline.prepare_masks([mask.as_str()])?;
-    }
-    let mut full = if spec.coverage.is_some() {
-        pixels::allocate_pixels(pixel_count(full_width, full_height)?)?
+    let mut compiler = Compiler::new(&plan, resources);
+    let development = compiler.development(plan)?;
+    let action_key = compiler.observation(&development, &settings, &(&full_map, to_full.0))?;
+    let (output_traversal, output_work) = output_footprint(full_rect, region, &settings.sharpening);
+    let source = &development.plan.recipe.source.interpretation;
+    let full_source = full_map.is_none()
+        && to_full == Affine::IDENTITY
+        && [full_width, full_height] == [source.width, source.height];
+    let source_traversal = if settings.coverage.is_some() {
+        SourceTraversal::CoverageOnly
+    } else if full_source && output_work != full_rect && development.pointwise_region_safe()? {
+        SourceTraversal::PointwiseRegionIfBounded
     } else {
-        let mut working = pipeline.develop(&plan)?;
-        if legacy {
-            convert_legacy_output(&mut working, interpretation.domain, spec.profile);
-        }
-        let mut output = if let Some(map) = &full_map {
-            pixels::resize_mapped(working, map)?
-        } else if to_full == Affine::IDENTITY
-            && full_width == interpretation.width
-            && full_height == interpretation.height
-        {
-            working
-        } else {
-            resize(
-                &working,
-                interpretation.width,
-                geometry,
-                full_width,
-                full_height,
-                to_full,
-            )?
-        };
-        if !legacy && spec.profile != OutputProfile::Working {
-            apply_view(&mut output, plan.view);
-        }
-        for sharpen_settings in &settings.sharpening {
-            sharpen(&mut output, full_width, full_height, sharpen_settings)?;
-        }
-        output
+        SourceTraversal::FullGrid
     };
-    if let Some(mask) = visualize {
-        let to_source = to_full
-            .inverse()
-            .ok_or_else(|| geometry::frame_mapping_error(&frame.id))?;
-        let evaluator = pipeline.evaluator();
-        for (index, pixel) in full.iter_mut().enumerate() {
-            let point = pixel_center(index, full_width);
-            let source = if let Some(map) = &full_map {
-                map.to_source(point)
-            } else {
-                Some(to_source.point(point))
+    let physical = PhysicalPlan {
+        source_traversal,
+        output_traversal,
+        output_work,
+    };
+    Ok(CompiledRender {
+        resources,
+        development,
+        inputs: compiler.inputs,
+        frame,
+        settings,
+        full_rect,
+        full_map,
+        to_full,
+        physical,
+        graph: compiler.graph,
+        action_key,
+    })
+}
+
+fn sharpening_settings(
+    plan: &ResolvedPlan,
+    spec: &RenderSpec,
+    full_width: u32,
+    full_height: u32,
+) -> QResult<Vec<SharpenSettings>> {
+    let sx = f64::from(full_width) / f64::from(plan.geometry.width);
+    let sy = f64::from(full_height) / f64::from(plan.geometry.height);
+    Ok(
+        if spec.profile == OutputProfile::Working || spec.coverage.is_some() {
+            Vec::new()
+        } else {
+            plan.steps
+                .iter()
+                .filter_map(|step| match &step.kind {
+                    PlanStepKind::Operation {
+                        node,
+                        stage: Stage::Output,
+                    } if node.kind == "sharpen" => Some(node),
+                    _ => None,
+                })
+                .map(|node| {
+                    let radius = number(node, "radius")?;
+                    Ok(SharpenSettings {
+                        amount: number(node, "amount")? as f32,
+                        radius_x: (radius * sx).round().min(f64::from(full_width)) as u32,
+                        radius_y: (radius * sy).round().min(f64::from(full_height)) as u32,
+                    })
+                })
+                .collect::<QResult<Vec<_>>>()?
+        },
+    )
+}
+
+/// Peak output-grid bytes, including mapped geometry passes, neighborhood scratch and cropping.
+/// Source decoding, development, retained mask data and encoding have separate lifetimes.
+pub fn output_working_bytes(
+    plan: &ResolvedPlan,
+    spec: &RenderSpec,
+    reference: bool,
+) -> QResult<u64> {
+    let (width, height) = output_dimensions(spec, &plan.geometry)?;
+    pixel_count(width, height)?;
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    let region = spec.region.unwrap_or(full);
+    if !region.fits(width, height) {
+        return Err(Error::new(
+            "invalid_parameter",
+            "Region exceeds the full output grid or is empty",
+        )
+        .field("region"));
+    }
+    let sharpening = sharpening_settings(plan, spec, width, height)?;
+    let work = if reference {
+        full
+    } else {
+        output_footprint(full, region, &sharpening).1
+    };
+    let plane = |width: u32, height: u32| u64::from(width) * u64::from(height) * 16;
+    let work_bytes = plane(work.width, work.height);
+    let bounded = !reference && region != full;
+    let scratch = sharpening
+        .iter()
+        .filter(|kernel| kernel.is_active())
+        .map(|kernel| {
+            u64::from(work.width)
+                * pixels::sharpen_scratch_rows(work.height, kernel.radius_y, bounded) as u64
+                * 32
+        })
+        .max()
+        .unwrap_or(0);
+    let crop = if work != region {
+        plane(region.width, region.height)
+    } else {
+        0
+    };
+    let geometry = &plan.geometry;
+    let maps = if geometry.explicit_map && spec.coverage.is_none() {
+        let final_resize = plane(geometry.width, geometry.height) + work_bytes;
+        geometry
+            .map
+            .steps
+            .iter()
+            .map(|step| plane(step.input[0], step.input[1]) + plane(step.output[0], step.output[1]))
+            .fold(final_resize, u64::max)
+    } else {
+        0
+    };
+    Ok((work_bytes + scratch.max(crop)).max(maps))
+}
+
+fn output_footprint(
+    full: Rect,
+    region: Rect,
+    sharpening: &[SharpenSettings],
+) -> (OutputTraversal, Rect) {
+    let mut work = region;
+    let mut active = false;
+    for kernel in sharpening.iter().filter(|kernel| kernel.is_active()) {
+        active = true;
+        // The box filter's rolling sums start at zero on both axes. Keep that
+        // prefix as well as the far-edge neighborhood, accumulating each pass's halo.
+        work = Rect {
+            x: 0,
+            y: 0,
+            width: (work.x + work.width + kernel.radius_x).min(full.width),
+            height: (work.y + work.height + kernel.radius_y).min(full.height),
+        };
+    }
+    let traversal = match (active, work == full) {
+        (false, _) => OutputTraversal::RequestedRegion,
+        (true, true) => OutputTraversal::FullGridSharpening,
+        (true, false) => OutputTraversal::SharpenPrefix,
+    };
+    (traversal, work)
+}
+
+impl CompiledRender<'_> {
+    pub fn action_key(&self) -> &str {
+        &self.action_key
+    }
+
+    pub fn frame(&self) -> &Frame {
+        &self.frame
+    }
+
+    pub fn settings(&self) -> &RenderSettings {
+        &self.settings
+    }
+
+    pub fn graph(&self) -> &ExecutionGraph {
+        &self.graph
+    }
+
+    pub fn physical_plan(&self) -> PhysicalPlan {
+        self.physical
+    }
+
+    pub fn restore(&self, pixels: Vec<[f32; 4]>) -> QResult<Rendered> {
+        self.validate_cached_pixels(&pixels)?;
+        Ok(self.finish(pixels))
+    }
+
+    /// Rebind already digest-verified result bytes to this observation's provenance.
+    pub fn restore_verified(&self, pixels: Vec<[f32; 4]>, digest: String) -> QResult<Rendered> {
+        self.validate_cached_pixels(&pixels)?;
+        Ok(self.with_digest(pixels, digest))
+    }
+
+    fn validate_cached_pixels(&self, pixels: &[[f32; 4]]) -> QResult<()> {
+        if pixels.len() != pixel_count(self.frame.width, self.frame.height)?
+            || pixels
+                .iter()
+                .any(|p| !p.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&p[3]))
+        {
+            return Err(Error::new(
+                "invalid_cached_pixels",
+                "Cached samples do not match the render contract",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn execute(
+        &self,
+        decoded: &DecodedImage,
+        checkpoints: Option<&CheckpointCache>,
+    ) -> QResult<Rendered> {
+        self.evaluate(decoded, checkpoints, false)
+    }
+
+    fn evaluate(
+        &self,
+        decoded: &DecodedImage,
+        checkpoints: Option<&CheckpointCache>,
+        reference: bool,
+    ) -> QResult<Rendered> {
+        let plan = &self.development.plan;
+        verify_decoded(decoded, &plan.recipe)?;
+        let settings = &self.settings;
+        let interpretation = &plan.recipe.source.interpretation;
+        let visualize = settings.coverage.as_ref().or(settings.overlay.as_ref());
+        let work = if reference {
+            self.full_rect
+        } else {
+            self.physical.output_work
+        };
+        let mut pipeline = Pipeline::new(decoded, self.resources, &self.inputs, checkpoints);
+        if let Some(mask) = visualize {
+            pipeline.prepare_masks([mask.as_str()])?;
+        }
+        let mut output = if settings.coverage.is_some() {
+            pixels::allocate_pixels(pixel_count(work.width, work.height)?)?
+        } else {
+            let mut output = match self.try_pointwise_region(decoded, checkpoints, work)? {
+                Some(region) => region,
+                None => {
+                    let working = pipeline.develop_compiled(&self.development)?;
+                    if let Some(map) = &self.full_map {
+                        pixels::resize_mapped(working, map, work)?
+                    } else if self.to_full == Affine::IDENTITY
+                        && self.full_rect.width == interpretation.width
+                        && self.full_rect.height == interpretation.height
+                    {
+                        extract_region(working, self.full_rect, work)?
+                    } else {
+                        resize(
+                            &working,
+                            interpretation.width,
+                            &plan.geometry,
+                            work,
+                            self.to_full,
+                        )?
+                    }
+                }
             };
-            let coverage = source.map_or(0.0, |source| evaluator.coverage(mask, source));
-            if spec.coverage.is_some() {
-                *pixel = [coverage, coverage, coverage, 1.0];
-            } else {
-                let opacity = 0.5 * coverage;
-                for (channel, tint) in pixel[..3].iter_mut().zip([1.0, 0.0, 0.0]) {
-                    *channel = *channel * (1.0 - opacity) + tint * opacity;
+            if settings.profile != OutputProfile::Working {
+                apply_view(&mut output, plan.view);
+            }
+            for sharpen_settings in &settings.sharpening {
+                sharpen(
+                    &mut output,
+                    work.width,
+                    work.height,
+                    sharpen_settings,
+                    !reference && settings.region != self.full_rect,
+                )?;
+            }
+            output
+        };
+        if let Some(mask) = visualize {
+            let to_source = self
+                .to_full
+                .inverse()
+                .ok_or_else(|| geometry::frame_mapping_error(&self.frame.id))?;
+            let evaluator = pipeline.evaluator();
+            for (index, pixel) in output.iter_mut().enumerate() {
+                let point = region_pixel_center(index, work);
+                let source = if let Some(map) = &self.full_map {
+                    map.to_source(point)
+                } else {
+                    Some(to_source.point(point))
+                };
+                let coverage = source.map_or(0.0, |source| evaluator.coverage(mask, source));
+                if settings.coverage.is_some() {
+                    *pixel = [coverage, coverage, coverage, 1.0];
+                } else {
+                    let opacity = 0.5 * coverage;
+                    for (channel, tint) in pixel[..3].iter_mut().zip([1.0, 0.0, 0.0]) {
+                        *channel = *channel * (1.0 - opacity) + tint * opacity;
+                    }
                 }
             }
         }
+        if settings.profile == OutputProfile::Srgb && settings.coverage.is_none() {
+            encode_srgb(&mut output);
+        }
+        let pixels = if work == settings.region {
+            output
+        } else {
+            crop_pixels(&output, work.width, settings.region)?
+        };
+        Ok(self.finish(pixels))
     }
-    if !legacy && spec.profile == OutputProfile::Srgb && spec.coverage.is_none() {
-        encode_srgb(&mut full);
+
+    fn try_pointwise_region(
+        &self,
+        decoded: &DecodedImage,
+        checkpoints: Option<&CheckpointCache>,
+        work: Rect,
+    ) -> QResult<Option<Vec<[f32; 4]>>> {
+        if self.physical.source_traversal != SourceTraversal::PointwiseRegionIfBounded
+            || work == self.full_rect
+        {
+            return Ok(None);
+        }
+        let development = &self.development;
+        let final_cut = &development.cuts[&development.steps.len()];
+        if let Some(pixels) = checkpoints.and_then(|cache| cache.get(final_cut)) {
+            return extract_region(pixels, self.full_rect, work).map(Some);
+        }
+        let Some(mut pixels) = pixels::bounded_raster_region(decoded, work)? else {
+            return Ok(None);
+        };
+        for &index in &development.steps {
+            let PlanStepKind::Operation { node, .. } = &development.plan.steps[index].kind else {
+                unreachable!("working steps are operations");
+            };
+            adjust::apply(node, &mut pixels, work.width, work.height, None, |_| 1.0)?;
+        }
+        Ok(Some(pixels))
     }
-    let pixels = if region == full_rect {
-        full
-    } else {
-        crop_pixels(&full, full_width, region)?
-    };
-    Ok(Rendered {
-        frame,
-        settings,
-        pixel_digest: pixel_digest(&pixels),
-        pixels,
-    })
+
+    fn finish(&self, pixels: Vec<[f32; 4]>) -> Rendered {
+        let digest = pixel_digest(&pixels);
+        self.with_digest(pixels, digest)
+    }
+
+    fn with_digest(&self, pixels: Vec<[f32; 4]>, pixel_digest: String) -> Rendered {
+        Rendered {
+            frame: self.frame.clone(),
+            settings: self.settings.clone(),
+            pixel_digest,
+            pixels,
+        }
+    }
 }
 
 pub fn validate_geometry(recipe: &Recipe) -> QResult<()> {
@@ -439,6 +761,39 @@ pub(crate) fn pixel_center(index: usize, width: u32) -> [f64; 2] {
     ]
 }
 
+pub(crate) fn region_pixel_center(index: usize, region: Rect) -> [f64; 2] {
+    let [x, y] = pixel_center(index, region.width);
+    [x + f64::from(region.x), y + f64::from(region.y)]
+}
+
+pub(crate) fn extract_region(
+    pixels: WorkingPixels,
+    full: Rect,
+    region: Rect,
+) -> QResult<Vec<[f32; 4]>> {
+    if full == region {
+        match Arc::try_unwrap(pixels) {
+            Ok(pixels) => Ok(pixels),
+            Err(pixels) => copy_pixels(&pixels),
+        }
+    } else {
+        crop_pixels(&pixels, full.width, region)
+    }
+}
+
+fn copy_pixels(pixels: &[[f32; 4]]) -> QResult<Vec<[f32; 4]>> {
+    let mut copy = pixels::allocate_pixels(pixels.len())?;
+    copy.copy_from_slice(pixels);
+    Ok(copy)
+}
+
+fn working_mut(pixels: &mut WorkingPixels) -> QResult<&mut Vec<[f32; 4]>> {
+    if Arc::get_mut(pixels).is_none() {
+        *pixels = Arc::new(copy_pixels(pixels)?);
+    }
+    Ok(Arc::get_mut(pixels).expect("exclusive working buffer"))
+}
+
 fn crop_pixels(pixels: &[[f32; 4]], width: u32, region: Rect) -> QResult<Vec<[f32; 4]>> {
     let mut cropped = pixels::allocate_pixels(pixel_count(region.width, region.height)?)?;
     for (row, output) in cropped.chunks_exact_mut(region.width as usize).enumerate() {
@@ -451,90 +806,50 @@ fn crop_pixels(pixels: &[[f32; 4]], width: u32, region: Rect) -> QResult<Vec<[f3
 pub(crate) struct Pipeline<'a> {
     decoded: &'a DecodedImage,
     resources: MaskResources<'a>,
-    fingerprint: String,
     luminance: BTreeMap<String, Vec<f32>>,
-    retouch_samples: BTreeMap<(String, Transfer), Vec<[f32; 4]>>,
-    active_revisions: BTreeSet<String>,
+    retouch_samples: BTreeMap<String, WorkingPixels>,
+    inputs: &'a CompiledInputs,
+    checkpoints: Option<&'a CheckpointCache>,
 }
 
 impl<'a> Pipeline<'a> {
-    fn for_frame(decoded: &'a DecodedImage, frame: &Frame, resources: MaskResources<'a>) -> Self {
-        Self::with_source(decoded, frame.source_fingerprint.clone(), resources)
-    }
-
-    fn with_source(
+    fn new(
         decoded: &'a DecodedImage,
-        fingerprint: String,
         resources: MaskResources<'a>,
+        inputs: &'a CompiledInputs,
+        checkpoints: Option<&'a CheckpointCache>,
     ) -> Self {
         Self {
             decoded,
             resources,
-            fingerprint,
+            inputs,
+            checkpoints,
             luminance: BTreeMap::new(),
             retouch_samples: BTreeMap::new(),
-            active_revisions: BTreeSet::new(),
         }
     }
 
     fn prepare_masks<'b>(&mut self, ids: impl IntoIterator<Item = &'b str>) -> QResult<()> {
         let mut luminance_revisions = BTreeMap::new();
-        let mut active = BTreeSet::new();
-        let mut seen = BTreeSet::new();
         for id in ids {
-            mask_dependencies(
-                self.resources,
-                id,
-                &self.fingerprint,
-                &mut seen,
-                &mut active,
-                &mut luminance_revisions,
-            )?;
+            for (revision, mask) in &self.inputs.masks[id].luminance {
+                luminance_revisions.entry(revision).or_insert(mask);
+            }
         }
         for (revision, mask) in luminance_revisions {
-            if self.luminance.contains_key(&revision) {
+            if self.luminance.contains_key(revision) {
                 continue;
             }
-            if !self.active_revisions.insert(revision.clone()) {
-                return Err(Error::new(
-                    "mask_cycle",
-                    "A luminance mask depends on its own developed pixels",
-                )
-                .field("mask")
-                .detail("mask", mask.as_str())
-                .detail("revision", revision));
-            }
-            let recipe = self.resources.recipes.get(&revision).ok_or_else(|| {
-                Error::new(
-                    "frame_mismatch",
-                    "The luminance mask needs its retained source revision",
-                )
-                .field("mask")
-                .detail("mask", mask.as_str())
-                .detail("revision", revision.as_str())
+            let pixels = self.develop_retained(revision, |error| {
+                error
+                    .field("mask")
+                    .detail("mask", mask.as_str())
+                    .detail("revision", revision.as_str())
             })?;
-            if recipe.source.fingerprint() != self.fingerprint {
-                return Err(Error::new(
-                    "frame_mismatch",
-                    "The luminance mask source revision is incompatible",
-                )
-                .field("mask")
-                .detail("mask", mask.as_str())
-                .detail("revision", revision));
-            }
-            let plan = verify_recipe(self.decoded, recipe)
-                .map_err(|error| error.detail("mask", mask.as_str()))?;
-            let pixels = self.develop(&plan)?;
             let values = pixels
-                .into_iter()
+                .iter()
                 .map(|p| {
-                    let [r, g, b] = [p[0], p[1], p[2]].map(|channel| {
-                        if plan.working.transfer == Transfer::Srgb {
-                            pixels::srgb_to_linear(channel.clamp(0.0, 1.0))
-                        } else {
-                            channel
-                        }
-                    });
+                    let [r, g, b, _] = *p;
                     if p[3] > 0.0 {
                         (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b))
                             .max(0.0) as f32
@@ -543,8 +858,7 @@ impl<'a> Pipeline<'a> {
                     }
                 })
                 .collect();
-            self.active_revisions.remove(&revision);
-            self.luminance.insert(revision, values);
+            self.luminance.insert(revision.clone(), values);
         }
         Ok(())
     }
@@ -559,143 +873,131 @@ impl<'a> Pipeline<'a> {
         }
     }
 
-    fn develop(&mut self, plan: &ResolvedPlan) -> QResult<Vec<[f32; 4]>> {
-        let recipe = &plan.recipe;
-        self.prepare_masks(recipe.operations.iter().flat_map(operation_masks))?;
-        let mut pixels = build_working_pixels(self.decoded, recipe, plan.working.transfer)?;
-        let (width, height) = (
-            recipe.source.interpretation.width,
-            recipe.source.interpretation.height,
-        );
-        for step in &plan.steps {
-            let PlanStepKind::Operation { node, stage } = &step.kind else {
-                continue;
-            };
-            if *stage == Stage::Optics {
-                optics::apply_optics(&mut pixels, node, &recipe.source.interpretation)?;
-                continue;
-            }
-            if !matches!(stage, Stage::Light | Stage::Detail) {
-                continue;
-            }
-            if node.kind == "remove" {
-                let evaluator = self.evaluator();
-                let target = node.mask.as_deref().ok_or_else(|| {
-                    Error::new("invalid_parameter", "Remove requires a target mask")
-                        .field("mask")
-                        .node(&node.id)
-                })?;
-                let sampling = node
-                    .params
-                    .get("sampling_mask")
-                    .and_then(serde_json::Value::as_str);
-                let protection = node
-                    .params
-                    .get("protection_mask")
-                    .and_then(serde_json::Value::as_str);
-                let guides = adjust::parameter_value::<Vec<Vec<[f64; 2]>>>(node, "guides")?;
-                remove::apply_remove(
-                    &mut pixels,
-                    width,
-                    height,
-                    |point| {
-                        [
-                            evaluator.coverage(target, point),
-                            sampling.map_or(1.0, |mask| evaluator.coverage(mask, point)),
-                            protection.map_or(0.0, |mask| evaluator.coverage(mask, point)),
-                        ]
-                    },
-                    &guides,
-                    number(node, "grain")? as f32,
-                )
-                .map_err(|error| error.node(&node.id))?;
-                continue;
-            }
-            let sampling_revision = quanta_core::retouch_sample_revision(node);
-            let sampling_key =
-                sampling_revision.map(|revision| (revision.to_owned(), plan.working.transfer));
-            if let Some(key) = &sampling_key {
-                self.prepare_retouch_sample(node, key)?;
-            }
-            let evaluator = self.evaluator();
-            let coverage = |index| {
-                node.mask.as_ref().map_or(1.0, |mask| {
-                    evaluator.coverage(mask, pixel_center(index, width))
-                })
-            };
-            let sample = sampling_key
-                .as_ref()
-                .and_then(|key| self.retouch_samples.get(key).map(Vec::as_slice));
-            adjust::apply(node, &mut pixels, width, height, sample, coverage)?;
+    fn develop_compiled(&mut self, development: &Development) -> QResult<WorkingPixels> {
+        let plan = &development.plan;
+        let cached = self.checkpoints.and_then(|cache| {
+            development
+                .cuts
+                .iter()
+                .rev()
+                .find_map(|(position, key)| cache.get(key).map(|pixels| (*position, pixels)))
+        });
+        let (start, mut pixels) = if let Some(cached) = cached {
+            cached
+        } else {
+            let pixels = Arc::new(build_working_pixels(self.decoded, &plan.recipe)?);
+            self.retain_cut(development, 0, &pixels);
+            (0, pixels)
+        };
+        if start < development.steps.len() {
+            // Only dependencies of operations downstream of a reusable cut need evaluation.
+            self.prepare_masks(development.steps[start..].iter().flat_map(|&index| {
+                match &plan.steps[index].kind {
+                    PlanStepKind::Operation { node, .. } => operation_masks(node),
+                    _ => unreachable!("working steps are operations"),
+                }
+            }))?;
+        }
+        for (index, &step) in development.steps.iter().enumerate().skip(start) {
+            self.apply_step(plan, step, working_mut(&mut pixels)?)?;
+            self.retain_cut(development, index + 1, &pixels);
         }
         Ok(pixels)
     }
 
-    fn prepare_retouch_sample(
+    fn retain_cut(&self, development: &Development, position: usize, pixels: &WorkingPixels) {
+        if let Some((cache, key)) = self.checkpoints.zip(development.cuts.get(&position)) {
+            cache.insert(key, Arc::clone(pixels));
+        }
+    }
+
+    fn apply_step(
         &mut self,
-        node: &quanta_core::Node,
-        key: &(String, Transfer),
+        plan: &ResolvedPlan,
+        index: usize,
+        pixels: &mut Vec<[f32; 4]>,
     ) -> QResult<()> {
-        if self.retouch_samples.contains_key(key) {
-            return Ok(());
-        }
-        let (revision, transfer) = (key.0.as_str(), key.1);
-        let error = |code, message| {
-            Error::new(code, message)
-                .field("params.sample_revision")
-                .node(&node.id)
-                .detail("revision", revision)
+        let PlanStepKind::Operation { node, stage } = &plan.steps[index].kind else {
+            unreachable!("working steps are operations");
         };
-        if !self.active_revisions.insert(revision.to_owned()) {
-            return Err(error(
-                "retouch_cycle",
-                "Retouch depends on its own developed pixels",
-            ));
+        let interpretation = &plan.recipe.source.interpretation;
+        let (width, height) = (interpretation.width, interpretation.height);
+        if *stage == Stage::Optics {
+            return optics::apply_optics(pixels, node, interpretation);
         }
-        let recipe = self.resources.recipes.get(revision).ok_or_else(|| {
-            error(
-                "revision_not_found",
-                "The named working revision is unavailable",
+        if node.kind == "remove" {
+            let evaluator = self.evaluator();
+            let target = node.mask.as_deref().ok_or_else(|| {
+                Error::new("invalid_parameter", "Remove requires a target mask")
+                    .field("mask")
+                    .node(&node.id)
+            })?;
+            let sampling = node
+                .params
+                .get("sampling_mask")
+                .and_then(serde_json::Value::as_str);
+            let protection = node
+                .params
+                .get("protection_mask")
+                .and_then(serde_json::Value::as_str);
+            let guides = adjust::parameter_value::<Vec<Vec<[f64; 2]>>>(node, "guides")?;
+            return remove::apply_remove(
+                pixels,
+                width,
+                height,
+                |point| {
+                    [
+                        evaluator.coverage(target, point),
+                        sampling.map_or(1.0, |mask| evaluator.coverage(mask, point)),
+                        protection.map_or(0.0, |mask| evaluator.coverage(mask, point)),
+                    ]
+                },
+                &guides,
+                number(node, "grain")? as f32,
             )
-        })?;
-        if recipe.source.fingerprint() != self.fingerprint {
-            return Err(error(
-                "source_mismatch",
-                "The named working revision belongs to a different source",
-            ));
+            .map_err(|error| error.node(&node.id));
         }
-        let plan = verify_recipe(self.decoded, recipe).map_err(|error| {
-            error
-                .field("params.sample_revision")
-                .node(&node.id)
-                .detail("revision", revision)
-        })?;
-        let mut sample = self.develop(&plan)?;
-        if transfer != plan.working.transfer {
-            let convert = if transfer == Transfer::Linear {
-                pixels::srgb_to_linear
-            } else {
-                pixels::linear_to_srgb
-            };
-            for pixel in &mut sample {
-                for channel in &mut pixel[..3] {
-                    *channel = convert(*channel);
-                    if !channel.is_finite() {
-                        return Err(error(
-                            "render_error",
-                            "Retouch sample conversion produced a nonfinite value",
-                        ));
-                    }
-                }
-            }
+        let sampling_revision = quanta_core::retouch_sample_revision(node);
+        if let Some(revision) = sampling_revision {
+            self.prepare_retouch_sample(node, revision)?;
         }
-        self.active_revisions.remove(revision);
-        self.retouch_samples.insert(key.clone(), sample);
+        let evaluator = self.evaluator();
+        let coverage = |index| {
+            node.mask.as_ref().map_or(1.0, |mask| {
+                evaluator.coverage(mask, pixel_center(index, width))
+            })
+        };
+        let sample = sampling_revision
+            .and_then(|revision| self.retouch_samples.get(revision))
+            .map(|pixels| pixels.as_slice());
+        adjust::apply(node, pixels, width, height, sample, coverage)
+    }
+
+    fn prepare_retouch_sample(&mut self, node: &quanta_core::Node, revision: &str) -> QResult<()> {
+        if !self.retouch_samples.contains_key(revision) {
+            let sample = self.develop_retained(revision, |error| {
+                error
+                    .field("params.sample_revision")
+                    .node(&node.id)
+                    .detail("revision", revision)
+            })?;
+            self.retouch_samples.insert(revision.to_owned(), sample);
+        }
         Ok(())
+    }
+
+    fn develop_retained(
+        &mut self,
+        revision: &str,
+        annotate: impl FnOnce(Error) -> Error,
+    ) -> QResult<WorkingPixels> {
+        let development = &self.inputs.retained[revision];
+        verify_decoded(self.decoded, &development.plan.recipe).map_err(annotate)?;
+        self.develop_compiled(development)
     }
 }
 
-fn verify_recipe(decoded: &DecodedImage, recipe: &Recipe) -> QResult<ResolvedPlan> {
+fn verify_decoded(decoded: &DecodedImage, recipe: &Recipe) -> QResult<()> {
     recipe.require_renderer()?;
     if decoded.info.interpretation != recipe.source.interpretation
         || decoded.info.plane != recipe.source.plane
@@ -706,5 +1008,5 @@ fn verify_recipe(decoded: &DecodedImage, recipe: &Recipe) -> QResult<ResolvedPla
         )
         .field("source"));
     }
-    recipe.resolve_plan()
+    Ok(())
 }

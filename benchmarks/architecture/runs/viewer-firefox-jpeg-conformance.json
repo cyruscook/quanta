@@ -1,0 +1,42 @@
+{
+  "build": {
+    "version": "5.0.0",
+    "commit": "2f0bd9f491e51221fff7778eb2c7ee4dd425daf9"
+  },
+  "results": [
+    {
+      "browser": "firefox",
+      "liveAccess": null,
+      "checks": [
+        {
+          "format": "jpeg",
+          "mode": "snapshot",
+          "openMs": 13640,
+          "canvas": {
+            "maxError": 0,
+            "changedSamples": 0,
+            "samples": 4827648,
+            "width": 898,
+            "height": 1344,
+            "nativeFloatDigest": "8418bc7e10cab75f385e276c8e016c847728f98d5f1a08eca1f349f59876deb2"
+          },
+          "exports": [
+            {
+              "format": "jpeg",
+              "width": 1830,
+              "height": 2740,
+              "bytes": 1085241
+            }
+          ],
+          "httpRequests": 13,
+          "result": "pass"
+        },
+        {
+          "mode": "review-link",
+          "result": "pass"
+        }
+      ],
+      "version": "153.0"
+    }
+  ]
+}

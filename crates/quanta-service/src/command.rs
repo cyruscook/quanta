@@ -12,7 +12,6 @@ pub enum Command {
     Describe,
     Discover,
     Apply,
-    Migrate,
     Mask,
     Segment,
     Render,
@@ -22,15 +21,18 @@ pub enum Command {
     Label,
     Export,
     ReviewLink,
+    Verify,
+    Backup,
+    Restore,
+    Explain,
 }
 
 impl Command {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 17] = [
         Self::Open,
         Self::Describe,
         Self::Discover,
         Self::Apply,
-        Self::Migrate,
         Self::Mask,
         Self::Segment,
         Self::Render,
@@ -40,6 +42,10 @@ impl Command {
         Self::Label,
         Self::Export,
         Self::ReviewLink,
+        Self::Verify,
+        Self::Backup,
+        Self::Restore,
+        Self::Explain,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -48,7 +54,6 @@ impl Command {
             Self::Describe => "describe",
             Self::Discover => "discover",
             Self::Apply => "apply",
-            Self::Migrate => "migrate",
             Self::Mask => "mask",
             Self::Segment => "segment",
             Self::Render => "render",
@@ -58,6 +63,10 @@ impl Command {
             Self::Label => "label",
             Self::Export => "export",
             Self::ReviewLink => "review-link",
+            Self::Verify => "verify",
+            Self::Backup => "backup",
+            Self::Restore => "restore",
+            Self::Explain => "explain",
         }
     }
 
@@ -67,7 +76,9 @@ impl Command {
 
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Open => "Open a photograph project or create one with an embedded source.",
+            Self::Open => {
+                "Open a photograph project or create one with an embedded or linked source."
+            }
             Self::Describe => {
                 "Inspect a document or retained revision. Read revision.recipe.operations for editable node IDs and order. Supply an operation type and version to look up its parameters and stage."
             }
@@ -77,7 +88,6 @@ impl Command {
             Self::Apply => {
                 "Create a child of a retained base revision. Inspect its recipe with describe, then insert, set, set_mask, move, or remove nodes by ID. The saved head advances only with save."
             }
-            Self::Migrate => "Create a candidate pinned to the current renderer release.",
             Self::Mask => "Create or combine masks in a previously rendered frame.",
             Self::Segment => "Run an installed segmentation model with explicit prompts.",
             Self::Render => "Render a named revision and return pixels as a preview artifact.",
@@ -90,6 +100,12 @@ impl Command {
             Self::Export => "Encode and atomically publish a revision at a named destination.",
             Self::ReviewLink => {
                 "Generate a local-project viewer link for a project or an exact retained revision."
+            }
+            Self::Verify => "Verify the committed project and its authoritative dependencies.",
+            Self::Backup => "Save a verified project snapshot to a new directory.",
+            Self::Restore => "Restore a verified project snapshot to a new directory.",
+            Self::Explain => {
+                "Inspect a render action's dependencies, region plan, and cache eligibility."
             }
         }
     }
@@ -129,7 +145,7 @@ impl Command {
         .map(|schema| ((schema.kind.clone(), schema.version), schema))
         .collect::<BTreeMap<_, _>>();
         json!({
-            "contract_version": 2,
+            "contract_version": 3,
             "commands": commands,
             "error_schema": serialized_schema::<ErrorEnvelope>(),
             "operations": operations.into_values().collect::<Vec<_>>(),
@@ -166,7 +182,6 @@ impl Command {
             Self::Open | Self::Describe => serialized_schema::<DescribeResult>(),
             Self::Discover => serialized_schema::<DiscoverResult>(),
             Self::Apply | Self::Save | Self::Label => serialized_schema::<RevisionResult>(),
-            Self::Migrate => serialized_schema::<MigrateResult>(),
             Self::Mask => serialized_schema::<MaskResult>(),
             Self::Segment => serialized_schema::<SegmentResult>(),
             Self::Render => serialized_schema::<RenderResult>(),
@@ -174,6 +189,9 @@ impl Command {
             Self::Compare => serialized_schema::<CompareResult>(),
             Self::Export => serialized_schema::<ExportResult>(),
             Self::ReviewLink => serialized_schema::<ReviewLinkResult>(),
+            Self::Verify => serialized_schema::<VerifyResult>(),
+            Self::Explain => serialized_schema::<ExplainResult>(),
+            Self::Backup | Self::Restore => serialized_schema::<DocumentSnapshotResult>(),
         }
     }
 
@@ -183,7 +201,6 @@ impl Command {
             Self::Describe => schemars::schema_for!(DescribeRequest),
             Self::Discover => schemars::schema_for!(DiscoverRequest),
             Self::Apply => schemars::schema_for!(ApplyRequest),
-            Self::Migrate => schemars::schema_for!(MigrateRequest),
             Self::Mask => schemars::schema_for!(MaskRequest),
             Self::Segment => schemars::schema_for!(SegmentRequest),
             Self::Render => schemars::schema_for!(RenderRequest),
@@ -193,12 +210,41 @@ impl Command {
             Self::Label => schemars::schema_for!(LabelRequest),
             Self::Export => schemars::schema_for!(ExportRequest),
             Self::ReviewLink => schemars::schema_for!(ReviewLinkRequest),
+            Self::Verify => schemars::schema_for!(VerifyRequest),
+            Self::Explain => schemars::schema_for!(ExplainRequest),
+            Self::Backup | Self::Restore => {
+                schemars::schema_for!(DocumentSnapshotRequest)
+            }
         };
         let Value::Object(mut schema) = schema.to_value() else {
             unreachable!("Every Quanta command has an object request schema");
         };
         schema.insert("additionalProperties".to_owned(), Value::Bool(false));
+        if self.accepts_linked_source() {
+            schema.get_mut("properties").expect("request properties")["linked_source"] = json!({
+                "type": "string",
+                "description": "Explicitly authorize an external file matching the linked source for this request."
+            });
+        }
         schema
+    }
+
+    fn accepts_linked_source(self) -> bool {
+        matches!(
+            self,
+            Self::Open
+                | Self::Apply
+                | Self::Mask
+                | Self::Segment
+                | Self::Render
+                | Self::Measure
+                | Self::Compare
+                | Self::Export
+                | Self::Verify
+                | Self::Backup
+                | Self::Restore
+                | Self::Explain
+        )
     }
 }
 

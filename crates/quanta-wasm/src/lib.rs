@@ -5,17 +5,17 @@ mod assets;
 use std::{collections::BTreeMap, io::Cursor};
 
 use quanta_core::{
-    Error, Frame, LEGACY_RENDERER_VERSION, QResult, RENDERER_VERSION, SourceIdentity, Transfer,
-    sha256,
+    Error, Frame, MANIFEST_VERSION, QResult, RENDERER_VERSION, SourceIdentity, Transfer, sha256,
 };
 use quanta_io::{DecodedImage, ExportColor, ExportFormat, ExportOptions, quantize_sample};
 use quanta_render::{
-    MaskResources, OutputProfile, RenderSettings, RenderSpec, Rendered, output_dimensions,
+    CheckpointCache, MaskResources, OutputProfile, RasterCoverage, RasterSource, RenderSettings,
+    RenderSpec, Rendered, compile, output_dimensions,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
-use assets::{Dependencies, Manifest};
+use assets::{Dependencies, Manifest, valid_digest};
 
 const MAX_SOURCE_PIXELS: u64 = 24_000_000;
 const MAX_SOURCE_BYTES: usize = 128 * 1024 * 1024;
@@ -26,6 +26,28 @@ const MAX_EXPORT_PIXELS: u64 = 24_000_000;
 const MAX_RENDER_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_EXPORT_RENDER_BYTES: u64 = 1536 * 1024 * 1024;
 const MAX_RASTER_BYTES: u64 = 192 * 1024 * 1024;
+const MAX_RESIDENT_RASTERS: usize = 256;
+const MAX_CHECKPOINT_BYTES: usize = 96 * 1024 * 1024;
+const MAX_DISPLAY_RESIDENT_BYTES: u32 = 48 * 1024 * 1024;
+
+struct ResidentRaster {
+    bytes: Vec<u8>,
+    last_used: u64,
+}
+
+struct ActiveRasters<'a> {
+    cache: &'a BTreeMap<String, ResidentRaster>,
+    active: &'a BTreeMap<String, u64>,
+}
+
+impl RasterSource for ActiveRasters<'_> {
+    fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>> {
+        self.active.get(digest)?;
+        self.cache
+            .get(digest)
+            .map(|raster| RasterCoverage::Bytes(&raster.bytes))
+    }
+}
 
 #[derive(Deserialize)]
 struct ViewerSource {
@@ -62,13 +84,22 @@ struct ExportDimensions {
     height: u32,
 }
 
+#[derive(Serialize)]
+struct MissingRaster<'a> {
+    digest: &'a str,
+    expected_bytes: u64,
+}
+
 /// Owns one verified, decoded source across sequential renders in the worker.
 #[wasm_bindgen]
 pub struct ViewerRenderer {
     source: ViewerSource,
     decoded: DecodedImage,
     manifest: Option<Manifest>,
-    rasters: BTreeMap<String, Vec<f32>>,
+    rasters: BTreeMap<String, ResidentRaster>,
+    raster_clock: u64,
+    checkpoints: CheckpointCache,
+    display_bytes: u64,
 }
 
 #[wasm_bindgen]
@@ -88,6 +119,20 @@ impl ViewerRenderer {
     #[wasm_bindgen(js_name = addBlob)]
     pub fn add_blob(&mut self, digest: &str, bytes: &[u8]) -> Result<(), JsError> {
         self.cache_raster(digest, bytes).map_err(js_error)
+    }
+
+    #[wasm_bindgen(js_name = setDisplayResidentBytes)]
+    pub fn set_display_resident_bytes(&mut self, bytes: u32) {
+        self.display_bytes = u64::from(bytes.min(MAX_DISPLAY_RESIDENT_BYTES));
+    }
+
+    pub fn residency(&self) -> String {
+        serde_json::json!({
+            "raster_count": self.rasters.len(),
+            "raster_bytes": self.rasters.values().map(|raster| raster.bytes.len()).sum::<usize>(),
+            "checkpoints": self.checkpoints.stats()
+        })
+        .to_string()
     }
 
     pub fn render(&mut self, request_json: &str) -> Result<ViewerFrame, JsError> {
@@ -145,6 +190,22 @@ impl ViewerExport {
 #[wasm_bindgen(js_name = rendererVersion)]
 pub fn renderer_version() -> String {
     RENDERER_VERSION.into()
+}
+
+#[wasm_bindgen(js_name = rendererCapabilities)]
+pub fn renderer_capabilities() -> String {
+    serde_json::json!({
+        "renderer_versions": [RENDERER_VERSION],
+        "execution_class": "wasm32-browser",
+        "source_formats": ["jpeg", "png"],
+        "source_planes": [0],
+        "export_formats": ["jpeg", "png", "tiff"],
+        "max_source_pixels": MAX_SOURCE_PIXELS,
+        "max_preview_pixels": MAX_OUTPUT_PIXELS,
+        "max_preview_dimension": MAX_OUTPUT_DIMENSION,
+        "max_export_pixels": MAX_EXPORT_PIXELS
+    })
+    .to_string()
 }
 
 /// Read the revision's full output grid without opening its source or mask blobs.
@@ -213,6 +274,9 @@ impl ViewerRenderer {
             decoded,
             manifest: None,
             rasters: BTreeMap::new(),
+            raster_clock: 0,
+            checkpoints: CheckpointCache::new(MAX_CHECKPOINT_BYTES),
+            display_bytes: 0,
         })
     }
 
@@ -232,6 +296,19 @@ impl ViewerRenderer {
     }
 
     fn cache_raster(&mut self, digest: &str, bytes: &[u8]) -> QResult<()> {
+        if !valid_digest(digest) {
+            return Err(
+                Error::new("invalid_digest", "Invalid raster coverage digest").field("mask"),
+            );
+        }
+        let found_samples = bytes.len() as u64;
+        if found_samples == 0 || found_samples > MAX_SOURCE_PIXELS {
+            return Err(
+                memory_limit("Raster coverage exceeds the browser memory limit")
+                    .field("mask")
+                    .detail("digest", digest),
+            );
+        }
         let observed_digest = sha256(bytes);
         if observed_digest != digest {
             return Err(
@@ -240,14 +317,13 @@ impl ViewerRenderer {
                     .detail("observed_digest", observed_digest),
             );
         }
-        if self.rasters.contains_key(digest) {
+        if let Some(raster) = self.rasters.get_mut(digest) {
+            raster.last_used = self.raster_clock;
             return Ok(());
         }
-        let cached_samples: usize = self.rasters.values().map(Vec::len).sum();
-        let found_samples = bytes.len() as u64;
-        if found_samples == 0
-            || found_samples > MAX_SOURCE_PIXELS
-            || (cached_samples as u64 + found_samples) * 4 > MAX_RASTER_BYTES
+        let cached_bytes: usize = self.rasters.values().map(|raster| raster.bytes.len()).sum();
+        if cached_bytes as u64 + found_samples > MAX_RASTER_BYTES
+            || self.rasters.len() >= MAX_RESIDENT_RASTERS
         {
             return Err(
                 memory_limit("Raster coverage exceeds the browser memory limit")
@@ -255,11 +331,13 @@ impl ViewerRenderer {
                     .detail("digest", digest),
             );
         }
-        let coverage = bytes
-            .iter()
-            .map(|&value| f32::from(value) / 255.0)
-            .collect();
-        self.rasters.insert(digest.to_owned(), coverage);
+        self.rasters.insert(
+            digest.to_owned(),
+            ResidentRaster {
+                bytes: bytes.to_vec(),
+                last_used: self.raster_clock,
+            },
+        );
         Ok(())
     }
 
@@ -318,7 +396,6 @@ impl ViewerRenderer {
         )?;
         let color = match (transfer, rendered.settings.renderer_version.as_str()) {
             (Transfer::Srgb, _) => ExportColor::Srgb,
-            (Transfer::Linear, "0.0.1" | LEGACY_RENDERER_VERSION) => ExportColor::SceneLinearSrgb,
             (Transfer::Linear, _) => ExportColor::DisplayLinearSrgb,
         };
         let bytes = quanta_io::encode_with_color(
@@ -372,27 +449,34 @@ impl ViewerRenderer {
             encoding.bit_depth == 8
                 && matches!(encoding.format, ExportFormat::Jpeg | ExportFormat::Png)
         });
-        dependencies.check_memory(
+        let headroom = dependencies.check_memory(
             &plan,
             output_pixels,
             settings.coverage.is_some(),
             bounded_encoding,
+            self.display_bytes,
         )?;
+        let active_bytes: u64 = dependencies.rasters.values().sum();
+        let inactive_bytes = trim_rasters(
+            &mut self.rasters,
+            &dependencies.rasters,
+            headroom.min(MAX_RASTER_BYTES - active_bytes),
+        );
+        let checkpoint_bytes = (headroom - inactive_bytes) as usize;
+        self.checkpoints
+            .set_max_bytes(checkpoint_bytes.min(MAX_CHECKPOINT_BYTES));
 
-        // Discard coverage outside the requested dependency graph before asking for any more.
-        self.rasters
-            .retain(|digest, _| dependencies.rasters.contains_key(digest));
+        self.raster_clock = self.raster_clock.saturating_add(1);
+        let mut missing = Vec::new();
         for (digest, &pixels) in &dependencies.rasters {
-            let values = self.rasters.get(digest).ok_or_else(|| {
-                Error::new(
-                    "missing_dependency",
-                    "This revision needs a raster coverage blob",
-                )
-                .field("mask")
-                .detail("digest", digest.as_str())
-                .detail("expected_bytes", pixels)
-            })?;
-            if values.len() as u64 != pixels {
+            let Some(raster) = self.rasters.get_mut(digest) else {
+                missing.push(MissingRaster {
+                    digest,
+                    expected_bytes: pixels,
+                });
+                continue;
+            };
+            if raster.bytes.len() as u64 != pixels {
                 return Err(Error::new(
                     "invalid_mask_data",
                     "Stored raster coverage does not match its recorded dimensions",
@@ -400,19 +484,59 @@ impl ViewerRenderer {
                 .field("mask")
                 .detail("digest", digest.as_str()));
             }
+            raster.last_used = self.raster_clock;
         }
-        quanta_render::render(
-            &self.decoded,
+        if !missing.is_empty() {
+            return Err(Error::new(
+                "missing_dependency",
+                "This revision needs raster coverage blobs",
+            )
+            .field("mask")
+            .detail("digest", missing[0].digest)
+            .detail("expected_bytes", missing[0].expected_bytes)
+            .detail("missing", serde_json::json!(missing)));
+        }
+        let rasters = ActiveRasters {
+            cache: &self.rasters,
+            active: &dependencies.rasters,
+        };
+        compile(
             recipe,
             &revision,
             &settings,
             MaskResources {
                 masks: &manifest.masks,
-                rasters: &self.rasters,
+                rasters: &rasters,
                 recipes: &dependencies.recipes,
             },
-        )
+        )?
+        .execute(&self.decoded, Some(&self.checkpoints))
     }
+}
+
+fn trim_rasters(
+    cache: &mut BTreeMap<String, ResidentRaster>,
+    active: &BTreeMap<String, u64>,
+    max_inactive_bytes: u64,
+) -> u64 {
+    let mut inactive: Vec<_> = cache
+        .iter()
+        .filter(|(digest, _)| !active.contains_key(*digest))
+        .map(|(digest, raster)| (raster.last_used, digest.clone(), raster.bytes.len() as u64))
+        .collect();
+    let mut bytes: u64 = inactive.iter().map(|(_, _, bytes)| bytes).sum();
+    inactive.sort_unstable();
+    let mut count = inactive.len();
+    let max_inactive_count = MAX_RESIDENT_RASTERS - active.len();
+    for (_, digest, size) in inactive {
+        if bytes <= max_inactive_bytes && count <= max_inactive_count {
+            break;
+        }
+        cache.remove(&digest);
+        bytes -= size;
+        count -= 1;
+    }
+    bytes
 }
 
 fn render_receipt(rendered: Rendered) -> QResult<String> {
@@ -534,7 +658,7 @@ fn parse_json<'a, T: Deserialize<'a>>(text: &'a str, field: &str) -> QResult<T> 
 
 fn parse_manifest(text: &str) -> QResult<Manifest> {
     let manifest: Manifest = parse_json(text, "manifest")?;
-    if manifest.version != quanta_core::MANIFEST_VERSION {
+    if manifest.version != MANIFEST_VERSION {
         return Err(Error::new(
             "unsupported_manifest",
             "The manifest version is unavailable",
@@ -602,7 +726,7 @@ mod tests {
         .unwrap();
         let candidate = Revision::new(Some(base.id.clone()), base.recipe.patch(&edits).unwrap());
         let mut manifest = json!({
-            "version": quanta_core::MANIFEST_VERSION,
+            "version": MANIFEST_VERSION,
             "project_id": "a".repeat(64),
             "head": candidate.id,
             "source": { "identity": source },
@@ -625,7 +749,7 @@ mod tests {
         let base = Revision::new(None, Recipe::new(source.clone()));
         let manifest = parse_manifest(
             &json!({
-                "version": quanta_core::MANIFEST_VERSION,
+                "version": MANIFEST_VERSION,
                 "project_id": "a".repeat(64),
                 "head": base.id,
                 "source": { "identity": source },
@@ -638,12 +762,12 @@ mod tests {
         let plan = base.recipe.resolve_plan().unwrap();
         assert!(
             dependencies
-                .check_memory(&plan, MAX_EXPORT_PIXELS, false, true)
+                .check_memory(&plan, MAX_EXPORT_PIXELS, false, true, 0)
                 .is_ok()
         );
         assert_eq!(
             dependencies
-                .check_memory(&plan, MAX_EXPORT_PIXELS, false, false)
+                .check_memory(&plan, MAX_EXPORT_PIXELS, false, false, 0)
                 .unwrap_err()
                 .code,
             "viewer_memory_limit"
@@ -657,10 +781,31 @@ mod tests {
         let sharpened = base.recipe.patch(&[edit]).unwrap().resolve_plan().unwrap();
         assert_eq!(
             dependencies
-                .check_memory(&sharpened, MAX_EXPORT_PIXELS, false, true)
+                .check_memory(&sharpened, MAX_EXPORT_PIXELS, false, true, 0)
                 .unwrap_err()
                 .code,
             "viewer_memory_limit"
+        );
+    }
+
+    #[test]
+    fn raster_admission_keeps_active_entries_and_evicts_oldest_inactive_by_bytes() {
+        let raster = |last_used, bytes| ResidentRaster {
+            bytes: vec![0; bytes],
+            last_used,
+        };
+        let mut cache = [
+            ("active".into(), raster(0, 12)),
+            ("oldest".into(), raster(1, 8)),
+            ("recent".into(), raster(3, 7)),
+        ]
+        .into_iter()
+        .collect();
+        let active = BTreeMap::from([("active".into(), 12), ("missing".into(), 8)]);
+        assert_eq!(trim_rasters(&mut cache, &active, 7), 7);
+        assert_eq!(
+            cache.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["active", "recent"]
         );
     }
 }

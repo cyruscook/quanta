@@ -215,6 +215,34 @@ pub fn export_with_color(
     color: ExportColor,
 ) -> QResult<ExportReceipt> {
     validate_options(width, height, rgba, options, color.transfer())?;
+    let (source, publication_path, parent) = checked_paths(source, destination, options.replace)?;
+    let mut temporary = NamedTempFile::new_in(&parent).map_err(export_io)?;
+    {
+        let mut writer = io::BufWriter::new(temporary.as_file_mut());
+        encode_into(&mut writer, width, height, rgba, options, color)?;
+        writer.flush().map_err(export_io)?;
+    }
+    temporary.as_file().sync_all().map_err(export_io)?;
+    let bytes = fs::read(temporary.path()).map_err(export_io)?;
+    let resolved = validate_encoded(&bytes, width, height, rgba, options, color)?;
+    let digest = sha256(&bytes);
+
+    publish_file(
+        temporary,
+        &source,
+        &publication_path,
+        &parent,
+        options.replace,
+    )?;
+    build_receipt(publication_path, digest, resolved, options, color)
+}
+
+#[cfg(feature = "native")]
+fn checked_paths(
+    source: &Path,
+    destination: &Path,
+    replace: bool,
+) -> QResult<(PathBuf, PathBuf, PathBuf)> {
     let source = source.canonicalize().map_err(|error| {
         Error::new("source_unavailable", error.to_string())
             .field("source")
@@ -230,27 +258,27 @@ pub fn export_with_color(
         .unwrap_or(Path::new("."));
     let parent = parent.canonicalize().map_err(export_io)?;
     let publication_path = parent.join(file_name);
-    check_destination(&source, &publication_path, options.replace)?;
+    check_destination(&source, &publication_path, replace)?;
 
-    let mut temporary = NamedTempFile::new_in(&parent).map_err(export_io)?;
-    {
-        let mut writer = io::BufWriter::new(temporary.as_file_mut());
-        encode_into(&mut writer, width, height, rgba, options, color)?;
-        writer.flush().map_err(export_io)?;
-    }
-    temporary.as_file().sync_all().map_err(export_io)?;
-    let bytes = fs::read(temporary.path()).map_err(export_io)?;
-    let resolved = validate_encoded(&bytes, width, height, rgba, options, color)?;
-    let digest = sha256(&bytes);
+    Ok((source, publication_path, parent))
+}
 
-    check_destination(&source, &publication_path, options.replace)?;
-    if options.replace {
+#[cfg(feature = "native")]
+fn publish_file(
+    temporary: NamedTempFile,
+    source: &Path,
+    publication_path: &Path,
+    parent: &Path,
+    replace: bool,
+) -> QResult<()> {
+    check_destination(source, publication_path, replace)?;
+    if replace {
         temporary
-            .persist(&publication_path)
+            .persist(publication_path)
             .map_err(|error| export_io(error.error))?;
     } else {
         temporary
-            .persist_noclobber(&publication_path)
+            .persist_noclobber(publication_path)
             .map_err(|error| {
                 if error.error.kind() == io::ErrorKind::AlreadyExists {
                     collision()
@@ -260,10 +288,21 @@ pub fn export_with_color(
             })?;
     }
     #[cfg(unix)]
-    fs::File::open(&parent)
+    fs::File::open(parent)
         .and_then(|directory| directory.sync_all())
         .map_err(export_io)?;
 
+    Ok(())
+}
+
+#[cfg(feature = "native")]
+fn build_receipt(
+    publication_path: PathBuf,
+    digest: String,
+    resolved: quanta_core::Interpretation,
+    options: &ExportOptions,
+    color: ExportColor,
+) -> QResult<ExportReceipt> {
     let jpeg = options.format == ExportFormat::Jpeg;
     Ok(ExportReceipt {
         destination: publication_path,
@@ -295,6 +334,105 @@ pub fn export_with_color(
         }
         .into(),
     })
+}
+
+/// Validated encoding whose bytes and receipt are independent of its destination.
+#[cfg(feature = "native")]
+#[derive(Debug)]
+pub struct PreparedExport {
+    bytes: Vec<u8>,
+    receipt: ExportReceipt,
+}
+
+#[cfg(feature = "native")]
+impl PreparedExport {
+    pub fn encode(
+        width: u32,
+        height: u32,
+        rgba: &[[f32; 4]],
+        options: &ExportOptions,
+        color: ExportColor,
+    ) -> QResult<Self> {
+        let bytes = encode_with_color(width, height, rgba, options, color)?;
+        Self::validate(bytes, width, height, rgba, options, color)
+    }
+
+    pub fn validate(
+        bytes: Vec<u8>,
+        width: u32,
+        height: u32,
+        rgba: &[[f32; 4]],
+        options: &ExportOptions,
+        color: ExportColor,
+    ) -> QResult<Self> {
+        validate_options(width, height, rgba, options, color.transfer())?;
+        let resolved = validate_encoded(&bytes, width, height, rgba, options, color)?;
+        let receipt = build_receipt(PathBuf::new(), sha256(&bytes), resolved, options, color)?;
+        Ok(Self { bytes, receipt })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn stage(&self, source: &Path, destination: &Path, replace: bool) -> QResult<StagedExport> {
+        let (source, publication_path, parent) = checked_paths(source, destination, replace)?;
+        let mut temporary = NamedTempFile::new_in(&parent).map_err(export_io)?;
+        temporary.write_all(&self.bytes).map_err(export_io)?;
+        temporary.as_file().sync_all().map_err(export_io)?;
+        Ok(StagedExport {
+            temporary,
+            source,
+            parent,
+            replace,
+            receipt: ExportReceipt {
+                destination: publication_path,
+                ..self.receipt.clone()
+            },
+        })
+    }
+}
+
+#[cfg(feature = "native")]
+pub struct StagedExport {
+    temporary: NamedTempFile,
+    source: PathBuf,
+    parent: PathBuf,
+    replace: bool,
+    receipt: ExportReceipt,
+}
+
+#[cfg(feature = "native")]
+impl StagedExport {
+    pub fn publish(self, guard: impl FnOnce(&Path) -> QResult<()>) -> QResult<ExportReceipt> {
+        let destination = &self.receipt.destination;
+        guard(destination)?;
+        publish_file(
+            self.temporary,
+            &self.source,
+            destination,
+            &self.parent,
+            self.replace,
+        )?;
+        Ok(self.receipt)
+    }
+}
+
+#[cfg(feature = "native")]
+pub fn validate_export_destination(
+    source: &Path,
+    destination: &Path,
+    replace: bool,
+) -> QResult<()> {
+    checked_paths(source, destination, replace).map(|_| ())
+}
+
+#[cfg(feature = "native")]
+pub fn protect_export_original(original: &Path, destination: &Path) -> QResult<()> {
+    if original == destination || same_file::is_same_file(original, destination).unwrap_or(false) {
+        return Err(source_overwrite());
+    }
+    Ok(())
 }
 
 pub fn validate_encoding(options: &ExportOptions, transfer: Transfer) -> QResult<()> {
@@ -640,20 +778,13 @@ fn validate_encoded(
 
 #[cfg(feature = "native")]
 fn check_destination(source: &Path, destination: &Path, replace: bool) -> QResult<()> {
-    let protected = || {
-        Error::new(
-            "source_overwrite",
-            "Export destination identifies the photographic source",
-        )
-        .field("destination")
-    };
     if source == destination {
-        return Err(protected());
+        return Err(source_overwrite());
     }
     match fs::symlink_metadata(destination) {
         Ok(metadata) => {
             match same_file::is_same_file(source, destination) {
-                Ok(true) => return Err(protected()),
+                Ok(true) => return Err(source_overwrite()),
                 Ok(false) => {}
                 Err(error) if metadata.is_symlink() && error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(export_io(error)),
@@ -673,6 +804,15 @@ fn check_destination(source: &Path, destination: &Path, replace: bool) -> QResul
         Err(error) => return Err(export_io(error)),
     }
     Ok(())
+}
+
+#[cfg(feature = "native")]
+fn source_overwrite() -> Error {
+    Error::new(
+        "source_overwrite",
+        "Export destination identifies the photographic source",
+    )
+    .field("destination")
 }
 
 #[cfg(feature = "native")]

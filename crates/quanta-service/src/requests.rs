@@ -18,10 +18,44 @@ pub struct ReviewLinkRequest {
 #[serde(deny_unknown_fields)]
 pub struct OpenRequest {
     pub document: PathBuf,
-    /// Original photograph to import when creating a project.
+    /// Original photograph to import, explicitly authorize, or relink.
     pub source: Option<PathBuf>,
+    /// Embed the original by default, or keep it external.
+    #[serde(default)]
+    pub source_mode: SourceMode,
+    /// Update an existing linked source location after verifying its digest.
+    #[serde(default)]
+    pub relink: bool,
     pub plane: Option<u32>,
     pub interpretation: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceMode {
+    #[default]
+    Managed,
+    Linked,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyRequest {
+    pub document: PathBuf,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentSnapshotRequest {
+    pub document: PathBuf,
+    /// New project directory. Publication requires that it does not exist.
+    pub destination: PathBuf,
+    /// Embed a linked original in the new project.
+    #[serde(default)]
+    pub bundle_source: bool,
+    /// Retained revision IDs whose verified native previews should travel with the snapshot.
+    #[serde(default)]
+    pub review_revisions: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
@@ -68,13 +102,6 @@ pub struct ApplyRequest {
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct MigrateRequest {
-    pub document: PathBuf,
-    pub base_revision: String,
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct MaskRequest {
     pub document: PathBuf,
     pub frame: String,
@@ -96,8 +123,27 @@ pub struct SegmentRequest {
     pub seed: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderTarget {
+    Pixels,
+    Preview,
+    Receipt,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct RenderRequest {
+    pub document: PathBuf,
+    pub revision: String,
+    /// Retain only the requested artifacts. Omitting targets preserves the full render response.
+    #[schemars(length(min = 1, max = 3))]
+    pub targets: Option<Vec<RenderTarget>>,
+    #[serde(flatten)]
+    pub settings: RenderSpec,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+pub struct ExplainRequest {
     pub document: PathBuf,
     pub revision: String,
     #[serde(flatten)]
@@ -108,6 +154,8 @@ pub struct RenderRequest {
 pub struct MeasureRequest {
     pub document: PathBuf,
     pub revision: String,
+    /// Reuse the exact settings of a retained observation of this revision.
+    pub frame: Option<String>,
     #[serde(flatten)]
     pub settings: RenderSpec,
     #[serde(default)]

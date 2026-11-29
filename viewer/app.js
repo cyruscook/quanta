@@ -158,6 +158,7 @@ function renderNotice() {
   if (!showNotice && waitingForLink) write("notice-message", "The linked project opens from files on this device.");
   show("notice", showNotice || waitingForLink);
   show("reconnect", !reviewLinkError && permission && folderSupported);
+  show("choose-linked-source", !reviewLinkError && needsSource && project.source.linked);
   show("clear-review-link", reviewLinkError || (reviewLink && (waitingForLink || showNotice)));
 }
 
@@ -828,8 +829,8 @@ function previewSlot(id, longEdge, frame) {
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
   drawFrame(canvas, frame);
-  const { width, height, receipt, source, reduced, fallbackReason } = frame;
-  return { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason }, longEdge };
+  const { width, height, receipt, source, reduced, fallbackReason, provenance } = frame;
+  return { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason, provenance }, longEdge };
 }
 
 function requestPair(force = false) {
@@ -938,12 +939,14 @@ function previewFailure(id, failure) {
 
 function describePreview({ frame, id }) {
   const rendererVersion = frame.receipt?.settings?.renderer_version;
-  const source = frame.source === "native" ? "Native preview" : "Browser preview";
+  const source = frame.source === "native"
+    ? frame.provenance?.origin === "review" ? "Native preview fallback from review bundle" : "Native preview fallback"
+    : "Browser preview";
   return [
     `${prefix(id)} · ${frame.width} × ${frame.height}`,
     rendererVersion ? `Renderer ${rendererVersion}` : "",
     source,
-    frame.reduced ? "Reduced resolution" : "",
+    frame.reduced ? "Reduced resolution" : frame.provenance?.dimensionsMatch === false ? "Saved preview dimensions" : "",
     frame.fallbackReason?.message ?? "",
   ].filter(Boolean).join(" · ");
 }
@@ -1544,6 +1547,12 @@ byId("refresh").addEventListener("click", () => {
   }
 });
 byId("reconnect").addEventListener("click", () => fileAction(() => storage.reconnect()));
+byId("choose-linked-source").addEventListener("click", () => byId("linked-source-input").click());
+byId("linked-source-input").addEventListener("change", (event) => {
+  const file = event.currentTarget.files[0];
+  event.currentTarget.value = "";
+  if (file) void fileAction(() => storage.chooseLinkedSource(file));
+});
 byId("clear-review-link").addEventListener("click", () => {
   history.replaceState(history.state, "", location.pathname + location.search);
   syncReviewLink();

@@ -37,6 +37,8 @@ The following request bodies work with either transport. Substitute actual files
    {"document":"/work/photo.quanta","revision":"CANDIDATE","long_edge":800}
    ```
 
+   Send `"targets":["preview"]` when only the preview is needed or `"targets":["receipt"]` to retain the frame without writing an image artifact. Use `explain` with the same revision and view settings for graph dependencies and region planning.
+
    To inspect a before-and-after pair, call `compare` with `revision` set to `BASE`, `other_revision` set to `CANDIDATE`, and `mode` set to `aligned`. Use `measure` on a named revision when the edit calls for numerical evidence.
 
 ## Revise an earlier step
@@ -65,7 +67,7 @@ Use the following `edits` entries for structural changes. These examples assume 
 
 Placement anchors must belong to the same stage as the inserted or moved node. To insert before the first node in a stage, send an `insert` followed by a `move` without `after` in the same request. To insert before another node in a stage, use its preceding same-stage node as the `after` anchor. An edit batch applies in order and publishes a candidate only if validation succeeds.
 
-Check `revision.recipe.operations` in the result and compare the new revision with `REVIEWED`. Later nodes run on the revised image, so inspect their effect in the new candidate. If validation reports an incompatible mask, crop or retouch dependency, inspect its frame and grid before changing the recipe. If the base reports `migration_required`, use `migrate`, review its report, and inspect the returned candidate before editing it.
+Check `revision.recipe.operations` in the result and compare the new revision with `REVIEWED`. Later nodes run on the revised image, so inspect their effect in the new candidate. If validation reports an incompatible mask, crop or retouch dependency, inspect its frame and grid before changing the recipe.
 
 ## Review a candidate with someone
 
@@ -77,13 +79,13 @@ To name a retained revision in the viewer, call `label`. Send the same request w
 {"document":"/work/photo.quanta","revision":"CANDIDATE","label":"Softer exposure"}
 ```
 
-To generate a viewer link for a specific revision, call `review-link` (`quanta_review_link` in MCP) and use the returned `url`. Omit `revision` for a project link. For a self-hosted viewer, append the returned `fragment` to its URL. The viewer uses a matching recent folder if access is available. The reviewer can also authorize the matching local folder or import a snapshot that includes the requested revision. For a document that predates viewer links, create the link before making the snapshot so the copy includes the project ID.
+To generate a viewer link for a specific revision, call `review-link` (`quanta_review_link` in MCP) and use the returned `url`. Omit `revision` for a project link. For a self-hosted viewer, append the returned `fragment` to its URL. The viewer uses a matching recent folder if access is available. The reviewer can also authorize the matching local folder or import a snapshot that includes the requested revision.
 
 ```json
 {"document":"/work/photo.quanta","revision":"CANDIDATE"}
 ```
 
-To make a preview available when the browser cannot render a candidate, run the native `render` command on that revision with a suitable `long_edge` such as 1600 and the default sRGB profile. Quanta records the clean full-image preview in the document’s cache with its revision and renderer version. Keep the cache in a snapshot if the reviewer needs these previews.
+To make a preview available when the browser cannot render a candidate, run the native `render` command on that revision with a suitable `long_edge` such as 1600 and the default sRGB profile. Quanta records the clean full-image preview in the document’s cache with its revision and renderer version. Include the desired revision IDs in `backup.review_revisions` to carry the verified previews in a portable snapshot.
 
 ## Make a local adjustment
 
@@ -156,4 +158,4 @@ To deliver an image, call `export` on the selected revision. Export can run befo
 {"document":"/work/photo.quanta","revision":"CANDIDATE","destination":"/work/developed.png","format":"png"}
 ```
 
-On a CLI failure or MCP `isError`, inspect `error.code`, `message` and any `field` or `node_id` before changing the request. For `renderer_unavailable`, inspect `error.details.required_renderer_version`. Migration requires both the historical and current renderers. Call `migrate` with the retained `base_revision` and review its pixel-change report before saving the new candidate.
+On a CLI failure or MCP `isError`, inspect `error.code`, `message` and any `field` or `node_id` before changing the request. For `renderer_unavailable`, inspect `error.details.required_renderer_version`.

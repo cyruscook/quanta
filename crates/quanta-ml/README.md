@@ -12,7 +12,7 @@ Use positive points on different parts of the target and negative points on near
 cargo run --locked --release -p quanta-ml --example cpu_point_release
 ```
 
-The release check preserves the original chart threshold and exercises registered photographic conditions. The 0.0.1 RAW portrait remains a historical workflow with its pinned mask and pixels. Current CLI and MCP tests verify saved CPU coverage, including fresh-process replay after clearing caches and disabling inference.
+The release check preserves the original chart threshold and exercises registered photographic conditions. Current CLI and MCP tests verify saved CPU coverage, including fresh-process replay after clearing caches and disabling inference.
 
 | Fixture | Model | Minimum IoU | Reference result |
 | --- | --- | ---: | ---: |

@@ -1,8 +1,7 @@
 use quanta_core::{
-    Alpha, Baseline, Edit, GridSpace, InputDomain, Interpretation, LEGACY_RENDERER_VERSION, Node,
-    ParameterType, PlanStepKind, Primaries, Recipe, Revision, SignalConversion, SignalIntent,
-    SourceIdentity, Stage, Transfer, ViewTransform, WhitePoint, operation_masks, operation_schema,
-    operation_schema_for_renderer,
+    Alpha, Edit, GridSpace, InputDomain, Interpretation, ParameterType, PlanStepKind,
+    Primaries, Recipe, Revision, SignalConversion, SignalIntent, SourceIdentity, Stage, Transfer,
+    ViewTransform, WhitePoint, operation_masks, operation_schema, operation_schema_for_renderer,
 };
 use serde_json::{Value, json};
 
@@ -44,12 +43,6 @@ fn removal_uses_canonical_source_guides_and_detail_grid() {
     assert!(schema.parameters.iter().any(|parameter| {
         parameter.name == "guides" && parameter.kind == ParameterType::Polylines
     }));
-    assert_eq!(
-        operation_schema_for_renderer("remove", 1, LEGACY_RENDERER_VERSION)
-            .unwrap_err()
-            .code,
-        "unsupported_operation"
-    );
     let implicit = base.patch(&[removal(Some("target"), json!({}))]).unwrap();
     let explicit = base
         .patch(&[removal(
@@ -360,21 +353,14 @@ fn raw_plan_keeps_sensor_operations_before_calibration_and_view() {
 }
 
 #[test]
-fn historical_display_recipes_stay_encoded_and_immutable() {
+fn unsupported_renderers_cannot_execute_or_change_recipes() {
     let mut base = recipe(InputDomain::DisplayReferred, 1);
-    base.renderer_version = LEGACY_RENDERER_VERSION.into();
-    base.baseline =
-        Baseline::for_renderer(InputDomain::DisplayReferred, LEGACY_RENDERER_VERSION).unwrap();
-    base.operations.push(
-        serde_json::from_value::<Node>(json!({
-            "id": "light", "type": "exposure", "version": 1, "params": {"ev": 1.0}
-        }))
-        .unwrap(),
+    base.renderer_version = "1.0.0".into();
+    assert_eq!(
+        base.resolve_plan().unwrap_err().code,
+        "renderer_unavailable"
     );
-    let plan = base.resolve_plan().unwrap();
-    assert_eq!(plan.working.transfer, Transfer::Srgb);
-    assert_eq!(plan.recipe.digest(), base.digest());
-    assert_eq!(base.patch(&[]).unwrap_err().code, "migration_required");
+    assert_eq!(base.patch(&[]).unwrap_err().code, "renderer_unavailable");
 }
 
 #[test]
@@ -398,12 +384,6 @@ fn operation_discovery_declares_renderer_specific_signal_constraints() {
             assert_eq!(contract.input, contract.output);
             assert_eq!(contract.grid, GridSpace::Source);
         }
-        assert_eq!(
-            operation_schema_for_renderer(kind, 1, LEGACY_RENDERER_VERSION)
-                .unwrap_err()
-                .code,
-            "unsupported_operation"
-        );
     }
     assert_eq!(
         operation_schema("luminance_curve", 1).unwrap().parameters,
@@ -416,14 +396,12 @@ fn operation_discovery_declares_renderer_specific_signal_constraints() {
         assert_eq!(contract.input.transfer, Transfer::Linear);
         assert_eq!(contract.grid, GridSpace::Canvas);
     }
-    let legacy_exposure =
-        operation_schema_for_renderer("exposure", 1, LEGACY_RENDERER_VERSION).unwrap();
-    let jpeg = legacy_exposure
-        .signal_contracts
-        .iter()
-        .find(|contract| contract.source_domain == InputDomain::DisplayReferred)
-        .unwrap();
-    assert_eq!(jpeg.input.transfer, Transfer::Srgb);
+    assert_eq!(
+        operation_schema_for_renderer("exposure", 1, "1.0.0")
+            .unwrap_err()
+            .code,
+        "renderer_unavailable"
+    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use quanta_core::{Error, Frame, Mask, MaskKind, QResult, Recipe};
 
@@ -10,8 +10,45 @@ use crate::hash_value;
 #[derive(Clone, Copy)]
 pub struct MaskResources<'a> {
     pub masks: &'a BTreeMap<String, Mask>,
-    pub rasters: &'a BTreeMap<String, Vec<f32>>,
+    pub rasters: &'a dyn RasterSource,
     pub recipes: &'a BTreeMap<String, Recipe>,
+}
+
+pub trait RasterSource: Sync {
+    fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>>;
+}
+
+impl RasterSource for BTreeMap<String, Vec<f32>> {
+    fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>> {
+        self.get(digest).map(|pixels| RasterCoverage::Float(pixels))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum RasterCoverage<'a> {
+    Float(&'a [f32]),
+    Bytes(&'a [u8]),
+}
+
+impl RasterCoverage<'_> {
+    fn valid_for(self, expected: usize) -> bool {
+        match self {
+            Self::Float(pixels) => {
+                pixels.len() == expected
+                    && pixels
+                        .iter()
+                        .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+            }
+            Self::Bytes(pixels) => pixels.len() == expected,
+        }
+    }
+
+    fn sample(self, index: usize) -> f32 {
+        match self {
+            Self::Float(pixels) => pixels[index],
+            Self::Bytes(pixels) => f32::from(pixels[index]) / 255.0,
+        }
+    }
 }
 
 pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
@@ -212,78 +249,29 @@ pub(crate) fn load_mask<'a>(
     Ok(mask)
 }
 
-pub(crate) fn mask_dependencies(
+pub(crate) fn validate_raster(
     resources: MaskResources<'_>,
     id: &str,
-    source_fingerprint: &str,
-    seen: &mut BTreeSet<String>,
-    active: &mut BTreeSet<String>,
-    luminance_revisions: &mut BTreeMap<String, String>,
+    digest: &str,
+    width: u32,
+    height: u32,
 ) -> QResult<()> {
-    if seen.contains(id) {
-        return Ok(());
+    let expected = (width as usize).checked_mul(height as usize);
+    let valid = expected
+        .filter(|&size| size > 0)
+        .zip(resources.rasters.raster(digest))
+        .is_some_and(|(size, values)| values.valid_for(size));
+    if valid {
+        Ok(())
+    } else {
+        Err(Error::new(
+            "invalid_mask_data",
+            "The raster coverage dependency is missing or invalid",
+        )
+        .field("mask")
+        .detail("mask", id)
+        .detail("digest", digest))
     }
-    if !active.insert(id.to_owned()) {
-        return Err(
-            Error::new("mask_cycle", "The mask definition contains a cycle")
-                .field("mask")
-                .detail("mask", id),
-        );
-    }
-    match &load_mask(resources, id, source_fingerprint)?.kind {
-        MaskKind::Combine { left, right, .. } => {
-            mask_dependencies(
-                resources,
-                left,
-                source_fingerprint,
-                seen,
-                active,
-                luminance_revisions,
-            )?;
-            mask_dependencies(
-                resources,
-                right,
-                source_fingerprint,
-                seen,
-                active,
-                luminance_revisions,
-            )?;
-        }
-        MaskKind::Raster {
-            digest,
-            width,
-            height,
-        } => {
-            let expected = u64::from(*width) * u64::from(*height);
-            let valid = resources.rasters.get(digest).is_some_and(|values| {
-                expected > 0
-                    && values.len() as u64 == expected
-                    && values
-                        .iter()
-                        .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
-            });
-            if !valid {
-                return Err(Error::new(
-                    "invalid_mask_data",
-                    "The raster coverage dependency is missing or invalid",
-                )
-                .field("mask")
-                .detail("mask", id)
-                .detail("digest", digest.as_str()));
-            }
-        }
-        MaskKind::LuminanceRange {
-            upstream_revision, ..
-        } => {
-            luminance_revisions
-                .entry(upstream_revision.clone())
-                .or_insert_with(|| id.to_owned());
-        }
-        _ => {}
-    }
-    active.remove(id);
-    seen.insert(id.to_owned());
-    Ok(())
 }
 
 pub(crate) struct MaskEvaluator<'a> {
@@ -382,7 +370,7 @@ impl MaskEvaluator<'_> {
                 upstream_revision,
             } => {
                 let luma = f64::from(sample_coverage(
-                    &self.luminance[upstream_revision],
+                    RasterCoverage::Float(&self.luminance[upstream_revision]),
                     self.width,
                     self.height,
                     source,
@@ -407,7 +395,10 @@ impl MaskEvaluator<'_> {
                 width,
                 height,
             } => f64::from(sample_coverage(
-                &self.resources.rasters[digest],
+                self.resources
+                    .rasters
+                    .raster(digest)
+                    .expect("validated raster coverage"),
                 *width,
                 *height,
                 p,
@@ -454,7 +445,7 @@ fn segment_distance(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     )
 }
 
-fn sample_coverage(values: &[f32], width: u32, height: u32, point: [f64; 2]) -> f32 {
+fn sample_coverage(values: RasterCoverage<'_>, width: u32, height: u32, point: [f64; 2]) -> f32 {
     if !contains(width, height, point) {
         return 0.0;
     }
@@ -468,9 +459,9 @@ fn sample_coverage(values: &[f32], width: u32, height: u32, point: [f64; 2]) -> 
     );
     let (tx, ty) = (x - x0 as f64, y - y0 as f64);
     let width = width as usize;
-    let upper =
-        f64::from(values[y0 * width + x0]) * (1.0 - tx) + f64::from(values[y0 * width + x1]) * tx;
-    let lower =
-        f64::from(values[y1 * width + x0]) * (1.0 - tx) + f64::from(values[y1 * width + x1]) * tx;
+    let upper = f64::from(values.sample(y0 * width + x0)) * (1.0 - tx)
+        + f64::from(values.sample(y0 * width + x1)) * tx;
+    let lower = f64::from(values.sample(y1 * width + x0)) * (1.0 - tx)
+        + f64::from(values.sample(y1 * width + x1)) * tx;
     (upper * (1.0 - ty) + lower * ty) as f32
 }
