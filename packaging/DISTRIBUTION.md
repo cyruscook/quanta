@@ -40,7 +40,8 @@ In the repository's Pages settings, use GitHub Actions as the publishing source.
 Publishing a release triggers `viewer-published.yml` on its tagged commit. A successful publication check starts `viewer-pages.yml` from the default branch using the exact tag and commit recorded by that run. The workflow downloads the viewer ZIP qualified by the tag checks. It verifies the published checksum and the embedded version and commit before deploying those exact files under `/quanta/`. It checks the release version and commit in the live `version.json`. Drafts, pull requests and ordinary pushes leave the current Pages deployment in place. Published prereleases also trigger deployment. If deployment fails, rerun the workflow for that release.
 
 ```sh
-gh run list --workflow viewer-pages.yml --branch "$tag" --commit "$commit" --event release
+gh run list --workflow viewer-published.yml --commit "$commit" --event release
+gh run list --workflow viewer-pages.yml --branch main --event workflow_dispatch
 curl --fail https://cyruscook.github.io/quanta/version.json
 ```
 
