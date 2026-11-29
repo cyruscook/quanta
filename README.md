@@ -54,7 +54,7 @@ Run `quanta --schemas` to discover the versioned command contracts. Run `describ
 
 ## Editing from a brief
 
-Run `echo '{}' | quanta discover --json -` for photographic workflows. The `warm_highlights` recipe uses a named RGB matrix and a feathered luminance mask. The `quiet_greens` recipe reduces foliage chroma across a feathered hue range. Both include steps for comparing and saving a candidate, and for reducing the effect while keeping the selection. The CLI and MCP expose the same requests. [Agent skill](skills/quanta/SKILL.md)
+Run `echo '{}' | quanta discover --json -` for photographic workflows. The `warm_highlights` recipe uses a named RGB matrix and a feathered luminance mask. The `quiet_greens` recipe reduces foliage chroma across a feathered hue range. The `make_silhouette` recipe uses a spatial mask, offers solid-black and texture-preserving treatments, and includes native edge and black-level checks. The CLI and MCP expose the same recipes. [Agent skill](skills/quanta/SKILL.md)
 
 New documents use renderer 2.0.0. The resolved plan in `describe` shows the signal, conversions, operation order, mask dependencies and pixel grid at native resolution for sRGB delivery. Exposure and channel mixing work in linear light. RAW uses a versioned highlight shoulder and gamut mapping. Existing 1.x documents retain renderer 1.0.0 until you migrate a revision. [Color and delivery](docs/color.md) · [Compatibility](docs/compatibility.md)
 

@@ -62,7 +62,7 @@ impl Command {
                 "Inspect a document, its resolved execution plan, and supported operations."
             }
             Self::Discover => {
-                "Find photographic workflows such as warming highlights or quieting green foliage."
+                "Find photographic workflows such as making a silhouette, warming highlights, or quieting green foliage."
             }
             Self::Apply => "Apply ordered edits atomically to a retained base revision.",
             Self::Migrate => "Create a candidate pinned to the current renderer release.",

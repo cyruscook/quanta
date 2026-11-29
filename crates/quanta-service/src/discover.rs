@@ -20,7 +20,9 @@ impl Service {
             let revision =
                 manifest.revision(request.revision.as_deref().unwrap_or(&manifest.head))?;
             recipes.retain(|recipe| {
-                legacy::supports_operation(&revision.recipe, &recipe.operation)
+                (recipe.intent != PhotographicIntent::MakeSilhouette
+                    || revision.recipe.renderer_version == RENDERER_VERSION)
+                    && legacy::supports_operation(&revision.recipe, &recipe.operation)
                     && recipe
                         .operation
                         .domains
@@ -46,8 +48,8 @@ impl Service {
     }
 }
 
-pub(crate) fn intent_recipes() -> [IntentRecipe; 2] {
-    [warm_highlights(), quiet_greens()]
+pub(crate) fn intent_recipes() -> [IntentRecipe; 3] {
+    [warm_highlights(), quiet_greens(), make_silhouette()]
 }
 
 fn warm_highlights() -> IntentRecipe {
@@ -102,6 +104,7 @@ fn warm_highlights() -> IntentRecipe {
             ),
             compare("$warm_revision", "$half_revision"),
         ],
+        texture_preserving: Vec::new(),
         save: save_selected(),
     }
 }
@@ -141,8 +144,152 @@ fn quiet_greens() -> IntentRecipe {
             ),
             compare("$quiet_revision", "$half_revision"),
         ],
+        texture_preserving: Vec::new(),
         save: save_selected(),
     }
+}
+
+fn make_silhouette() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "subject_geometry",
+            "Mask geometry object traced in the base preview (long edge 800). Use a polygon for the subject outline and include any bright details that should become black.",
+        ),
+        (
+            "edge_region",
+            "Rectangle on the native output grid that crosses the silhouette boundary",
+        ),
+        (
+            "interior_region",
+            "Rectangle on the native output grid inside the intended silhouette, away from the feather and including any opening that should become black",
+        ),
+        (
+            "protected_region",
+            "Rectangle on the native output grid in the neighboring area to protect, clear of the intended feather",
+        ),
+    ]);
+
+    let mut steps = vec![
+        step(
+            Command::Render,
+            json!({"document": "$document", "revision": "$base_revision", "long_edge": 800}),
+            [("frame", "/frame/id")],
+        ),
+        step(
+            Command::Mask,
+            json!({"document": "$document", "frame": "$frame", "geometry": "$subject_geometry"}),
+            [("subject_mask", "/mask/id")],
+        ),
+        step(
+            Command::Render,
+            json!({
+                "document": "$document", "revision": "$base_revision", "long_edge": 800,
+                "overlay": "$subject_mask"
+            }),
+            [],
+        ),
+        step(
+            Command::Render,
+            json!({
+                "document": "$document", "revision": "$base_revision", "region": "$edge_region",
+                "coverage": "$subject_mask"
+            }),
+            [],
+        ),
+        silhouette_measure("$base_revision", "$protected_region", "protected_before"),
+        silhouette_apply(
+            "solid_silhouette",
+            "rgb_matrix",
+            json!({"gains": [0.0, 0.0, 0.0]}),
+            "silhouette_revision",
+        ),
+    ];
+    steps.extend(silhouette_review(
+        "$silhouette_revision",
+        "silhouette_interior",
+        "protected_after",
+    ));
+
+    let mut texture_preserving = vec![silhouette_apply(
+        "textured_silhouette",
+        "luminance_curve",
+        json!({"points": [[0.0, 0.0], [0.20, 0.0], [0.45, 0.12], [1.0, 1.0]]}),
+        "textured_revision",
+    )];
+    texture_preserving.extend(silhouette_review(
+        "$textured_revision",
+        "textured_interior",
+        "protected_textured",
+    ));
+
+    IntentRecipe {
+        intent: PhotographicIntent::MakeSilhouette,
+        title: "Make a silhouette",
+        description: "Use a spatial mask and zero RGB gains for a solid black interior, including bright details inside the outline. Check coverage and feather at native resolution. Use the interior's exact- and near-black fractions and compare the protected region with its baseline. To retain ridge texture, reuse the subject mask and branch from the base with the flat-toe luminance curve in texture_preserving. Tune its toe to keep brighter ridge detail visible.",
+        operation: operation_schema("rgb_matrix", 1).expect("registered RGB matrix operation"),
+        mask_type: Some("polygon"),
+        inputs,
+        steps,
+        half_strength: Vec::new(),
+        texture_preserving,
+        save: save_selected(),
+    }
+}
+
+fn silhouette_apply(
+    id: &'static str,
+    operation: &'static str,
+    params: Value,
+    capture: &'static str,
+) -> IntentStep {
+    step(
+        Command::Apply,
+        json!({
+            "document": "$document", "base_revision": "$base_revision", "edits": [{
+                "action": "insert", "node": {
+                    "id": id, "type": operation, "version": 1, "params": params,
+                    "mask": "$subject_mask"
+                }
+            }]
+        }),
+        [(capture, "/revision/id")],
+    )
+}
+
+fn silhouette_review(
+    revision: &'static str,
+    interior: &'static str,
+    protected: &'static str,
+) -> [IntentStep; 4] {
+    [
+        compare("$base_revision", revision),
+        step(
+            Command::Compare,
+            json!({
+                "document": "$document", "revision": "$base_revision", "other_revision": revision,
+                "mode": "aligned", "region": "$edge_region"
+            }),
+            [],
+        ),
+        silhouette_measure(revision, "$interior_region", interior),
+        silhouette_measure(revision, "$protected_region", protected),
+    ]
+}
+
+fn silhouette_measure(
+    revision: &'static str,
+    region: &'static str,
+    capture: &'static str,
+) -> IntentStep {
+    step(
+        Command::Measure,
+        json!({
+            "document": "$document", "revision": revision, "profile": "srgb", "region": region,
+            "measurement": {"stage": "output", "black_threshold_srgb8": 3}
+        }),
+        [(capture, "/measurement")],
+    )
 }
 
 fn inputs() -> BTreeMap<&'static str, &'static str> {

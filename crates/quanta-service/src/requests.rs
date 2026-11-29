@@ -31,6 +31,7 @@ pub struct DescribeRequest {
 pub enum PhotographicIntent {
     WarmHighlights,
     QuietGreens,
+    MakeSilhouette,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
