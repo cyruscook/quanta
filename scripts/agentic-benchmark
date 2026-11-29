@@ -95,7 +95,7 @@ def prepare(args):
             skill = args.skill.read_text()
             if args.methods_only:
                 sections = skill.split("\n## ")
-                recipe_titles = {"Warm the highlights", "Quiet green foliage"}
+                recipe_titles = {"Warm the highlights", "Quiet green foliage", "Make a silhouette"}
                 skill = "\n## ".join(part for part in sections if part.partition("\n")[0] not in recipe_titles)
             (packet / "quanta-skill.md").write_text(skill)
         if args.recipes:

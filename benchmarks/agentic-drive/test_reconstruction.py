@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Exercise reconstruction scoring through the benchmark CLI."""
+"""Exercise editor packet staging and reconstruction scoring through the benchmark CLI."""
 
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,9 @@ import unittest
 
 from PIL import Image
 
-RUNNER = Path(__file__).resolve().parents[2] / "scripts/agentic-benchmark"
+ROOT = Path(__file__).resolve().parents[2]
+RUNNER = ROOT / "scripts/agentic-benchmark"
+SKILL = ROOT / "skills/quanta/SKILL.md"
 BLACK = (0, 0, 0)
 NEAR_BLACK = (3, 0, 0)
 DETAIL = (0, 0, 4)
@@ -31,8 +34,8 @@ class ReconstructionTests(unittest.TestCase):
         self.record = self.stage / "record" / "case-01"
         self.packet = self.stage / "editor" / "case-01"
 
-    def runner(self, command, *args):
-        result = subprocess.run([sys.executable, RUNNER, command, self.stage, *args],
+    def runner(self, command, *args, stage=None):
+        result = subprocess.run([sys.executable, RUNNER, command, stage or self.stage, *args],
                                 check=True, capture_output=True, text=True)
         return result.stdout
 
@@ -102,6 +105,24 @@ class ReconstructionTests(unittest.TestCase):
         self.assertEqual(result["reference_size"], [2, 1])
         self.assertIsNone(result["mae_rgb8"])
         self.assertIsNone(result["black_point"])
+
+    def test_methods_only_filters_intent_guidance(self):
+        skill = SKILL.read_text()
+        intent_headings = {
+            "## Warm the highlights", "## Quiet green foliage", "## Make a silhouette",
+        }
+        blocks = re.split(r"(?m)(?=^## )", skill)
+        self.assertTrue(intent_headings <= {block.splitlines()[0] for block in blocks})
+        common_guidance = "".join(block for block in blocks if block.splitlines()[0] not in intent_headings)
+        for arm, options, expected in (
+            ("full", [], skill),
+            ("methods", ["--methods-only"], common_guidance),
+        ):
+            with self.subTest(arm=arm):
+                stage = self.root / arm
+                self.runner("prepare", "--binary", sys.executable, "--editor", "test", "--arm", arm,
+                            "--case", "photo-01", "--skill", SKILL, *options, stage=stage)
+                self.assertEqual((stage / "editor/photo-01/quanta-skill.md").read_text(), expected)
 
 
 if __name__ == "__main__":
