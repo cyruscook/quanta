@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUITE = ROOT / "benchmarks/agentic-drive/manifest.json"
 PHASES = ("initial", "follow-up")
 OUTPUT = {"initial": "initial.jpg", "follow-up": "follow-up.jpg"}
+NEAR_BLACK_RGB8 = 3
 
 
 def read_json(path):
@@ -526,8 +527,70 @@ def summarize(args):
     print(json.dumps({"phases": totals, "cases": summaries}, indent=2))
 
 
+def to_srgb(image):
+    from PIL import ImageCms
+
+    profile = image.info.get("icc_profile")
+    rgb = image.convert("RGB")
+    if not profile:
+        return rgb
+    return ImageCms.profileToProfile(rgb, io.BytesIO(profile), ImageCms.createProfile("sRGB"),
+                                     outputMode="RGB")
+
+
+def black_point_metrics(candidate, reference):
+    from PIL import ImageChops
+
+    def masks(rgb):
+        red, green, blue = rgb.split()
+        maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        return (maximum.point(lambda value: 255 if value == 0 else 0, mode="1"),
+                maximum.point(lambda value: 255 if value > NEAR_BLACK_RGB8 else 0, mode="1"))
+
+    candidate_black, candidate_detail = masks(candidate)
+    reference_black, reference_detail = masks(reference)
+    reference_black_pixels = reference_black.histogram()[255]
+    reference_detail_pixels = reference_detail.histogram()[255]
+    missed = ImageChops.logical_and(reference_black, candidate_detail).histogram()[255]
+    lost = ImageChops.logical_and(reference_detail, candidate_black).histogram()[255]
+    return {
+        "pixel_count": reference.width * reference.height,
+        "reference_black_pixels": reference_black_pixels,
+        "candidate_black_pixels": candidate_black.histogram()[255],
+        "reference_detail_pixels": reference_detail_pixels,
+        "missed_black_pixels": missed,
+        "missed_black_fraction": missed / reference_black_pixels if reference_black_pixels else None,
+        "lost_detail_pixels": lost,
+        "lost_detail_fraction": lost / reference_detail_pixels if reference_detail_pixels else None,
+    }
+
+
+def compare_reconstruction(candidate, reference, regions):
+    from PIL import ImageChops
+
+    if not isinstance(regions, dict):
+        raise RuntimeError("Expected a mapping of names to black-point region bounds")
+    candidate, reference = to_srgb(candidate), to_srgb(reference)
+    samples = ImageChops.difference(candidate, reference).histogram()
+    mae = sum((i % 256) * count for i, count in enumerate(samples)) / sum(samples)
+    region_metrics = {}
+    for name, bounds in regions.items():
+        if (not isinstance(bounds, list) or len(bounds) != 4
+                or any(type(value) is not int for value in bounds)):
+            raise RuntimeError(f"Expected four integer bounds for black-point region {name}")
+        left, top, right, bottom = bounds
+        if not (0 <= left < right <= reference.width and 0 <= top < bottom <= reference.height):
+            raise RuntimeError(f"Black-point region {name} is outside the reference frame or empty")
+        region_metrics[name] = {
+            "bounds": bounds,
+            **black_point_metrics(candidate.crop(bounds), reference.crop(bounds)),
+        }
+    return mae, {"near_black_threshold_rgb8": NEAR_BLACK_RGB8,
+                 **black_point_metrics(candidate, reference), "regions": region_metrics}
+
+
 def reconstruct(args):
-    from PIL import Image, ImageChops, ImageCms
+    from PIL import Image
 
     _, record = packet_paths(args.directory, args.case)
     session = read_json(record / "session.json")
@@ -539,22 +602,13 @@ def reconstruct(args):
     target_hash = digest(reference)
     if (expected := case.get("sha256", {}).get(reference.name)) and target_hash != expected:
         raise RuntimeError(f"Reference checksum mismatch: {args.case}")
-    output = record / OUTPUT["initial"]
-    def to_srgb(image):
-        profile = image.info.get("icc_profile")
-        rgb = image.convert("RGB")
-        if not profile:
-            return rgb
-        return ImageCms.profileToProfile(rgb, io.BytesIO(profile), ImageCms.createProfile("sRGB"),
-                                         outputMode="RGB")
-
-    with Image.open(output) as generated, Image.open(reference) as target:
+    with Image.open(record / OUTPUT["initial"]) as generated, Image.open(reference) as target:
         result = {"case": args.case, "arm": session["arm"], "reference_sha256": target_hash,
                   "output_size": generated.size, "reference_size": target.size,
-                  "comparison_space": "sRGB8", "mae_rgb8": None}
+                  "comparison_space": "sRGB8", "mae_rgb8": None, "black_point": None}
         if generated.size == target.size:
-            samples = ImageChops.difference(to_srgb(generated), to_srgb(target)).histogram()
-            result["mae_rgb8"] = sum((i % 256) * count for i, count in enumerate(samples)) / sum(samples)
+            result["mae_rgb8"], result["black_point"] = compare_reconstruction(
+                generated, target, case.get("black_point_regions", {}))
     write_json(record / "reconstruction.json", result)
     print(json.dumps(result))
 
@@ -609,7 +663,7 @@ def main():
     pairs.add_argument("--case", action="append")
     summary = commands.add_parser("summarize", help="summarize completion and performance for one arm")
     summary.add_argument("directory", type=Path)
-    score = commands.add_parser("reconstruct", help="measure same-size reconstruction RGB code-value error")
+    score = commands.add_parser("reconstruct", help="measure same-size reconstruction RGB and black-point error")
     score.add_argument("directory", type=Path)
     score.add_argument("case")
     args = parser.parse_args()
