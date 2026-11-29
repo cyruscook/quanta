@@ -140,7 +140,7 @@ kbd { font-size: .85em; padding: 1px 4px; border: 1px solid #666; border-radius:
 .preview-message { background: #252525; color: var(--foreground); border: 1px solid #898989; padding: 9px 13px; max-width: min(90%, 400px); text-align: center; border-radius: 5px; z-index: 1; overflow-wrap: anywhere; }
 .view-toolbar { justify-content: flex-start; border-top: 1px solid #575757; }
 .compact-control { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.preview-footer { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--chrome); font-size: 12px; color: var(--muted); min-height: 31px; flex: none; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.preview-footer { display: flex; align-items: center; gap: 12px; padding: 4px 12px; border-top: 1px solid var(--line); background: var(--chrome); font-size: 12px; color: var(--muted); height: 33px; flex: none; white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .preview-footer > span { flex: none; }
 .preview-footer .build { margin-left: auto; }
 .workspace.is-clean .comparison { display: none; }

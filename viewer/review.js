@@ -102,9 +102,12 @@ export function recipeChanges(baseline, candidate) {
   }
 
   for (const node of before) {
-    if (!edited.has(node.id)) changes.push({
+    if (edited.has(node.id)) continue;
+    const fields = changedFields(node.params ?? {}, {});
+    if (node.mask) fields.push({ name: "mask", before: node.mask, after: undefined });
+    changes.push({
       action: "Removed", label: operationLabel(node.type), nodeId: node.id,
-      fields: changedFields(node.params ?? {}, {}),
+      fields,
     });
   }
 
@@ -140,7 +143,7 @@ export function sameGeometry(left, right) {
     && left.full_width === right.full_width && left.full_height === right.full_height;
 }
 
-export function maskPixels(frame, mode, opacity) {
+export function maskPixels(frame, mode) {
   const { pixels, width, height } = frame;
   const result = new Uint8ClampedArray(pixels.length);
   const stride = width * 4;
@@ -150,7 +153,7 @@ export function maskPixels(frame, mode, opacity) {
       result[index] = 62;
       result[index + 1] = 210;
       result[index + 2] = 236;
-      result[index + 3] = pixels[index] * opacity;
+      result[index + 3] = pixels[index];
     }
   } else {
     // Adjacent dark and light edges show the 50% boundary on either a bright or dark subject.

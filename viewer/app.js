@@ -87,7 +87,7 @@ async function fileAction(action) {
   try {
     return await action();
   } catch (error) {
-    if (!canceledPicker(error)) {
+    if (!canceledPicker(error) && state.storageStatus.error !== error) {
       state.actionError = error;
       renderNotice();
     }
@@ -109,9 +109,13 @@ function renderNotice() {
       : errorMessage(storageStatus.error));
   } else if (needsSource) {
     const source = project.source;
-    write("notice-message", source.state === "mismatch"
-      ? `The selected file does not match the stored fingerprint for ${source.name || "the original source"}.`
-      : `Select the original source${source.name ? ` (${source.name})` : ""} to render this project.`);
+    let message = `Select the original source${source.name ? ` (${source.name})` : ""} to render this project.`;
+    if (source.state === "mismatch") {
+      message = `The selected file does not match the stored fingerprint for ${source.name || "the original source"}.`;
+    } else if (source.error && source.error.code !== "source_unavailable") {
+      message = errorMessage(source.error);
+    }
+    write("notice-message", message);
   }
   show("notice", permission || actionError || stale || storageStatus.state === "error" || needsSource);
   show("reconnect", permission && folderSupported);
@@ -196,6 +200,8 @@ function useProject(project, status) {
   }
   if (!sameProject || historyChanged || sourceChanged) buildRail();
   else if (manifestChanged) updateRail();
+  if (!sameProject) state.longEdge = fitEdge();
+  else if (sourceChanged) state.longEdge = Math.max(state.longEdge, fitEdge());
   if (sameProject && state.pair?.settled && Object.keys(state.pair.errors).length) {
     requestPair(true);
   } else {
@@ -308,6 +314,15 @@ function buildRail() {
 }
 
 async function loadThumbnail(record) {
+  const display = Object.values(state.pair?.slots ?? {}).find(({ id }) => id === record.id);
+  if (display) {
+    try {
+      thumbnailFromPreview(record, display.canvas, display.frame);
+      return;
+    } catch {
+      // A display canvas can fail to scale independently of the worker thumbnail.
+    }
+  }
   const generation = railGeneration;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -320,31 +335,19 @@ async function loadThumbnail(record) {
     });
     if (controller.signal.aborted) return;
     const canvas = make("canvas");
-    const fit = Math.min(48 / frame.width, 42 / frame.height);
     if (frame.source === "native") {
-      const density = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.max(1, Math.round(frame.width * fit * density));
-      canvas.height = Math.max(1, Math.round(frame.height * fit * density));
-      const context = canvas.getContext("2d", { alpha: true, colorSpace: "srgb" });
-      if (!context || (context.getContextAttributes?.()?.colorSpace ?? "srgb") !== "srgb") {
-        throw new Error("The browser could not create an sRGB thumbnail.");
-      }
       if (frame.bitmap) {
-        context.drawImage(frame.bitmap, 0, 0, canvas.width, canvas.height);
+        thumbnailFromPreview(record, frame.bitmap, frame);
       } else {
-        const preview = make("canvas");
-        drawFrame(preview, frame);
-        context.drawImage(preview, 0, 0, canvas.width, canvas.height);
-        preview.width = 0;
-        preview.height = 0;
+        drawFrame(canvas, frame);
+        thumbnailFromPreview(record, canvas, frame);
+        canvas.width = 0;
+        canvas.height = 0;
       }
     } else {
       drawFrame(canvas, frame);
+      installThumbnail(record, canvas, frame);
     }
-    canvas.style.width = `${frame.width * fit}px`;
-    canvas.style.height = `${frame.height * fit}px`;
-    record.element.replaceChildren(canvas);
-    record.done = true;
   } catch (error) {
     if (controller.signal.aborted) return;
     record.element.replaceChildren(placeholder(errorMessage(error)));
@@ -353,6 +356,28 @@ async function loadThumbnail(record) {
     generation.signal.removeEventListener("abort", abort);
     record.active = null;
   }
+}
+
+function thumbnailFromPreview(record, image, frame) {
+  const fit = Math.min(48 / frame.width, 42 / frame.height);
+  const density = Math.min(2, window.devicePixelRatio || 1);
+  const canvas = make("canvas");
+  canvas.width = Math.max(1, Math.round(frame.width * fit * density));
+  canvas.height = Math.max(1, Math.round(frame.height * fit * density));
+  const context = canvas.getContext("2d", { alpha: true, colorSpace: "srgb" });
+  if (!context || (context.getContextAttributes?.()?.colorSpace ?? "srgb") !== "srgb") {
+    throw new Error("The browser could not create an sRGB thumbnail.");
+  }
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  installThumbnail(record, canvas, frame);
+}
+
+function installThumbnail(record, canvas, frame) {
+  const fit = Math.min(48 / frame.width, 42 / frame.height);
+  canvas.style.width = `${frame.width * fit}px`;
+  canvas.style.height = `${frame.height * fit}px`;
+  record.element.replaceChildren(canvas);
+  record.done = true;
 }
 
 function selectRevision(id, focus = false) {
@@ -565,8 +590,11 @@ function paintMask() {
     canvas.setAttribute("aria-hidden", "true");
     photo.append(canvas);
   }
+  canvas.style.opacity = mode === "tint" ? String(opacity) : "";
+  if (canvas.dataset.overlay === mode) return;
   try {
-    drawFrame(canvas, mode === "coverage" ? frame : maskPixels(frame, mode, opacity));
+    drawFrame(canvas, mode === "coverage" ? frame : maskPixels(frame, mode));
+    canvas.dataset.overlay = mode;
   } catch (error) {
     canvas.remove();
     write("mask-status", errorMessage(error));
@@ -616,6 +644,15 @@ function requestPair(force = false) {
       drawFrame(canvas, frame);
       const { width, height, receipt, source, reduced, fallbackReason } = frame;
       pair.slots[side] = { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason }, longEdge };
+      const thumb = thumbSlots.get(id);
+      if (thumb?.active && !thumb.done) {
+        try {
+          thumbnailFromPreview(thumb, canvas, frame);
+          thumb.active.abort();
+        } catch {
+          // Keep the worker thumbnail request if the browser could not resize the display canvas.
+        }
+      }
       renderVisible();
     } catch (error) {
       if (!controller.signal.aborted) pair.errors[side] = error;
@@ -691,6 +728,7 @@ function renderVisible() {
   const previewStatus = byId("preview-status");
   previewStatus.dataset.previewRevision = current?.id ?? "";
   previewStatus.dataset.state = failure ? "error" : loading ? "loading" : stale || older ? "stale" : "ready";
+  previewStatus.title = statusText;
   write("preview-status", statusText);
 
   const { a, b } = pair?.slots ?? {};
@@ -706,19 +744,23 @@ function renderVisible() {
   updateMask();
 }
 
+function fitEdge() {
+  const bounds = Math.max(photoInner.clientWidth, photoInner.clientHeight);
+  if (!bounds) return state.longEdge;
+  const density = Math.min(2, window.devicePixelRatio || 1);
+  return Math.max(192, Math.min(1984, Math.ceil(bounds * density / 64) * 64));
+}
+
 function layoutChanged() {
   fitPhoto();
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     if (!state.project) return;
-    const bounds = Math.max(photoInner.clientWidth, photoInner.clientHeight);
-    if (bounds <= 0) return;
-    const density = Math.min(2, window.devicePixelRatio || 1);
-    const edge = Math.max(192, Math.min(1984, Math.ceil(bounds * density / 64) * 64));
-    if (state.longEdge === edge) return;
+    const edge = fitEdge();
+    if (state.longEdge >= edge) return;
     state.longEdge = edge;
     requestPair();
-  }, 180);
+  }, 240);
 }
 
 function renderPanels() {
