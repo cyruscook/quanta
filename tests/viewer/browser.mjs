@@ -387,9 +387,7 @@ async function openFolder(page, project, url, permissions) {
   if (pickerCommand) {
     assert.equal(await page.evaluate(() => typeof window.showDirectoryPicker), 'function');
   }
-  // A restored recent handle can open the project before a second tab uses the picker.
-  const open = page.locator('#welcome-open:visible, #open-folder:visible');
-  await open.click();
+  await page.locator('#welcome-open').click();
   if (pickerCommand) await run(pickerCommand, [project.document]);
   await matches(page, '#project-mode', /live/);
   await frame(page, project.saved);
@@ -405,7 +403,14 @@ async function liveFlow(browser, url, project, screenshot, metrics) {
     const started = performance.now();
     await openFolder(first, project, url, permissions);
     metrics.openMs = Math.round(performance.now() - started);
-    await openFolder(second, project, url, permissions);
+    if (pickerCommand) {
+      // The browser restores the granted handle when another tab opens this origin.
+      await second.bringToFront();
+      await second.goto(url);
+      await frame(second, project.saved);
+    } else {
+      await openFolder(second, project, url, permissions);
+    }
     const before = await fingerprintTree(project.document);
     await first.bringToFront();
     await review(first, project, screenshot, metrics);
