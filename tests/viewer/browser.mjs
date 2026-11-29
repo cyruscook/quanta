@@ -228,19 +228,23 @@ async function review(page, project, screenshot, metrics) {
   assert.equal(await page.locator('#viewport').getAttribute('data-surround'), 'neutral');
   assert.equal((await canvasData(page)).digest, selected.digest);
   await page.locator('#alpha').selectOption('neutral');
-  metrics.canvas = await nativeCanvasParity(page, project, project.selected);
+  await verifyDisplayModes(page, project);
+
   await page.locator('#toggle-inspector').click();
   await page.locator('#inspector').waitFor({ state: 'hidden' });
+  await settledFit(page);
   await page.locator('#toggle-inspector').click();
   await keyboardBody(page, 'f');
   await page.locator('#history').waitFor({ state: 'hidden' });
   await page.locator('#inspector').waitFor({ state: 'hidden' });
+  await settledFit(page);
+  const cleanRender = await canvasData(page);
   await page.keyboard.press('Escape');
   await page.locator('#history').waitFor();
   await page.locator('#inspector').waitFor();
   await frame(page, project.selected);
-  await settledFit(page);
-  assert.equal((await canvasData(page)).digest, selected.digest);
+  assert.deepEqual(await canvasData(page), cleanRender);
+  metrics.canvas = await nativeCanvasParity(page, project, project.selected);
 
   if (project.mask) {
     await page.locator('#show-masks').click();
@@ -249,11 +253,11 @@ async function review(page, project, screenshot, metrics) {
     await overlay.waitFor();
     assert.ok(await overlay.evaluate(canvas =>
       canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0)));
-    assert.equal((await canvasData(page)).digest, selected.digest);
+    assert.equal((await canvasData(page)).digest, cleanRender.digest);
     await page.screenshot({ path: screenshot.replace('.png', '-mask.png') });
     await page.locator('#hide-mask').click();
     await overlay.waitFor({ state: 'hidden' });
-    assert.equal((await canvasData(page)).digest, selected.digest);
+    assert.equal((await canvasData(page)).digest, cleanRender.digest);
     const branch = page.locator(`.revision-card[data-revision="${project.selected}"] .revision-descend`);
     assert.match(await branch.getAttribute('aria-label'), /1 descendant$/);
     await branch.click();
@@ -283,7 +287,6 @@ async function review(page, project, screenshot, metrics) {
     await matches(page, '#id-a', project.saved.slice(0, 7));
   }
   await page.screenshot({ path: screenshot });
-  await verifyDisplayModes(page, project);
 }
 
 async function verifyDisplayModes(page, project) {
