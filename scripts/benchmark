@@ -59,7 +59,13 @@ def scenario(executable, name, source, nodes):
             }
             return response
 
-        base = call("open", "open", source=str(source.resolve()))["head"]
+        opened = call("open", "open", source=str(source.resolve()))
+        source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        embedded = document / "blobs" / source_digest
+        stored_digest = hashlib.sha256(embedded.read_bytes()).hexdigest()
+        if opened["source"]["identity"]["digest"] != source_digest or stored_digest != source_digest:
+            raise RuntimeError(f"{name}: project does not contain an exact copy of the source")
+        base = opened["head"]
         frame = call("preview", "render", revision=base, long_edge=256)["frame"]
         w, h = frame["width"], frame["height"]
         mask = call("mask", "mask", frame=frame["id"], geometry={
@@ -74,7 +80,8 @@ def scenario(executable, name, source, nodes):
         call("measure", "measure", revision=revision, long_edge=256)
         call("save", "save", revision=revision, expected_head=base)
         call("export", "export", revision=revision, destination=str(work/"out.png"), format="png")
-        return {"scenario": name, "nodes": nodes, "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        return {"scenario": name, "nodes": nodes, "source_sha256": source_digest,
+                "embedded_source_bytes": embedded.stat().st_size,
                 "operations": results}
 
 
@@ -99,6 +106,8 @@ def main():
             for operation, measured in record["operations"].items():
                 limits = budgets[record["scenario"]][operation]
                 for metric, limit in limits.items():
+                    if operation == "open" and metric == "sampled_extra_disk_mib":
+                        limit += record["embedded_source_bytes"] / 2**20
                     if measured[metric] > limit:
                         raise SystemExit(f"{record['scenario']} {operation} {metric}: {measured[metric]} exceeds {limit}")
 
