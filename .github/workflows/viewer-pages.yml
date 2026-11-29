@@ -1,7 +1,15 @@
 name: Deploy the released review viewer
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published Quanta release tag
+        type: string
+        required: true
+      commit:
+        description: Full tagged commit SHA
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -9,27 +17,35 @@ concurrency:
   cancel-in-progress: false
 jobs:
   viewer:
+    outputs:
+      tag: ${{ steps.verify.outputs.tag }}
+      commit: ${{ steps.verify.outputs.commit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
       - name: Verify the qualified viewer from the published release
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
         run: |
-          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
-          test "$RELEASE_TAG" = "v$version"
+          tag=$RELEASE_TAG
+          commit=$RELEASE_COMMIT
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][a-zA-Z0-9.+-]+)?$ ]]
+          [[ $commit =~ ^[0-9a-f]{40}$ ]]
+          version=${tag#v}
+          test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')" = "$commit"
           name="quanta-$version-viewer.zip"
-          gh release download "$RELEASE_TAG" --dir dist --pattern "$name" --pattern "$name.sha256"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir dist --pattern "$name" --pattern "$name.sha256"
           cd dist
           sha256sum -c "$name.sha256"
           unzip -q "$name"
-          jq -e --arg version "$version" --arg commit "$GITHUB_SHA" \
+          jq -e --arg version "$version" --arg commit "$commit" \
             '.version == $version and .commit == $commit' viewer/version.json
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Upload the release files to Pages
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
@@ -51,10 +67,12 @@ jobs:
       - name: Verify the live release stamp
         env:
           PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+          RELEASE_TAG: ${{ needs.viewer.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.viewer.outputs.commit }}
         run: |
           for _ in {1..12}; do
-            if curl --fail --silent --show-error --max-time 10 "${PAGE_URL%/}/version.json?commit=$GITHUB_SHA" \
-              | jq -e --arg version "${GITHUB_REF_NAME#v}" --arg commit "$GITHUB_SHA" \
+            if curl --fail --silent --show-error --max-time 10 "${PAGE_URL%/}/version.json?commit=$RELEASE_COMMIT" \
+              | jq -e --arg version "${RELEASE_TAG#v}" --arg commit "$RELEASE_COMMIT" \
                 '.version == $version and .commit == $commit'; then
               exit 0
             fi
