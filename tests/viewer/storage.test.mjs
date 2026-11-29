@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { ProjectStorage } from '../../viewer/storage.js';
+import { readReviewLink } from '../../viewer/review-link.js';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const ROOT = '1'.repeat(64);
@@ -63,6 +64,73 @@ function liveFolder(init, name = 'portrait.quanta') {
   };
   return { handle, files, reads };
 }
+
+test('review links require exact identities and decode the folder name as a hint', () => {
+  const projectId = 'a'.repeat(64);
+  const fragment = `#review?project=${projectId}&name=Portrait%20%26%20%23.quanta`;
+  assert.deepEqual(readReviewLink(fragment), { projectId, name: 'Portrait & #.quanta', revision: null });
+  assert.deepEqual(readReviewLink(`${fragment}&revision=${ROOT}`), {
+    projectId, name: 'Portrait & #.quanta', revision: ROOT,
+  });
+  assert.equal(readReviewLink('#help'), null);
+  for (const hash of ['#review', `${fragment}&project=${CANDIDATE}`, `${fragment}&revision=1234567`]) {
+    assert.throws(() => readReviewLink(hash), /invalid/);
+  }
+});
+
+test('linked folders verify manifest identity before any source access and allow snapshot recovery', async () => {
+  const projectId = 'a'.repeat(64);
+  const manifest = { ...nativeManifest(), project_id: projectId };
+  const wrong = { ...manifest, project_id: 'b'.repeat(64) };
+  const { handle, reads } = liveFolder({ 'manifest.json': JSON.stringify(wrong), [PHOTO_NAME]: PHOTO });
+  const store = new ProjectStorage({ pickDirectory: async () => handle });
+  store.setReviewTarget({ projectId, name: handle.name });
+  await assert.rejects(store.openFolder(), { code: 'project_mismatch' });
+  assert.deepEqual(reads, ['manifest.json']);
+  assert.equal(store.project, null);
+  await assert.rejects(store.importSnapshot(imported(wrong)), { code: 'project_mismatch' });
+  const snapshot = await store.importSnapshot(imported(manifest, { [PHOTO_NAME]: PHOTO }, 'renamed.quanta'));
+  assert.equal(snapshot.source.state, 'ready');
+  assert.equal(snapshot.manifest.project_id, projectId);
+});
+
+test('linked recent folders can reconnect after a permission prompt', async () => {
+  const projectId = 'a'.repeat(64);
+  const manifest = { ...nativeManifest(), project_id: projectId };
+  const { handle, reads } = liveFolder({ 'manifest.json': JSON.stringify(manifest) });
+  handle.permission = 'prompt';
+  const indexedDB = {
+    open() {
+      const transaction = () => {
+        const tx = {
+          objectStore: () => ({
+            get(key) {
+              assert.equal(key, `project-${projectId}`);
+              queueMicrotask(() => tx.oncomplete());
+              return { result: handle };
+            },
+            put() {
+              queueMicrotask(() => tx.oncomplete());
+              return {};
+            },
+          }),
+        };
+        return tx;
+      };
+      const request = { result: { transaction, close() {} } };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+  const store = new ProjectStorage({ indexedDB, pickDirectory: () => assert.fail('should reuse the remembered handle') });
+  store.setReviewTarget({ projectId, name: handle.name });
+  await assert.rejects(store.restoreFolder(), { code: 'permission_denied' });
+  assert.deepEqual(reads, []);
+  assert.equal(store.status.state, 'permission');
+  const connected = await store.reconnect();
+  assert.equal(connected.manifest.project_id, projectId);
+  assert.equal(store.status.state, 'ready');
+});
 
 test('snapshot reimport retains project identity, verifies explicitly supplied originals, and reports new candidates', async () => {
   const store = new ProjectStorage();

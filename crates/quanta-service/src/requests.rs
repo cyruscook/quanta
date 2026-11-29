@@ -8,6 +8,14 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct ReviewLinkRequest {
+    pub document: PathBuf,
+    /// When supplied, the viewer requires this full retained revision ID.
+    pub revision: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct OpenRequest {
     pub document: PathBuf,
     pub source: Option<PathBuf>,
@@ -21,8 +29,11 @@ pub struct OpenRequest {
 #[serde(deny_unknown_fields)]
 pub struct DescribeRequest {
     pub document: PathBuf,
+    /// Retained revision to inspect. Omit to inspect the saved head.
     pub revision: Option<String>,
+    /// Operation type for parameter and stage information. Use the type from the node when editing it.
     pub operation: Option<String>,
+    /// Operation version, defaulting to 1 when an operation type is supplied.
     pub version: Option<u32>,
 }
 
@@ -49,7 +60,9 @@ pub struct DiscoverRequest {
 #[serde(deny_unknown_fields)]
 pub struct ApplyRequest {
     pub document: PathBuf,
+    /// Full ID of the retained revision whose recipe you want to edit. The candidate inherits its operations.
     pub base_revision: String,
+    /// Ordered edits applied atomically. IDs may refer to nodes inserted by earlier edits in this request.
     pub edits: Vec<Edit>,
 }
 
@@ -134,6 +147,15 @@ pub struct SaveRequest {
     pub document: PathBuf,
     pub revision: String,
     pub expected_head: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelRequest {
+    pub document: PathBuf,
+    pub revision: String,
+    /// Display text with surrounding whitespace trimmed. Use an empty string to clear it.
+    pub label: String,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

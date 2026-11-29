@@ -123,6 +123,37 @@ fn competing_saves_keep_both_candidates_and_have_one_winner() {
 }
 
 #[test]
+fn concurrent_save_and_label_preserve_both_updates() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let head = store.read().unwrap().head;
+    let edits = [exposure("candidate", 0.25, None)];
+    let candidate = store.apply(&head, &edits).unwrap();
+    let barrier = Barrier::new(2);
+
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            barrier.wait();
+            let writer = Store::open(store.root()).unwrap();
+            writer.save(&candidate.id, &head).unwrap();
+        });
+        barrier.wait();
+        let labelled = store
+            .set_revision_label(&candidate.id, "Warm highlights")
+            .unwrap();
+        assert_eq!(labelled.label.as_deref(), Some("Warm highlights"));
+    });
+
+    let manifest = store.read().unwrap();
+    assert_eq!(manifest.head, candidate.id);
+    let labelled = manifest.revision(&candidate.id).unwrap();
+    assert_eq!(labelled.label.as_deref(), Some("Warm highlights"));
+    assert_eq!(labelled.recipe_digest, candidate.recipe_digest);
+    assert_eq!(store.apply(&head, &edits).unwrap(), *labelled);
+    assert_eq!(store.read().unwrap(), manifest);
+}
+
+#[test]
 fn legacy_manifest_is_describable_and_can_migrate_without_overwriting_history() {
     let directory = tempfile::tempdir().unwrap();
     let store = create(directory.path(), "0.0.0");
@@ -140,6 +171,11 @@ fn legacy_manifest_is_describable_and_can_migrate_without_overwriting_history() 
     let manifest = reopened.read().unwrap();
     assert_eq!(manifest.head, legacy.id);
     assert_eq!(manifest.revision(&legacy.id).unwrap(), legacy);
+
+    let labelled = reopened
+        .set_revision_label(&candidate.id, "Migrated candidate")
+        .unwrap();
+    assert_eq!(reopened.migrate(&legacy.id).unwrap(), labelled);
 }
 
 #[test]

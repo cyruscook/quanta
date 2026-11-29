@@ -68,6 +68,7 @@ export function validateManifest(value) {
     fail('unsupported_manifest', `Project manifest version ${value.version} is unavailable.`);
   }
   const { source, revisions, head } = value;
+  requireManifest(value.project_id == null || digest(value.project_id), 'Invalid project ID.');
   requireManifest(object(source) && typeof source.locator === 'string', 'Missing source locator.');
   requireManifest(object(source.identity) && digest(source.identity.digest)
     && Number.isSafeInteger(source.identity.plane) && source.identity.plane >= 0
@@ -77,6 +78,7 @@ export function validateManifest(value) {
     requireManifest(digest(id) && object(revision) && revision.id === id
       && digest(revision.recipe_digest), 'Invalid revision identity.');
     const { parent, recipe } = revision;
+    requireManifest(revision.label == null || typeof revision.label === 'string', `Invalid label for revision ${id}.`);
     requireManifest(parent == null || (digest(parent) && Object.hasOwn(revisions, parent)), `Revision ${id} has a missing parent.`);
     requireManifest(object(recipe) && equalValue(recipe.source, source.identity)
       && object(recipe.baseline) && typeof recipe.renderer_version === 'string'
@@ -346,11 +348,12 @@ function projectSource(source) {
 }
 
 function sameProject(previous, files, manifest) {
-  return previous && previous.mode === files.mode && previous.name === files.name
-    && (previous.manifest === manifest || (
-      equalValue(previous.manifest.source.identity, manifest.source.identity)
-      && Object.keys(previous.manifest.revisions).some((id) => Object.hasOwn(manifest.revisions, id))
-    ));
+  if (!previous || previous.mode !== files.mode || previous.name !== files.name) return false;
+  if (previous.manifest === manifest) return true;
+  const previousId = previous.manifest.project_id;
+  if (previousId && manifest.project_id && previousId !== manifest.project_id) return false;
+  return equalValue(previous.manifest.source.identity, manifest.source.identity)
+    && Object.keys(previous.manifest.revisions).some((id) => Object.hasOwn(manifest.revisions, id));
 }
 
 async function sameFolder(a, b) {
@@ -362,7 +365,7 @@ async function sameFolder(a, b) {
   }
 }
 
-function recentFolder(indexedDB, operation) {
+function recentFolder(indexedDB, { projectId, handle } = {}) {
   if (!indexedDB) return Promise.resolve(undefined);
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(DATABASE, 1);
@@ -370,11 +373,13 @@ function recentFolder(indexedDB, operation) {
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
     open.onsuccess = () => {
       const db = open.result;
-      const write = typeof operation !== 'undefined';
+      const write = Boolean(handle);
       try {
         const tx = db.transaction(STORE, write ? 'readwrite' : 'readonly');
         const store = tx.objectStore(STORE);
-        const request = write ? store.put(operation, FOLDER_KEY) : store.get(FOLDER_KEY);
+        const projectKey = projectId ? `project-${projectId}` : null;
+        const request = write ? store.put(handle, FOLDER_KEY) : store.get(projectKey ?? FOLDER_KEY);
+        if (write && projectKey) store.put(handle, projectKey);
         tx.oncomplete = () => { db.close(); resolve(request.result); };
         tx.onabort = () => { db.close(); reject(tx.error); };
       } catch (error) {
@@ -389,6 +394,7 @@ export class ProjectStorage {
   #files = null;
   #project = null;
   #status = { state: 'empty' };
+  #reviewTarget = null;
   #listeners = new Set();
   #reconnectHandle = null;
   #attached = null;
@@ -411,6 +417,17 @@ export class ProjectStorage {
   get supportsLiveFolder() { return Boolean(this.#pickDirectory); }
   get project() { return this.#project; }
   get status() { return this.#status; }
+
+  setReviewTarget(target) {
+    const targetChanged = target?.projectId !== this.#reviewTarget?.projectId;
+    this.#reviewTarget = target;
+    if (!targetChanged) return;
+    this.#generation += 1;
+    this.#selecting = false;
+    if (!target || this.#project?.manifest.project_id !== target.projectId) {
+      this.#status = this.#project ? { state: 'ready', lastRead: this.#project.lastRead } : { state: 'empty' };
+    }
+  }
 
   #publish() {
     for (const listener of this.#listeners) listener(this.#project, this.#status);
@@ -446,7 +463,7 @@ export class ProjectStorage {
     };
   }
 
-  async #load(files, generation) {
+  async #load(files, generation, restoring = false) {
     const previous = this.#project;
     const sameLocation = files.mode === 'snapshot' || await sameFolder(files.handle, this.#files?.handle);
     for (let attempt = 0; ; attempt += 1) {
@@ -458,6 +475,10 @@ export class ProjectStorage {
         const raw = await readManifest(files);
         const manifest = raw === previous?.manifestText ? previous.manifest
           : validateManifest(parseJson(raw, 'invalid_manifest', 'The project manifest'));
+        if (this.#reviewTarget && manifest.project_id !== this.#reviewTarget.projectId) {
+          if (restoring) return null;
+          fail('project_mismatch', 'This folder does not match the project in the review link.');
+        }
         const same = sameLocation && sameProject(previous, files, manifest);
         let source = await verifiedSource(files, manifest, same ? this.#attached : null,
           same && files === this.#files ? this.#verified : null);
@@ -530,17 +551,33 @@ export class ProjectStorage {
     }
     return this.#select(async (generation) => {
       const project = await this.#load(folderFiles(handle), generation);
-      if (generation === this.#generation) void recentFolder(this.#indexedDB, handle);
+      if (generation === this.#generation) {
+        void recentFolder(this.#indexedDB, { handle, projectId: project.manifest.project_id });
+      }
       return project;
     });
   }
 
   async restoreFolder() {
-    if (!this.supportsLiveFolder || this.#files) return this.#project;
+    const target = this.#reviewTarget;
+    if (!this.supportsLiveFolder || (this.#files && (!target || this.#project.manifest.project_id === target.projectId))) {
+      return this.#project;
+    }
     const generation = this.#generation;
-    const handle = await recentFolder(this.#indexedDB);
+    let handle = await recentFolder(this.#indexedDB, { projectId: target?.projectId });
+    if (!handle && target && !this.#project?.manifest.project_id) {
+      const recent = this.#files?.handle ?? await recentFolder(this.#indexedDB);
+      // A previously opened project may have just received its identity from the agent.
+      if (recent?.name === target.name) handle = recent;
+    }
     if (!handle || generation !== this.#generation) return this.#project;
-    return this.#select((selected) => this.#load(folderFiles(handle), selected));
+    return this.#select(async (selected) => {
+      const project = await this.#load(folderFiles(handle), selected, Boolean(target));
+      if (project && selected === this.#generation && target) {
+        void recentFolder(this.#indexedDB, { handle, projectId: target.projectId });
+      }
+      return project;
+    });
   }
 
   async reconnect() {
@@ -558,7 +595,9 @@ export class ProjectStorage {
       }
       const files = this.#files?.handle === handle ? this.#files : folderFiles(handle);
       const project = await this.#load(files, generation);
-      if (generation === this.#generation) void recentFolder(this.#indexedDB, handle);
+      if (generation === this.#generation) {
+        void recentFolder(this.#indexedDB, { handle, projectId: project.manifest.project_id });
+      }
       return project;
     });
   }
@@ -600,6 +639,7 @@ export class ProjectStorage {
 
   refresh() {
     if (this.#files?.mode !== 'live' || this.#selecting
+      || (this.#reviewTarget && this.#project.manifest.project_id !== this.#reviewTarget.projectId)
       || this.#reconnectHandle !== this.#files.handle) return Promise.resolve(this.#project);
     if (this.#refreshing?.generation === this.#generation) return this.#refreshing.promise;
     const run = { generation: this.#generation };

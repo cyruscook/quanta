@@ -5,6 +5,7 @@ const MAX_FRAME_EDGE = 4096;
 const MAX_CACHE_BYTES = 48 * 1024 * 1024;
 const MAX_CACHE_FRAMES = 128;
 const MAX_DEPENDENCIES_PER_RENDER = 128;
+const EXPORT_WORKER_RECYCLE_BYTES = 512 * 1024 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/;
 const USE_NATIVE_FOR = new Set([
   'unsupported_dimensions', 'renderer_unavailable', 'unsupported_renderer', 'unsupported_renderer_version',
@@ -21,7 +22,7 @@ function renderError(code, message, details) {
 }
 
 function abortError() {
-  return new DOMException('The preview request was cancelled.', 'AbortError');
+  return new DOMException('The image request was cancelled.', 'AbortError');
 }
 
 function normalizeSettings(input) {
@@ -50,8 +51,16 @@ function normalizeSettings(input) {
 
 function frameStillMatches(previous, next, collection) {
   const following = next[collection] ?? {};
-  return Object.entries(previous[collection] ?? {}).every(([id, value]) =>
-    Object.hasOwn(following, id) && JSON.stringify(value) === JSON.stringify(following[id]));
+  return Object.entries(previous[collection] ?? {}).every(([id, value]) => {
+    if (!Object.hasOwn(following, id)) return false;
+    const refreshed = following[id];
+    if (collection === 'revisions' && value.label !== refreshed.label) {
+      const { label: previousLabel, ...before } = value;
+      const { label: currentLabel, ...after } = refreshed;
+      return JSON.stringify(before) === JSON.stringify(after);
+    }
+    return JSON.stringify(value) === JSON.stringify(refreshed);
+  });
 }
 
 function compatibleRefresh(previous, next) {
@@ -105,10 +114,7 @@ export class RenderClient {
 
   async render(revision, input = {}, { signal, priority = 'display' } = {}) {
     if (signal?.aborted) throw abortError();
-    const project = this.#project;
-    if (!project || !SHA256.test(revision) || !Object.hasOwn(project.manifest.revisions, revision)) {
-      throw renderError('revision_not_found', 'This revision is not retained in the open project.');
-    }
+    const project = this.#projectFor(revision);
     const settings = normalizeSettings(input);
     const key = JSON.stringify([revision, settings]);
     const cached = this.#cache.get(key);
@@ -121,17 +127,43 @@ export class RenderClient {
 
     let job = this.#jobs.get(key);
     if (!job) {
-      job = { key, project, revision, settings, priority, waiters: new Set() };
+      job = { type: 'render', key, project, revision, settings, priority, waiters: new Set() };
       this.#jobs.set(key, job);
     } else if (priority === 'display') {
       job.priority = 'display';
     }
+    return this.#wait(job, signal);
+  }
+
+  async exportImage(revision, { profile, encoding }, { signal } = {}) {
+    if (signal?.aborted) throw abortError();
+    const project = this.#projectFor(revision);
+    const job = {
+      type: 'export', key: Symbol(), project, revision, settings: { profile }, priority: 'export',
+      requestJson: JSON.stringify({ revision, profile, encoding }), waiters: new Set(),
+    };
+    this.#jobs.set(job.key, job);
+    return this.#wait(job, signal);
+  }
+
+  #projectFor(revision) {
+    const project = this.#project;
+    if (!project || !SHA256.test(revision) || !Object.hasOwn(project.manifest.revisions, revision)) {
+      throw renderError('revision_not_found', 'This revision is not retained in the open project.');
+    }
+    return project;
+  }
+
+  #wait(job, signal) {
     return new Promise((resolve, reject) => {
       const waiter = { resolve, reject, signal };
       waiter.abort = () => {
         job.waiters.delete(waiter);
-        reject(abortError());
-        if (!job.waiters.size && this.#active !== job) this.#jobs.delete(key);
+        const error = abortError();
+        reject(error);
+        if (job.waiters.size) return;
+        if (this.#active !== job) this.#jobs.delete(job.key);
+        else if (job.type === 'export') this.#stopWorker(error);
       };
       job.waiters.add(waiter);
       signal?.addEventListener('abort', waiter.abort, { once: true });
@@ -178,10 +210,10 @@ export class RenderClient {
     try {
       worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     } catch {
-      throw renderError('worker_unavailable', 'This browser could not start the Quanta preview worker.');
+      throw renderError('worker_unavailable', 'This browser could not start the Quanta rendering worker.');
     }
     const workerFailed = () => {
-      if (this.#worker === worker) this.#stopWorker(renderError('worker_crashed', 'The preview worker stopped unexpectedly.'));
+      if (this.#worker === worker) this.#stopWorker(renderError('worker_crashed', 'The rendering worker stopped unexpectedly.'));
     };
     worker.addEventListener('error', workerFailed);
     worker.addEventListener('messageerror', workerFailed);
@@ -206,8 +238,10 @@ export class RenderClient {
     const worker = this.#getWorker();
     const id = ++this.#nextId;
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => this.#stopWorker(renderError('render_timeout',
-        'The browser renderer did not finish this preview within 90 seconds.')), 90_000);
+      const exporting = this.#active.type === 'export';
+      const seconds = exporting ? 240 : 90;
+      const timeout = setTimeout(() => this.#stopWorker(renderError(exporting ? 'export_timeout' : 'render_timeout',
+        `The browser renderer did not finish this ${exporting ? 'export' : 'preview'} within ${seconds} seconds.`)), seconds * 1000);
       this.#pending = { id, resolve, reject, timeout };
       try {
         worker.postMessage({ id, type, payload }, transfer);
@@ -218,19 +252,24 @@ export class RenderClient {
   }
 
   #assertActive(job) {
-    if (this.#active !== job) throw abortError();
+    if (this.#active !== job || (job.type === 'export' && !job.waiters.size)) throw abortError();
   }
 
   async #runNext() {
     if (this.#active || !this.#jobs.size) return;
     const queued = [...this.#jobs.values()];
-    const job = queued.find(({ priority }) => priority === 'display') ?? queued[0];
+    const job = queued.find(({ priority }) => priority !== 'thumbnail') ?? queued[0];
     this.#active = job;
     try {
-      const frame = await this.#render(job);
+      const result = await (job.type === 'export' ? this.#renderWasm(job) : this.#render(job));
       this.#assertActive(job);
-      if (frame.source !== 'native' || job.project === this.#project) this.#remember(job, frame);
-      this.#settle(job, undefined, frame);
+      if (job.type === 'export') {
+        // WebAssembly linear memory cannot shrink after a large export.
+        if (result.wasmMemoryBytes >= EXPORT_WORKER_RECYCLE_BYTES) this.#stopWorker();
+      } else if (result.source !== 'native' || job.project === this.#project) {
+        this.#remember(job, result);
+      }
+      this.#settle(job, undefined, result);
     } catch (error) {
       this.#settle(job, error);
     } finally {
@@ -277,7 +316,9 @@ export class RenderClient {
       this.#sourceOpen = true;
     } catch (error) {
       this.#assertActive(job);
-      if (!['worker_crashed', 'render_timeout'].includes(error.code)) this.#sourceError = error;
+      if (!['worker_crashed', 'render_timeout', 'export_timeout', 'wasm_runtime'].includes(error.code)) {
+        this.#sourceError = error;
+      }
       throw error;
     }
   }
@@ -308,19 +349,29 @@ export class RenderClient {
   async #renderWasm(job) {
     await this.#openSource(job);
     this.#assertActive(job);
-    const { project, revision, settings } = job;
+    const { project, revision, settings, type } = job;
     if (this.#manifestText !== project.manifestText) {
       await this.#send('manifest', { manifestText: project.manifestText });
       this.#assertActive(job);
       this.#manifestText = project.manifestText;
     }
-    const requestJson = JSON.stringify({ revision, settings });
+    const requestJson = job.requestJson ?? JSON.stringify({ revision, settings });
     const dependencies = new Set();
     for (;;) {
       try {
-        const result = await this.#send('render', { requestJson });
+        const result = await this.#send(type, { requestJson });
+        this.#assertActive(job);
         const { frame, settings: actual } = result.receipt;
         const renderer = project.manifest.revisions[revision].recipe.renderer_version;
+        if (type === 'export') {
+          if (frame.revision !== revision || actual.renderer_version !== renderer || actual.profile !== settings.profile
+              || actual.overlay !== null || actual.coverage !== null || actual.region?.x !== 0 || actual.region?.y !== 0
+              || frame.width !== actual.full_width || frame.height !== actual.full_height
+              || !(result.bytes instanceof Uint8Array) || !result.bytes.length) {
+            throw renderError('invalid_export', 'The export receipt does not match the requested full image.');
+          }
+          return result;
+        }
         if (frame.revision !== revision || actual.renderer_version !== renderer || actual.profile !== 'srgb'
             || actual.overlay !== (settings.overlay ?? null) || actual.coverage !== (settings.coverage ?? null)) {
           throw renderError('invalid_frame', 'The preview receipt does not match the requested revision or display settings.');
@@ -332,7 +383,7 @@ export class RenderClient {
         this.#assertActive(job);
         if (!job.waiters.size) throw abortError();
         if (dependencies.size >= MAX_DEPENDENCIES_PER_RENDER) {
-          throw renderError('viewer_memory_limit', 'This preview exceeds the browser render dependency budget.');
+          throw renderError('viewer_memory_limit', 'This revision exceeds the browser render dependency budget.');
         }
         dependencies.add(digest);
         let blobBytes;

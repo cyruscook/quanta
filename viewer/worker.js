@@ -1,4 +1,5 @@
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
+const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
 const MAX_BLOB_BYTES = 24_000_000;
 const MAX_FRAME_PIXELS = 4_000_000;
 const MAX_FRAME_EDGE = 4096;
@@ -89,6 +90,21 @@ async function renderFrame({ requestJson }) {
   }
 }
 
+async function exportImage({ requestJson }) {
+  const { wasm } = await loadModule();
+  const image = renderer.exportImage(requestJson);
+  try {
+    const receipt = JSON.parse(image.receipt);
+    const bytes = image.takeBytes();
+    if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_EXPORT_BYTES) {
+      throw renderError('invalid_export', 'The encoded image is outside the browser download limits.');
+    }
+    return { receipt, bytes, wasmMemoryBytes: wasm.memory.buffer.byteLength };
+  } finally {
+    image.free();
+  }
+}
+
 async function decodePreview({ previewBytes, width, height }) {
   const bytes = bytesWithin(previewBytes, MAX_BLOB_BYTES, 'invalid_preview',
     'The indexed native preview exceeds the browser input limit.');
@@ -131,13 +147,15 @@ const handlers = {
   blob: ({ digest, blobBytes }) => renderer.addBlob(digest, bytesWithin(blobBytes, MAX_BLOB_BYTES,
     'dependency_size_limit', 'A render dependency exceeds the 24 MB browser input limit.')),
   render: renderFrame,
+  export: exportImage,
   preview: decodePreview,
 };
 
 self.onmessage = async ({ data: { id, type, payload } }) => {
   try {
     const result = await handlers[type](payload);
-    const transfer = result?.pixels ? [result.pixels.buffer] : result?.bitmap ? [result.bitmap] : [];
+    const transferable = result?.pixels?.buffer ?? result?.bytes?.buffer ?? result?.bitmap;
+    const transfer = transferable ? [transferable] : [];
     self.postMessage({ id, result }, transfer);
   } catch (error) {
     self.postMessage({ id, error: errorReceipt(error) });

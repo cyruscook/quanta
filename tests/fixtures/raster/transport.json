@@ -96,6 +96,100 @@
       "error": true
     },
     {
+      "id": "developed",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$candidate/revision/id",
+        "edits": [
+          {"action": "insert", "node": {"id": "finish", "type": "sharpen", "version": 1}},
+          {"action": "insert", "node": {"id": "contrast-pass", "type": "contrast", "version": 1, "params": {"factor": 1.1}}}
+        ]
+      },
+      "expect": {
+        "/revision/recipe/operations/0/id": "lift",
+        "/revision/recipe/operations/1/id": "contrast-pass",
+        "/revision/recipe/operations/2/id": "finish"
+      }
+    },
+    {
+      "id": "inspect_earlier_step",
+      "command": "describe",
+      "request": {"document": "$document", "revision": "$developed/revision/id", "operation": "exposure", "version": 1},
+      "expect": {
+        "/head": "$initial/revision/id",
+        "/revision": "$developed/revision",
+        "/operation/stage": "light"
+      }
+    },
+    {
+      "id": "earlier_step_revised",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$inspect_earlier_step/revision/id",
+        "edits": [{"action": "set", "node_id": "$inspect_earlier_step/revision/recipe/operations/0/id", "params": {"ev": 0.2}}]
+      },
+      "expect": {
+        "/revision/parent": "$developed/revision/id",
+        "/revision/recipe/operations/0/params/ev": 0.2,
+        "/revision/recipe/operations/0/mask": "$mask/mask/id",
+        "/revision/recipe/operations/1": "$developed/revision/recipe/operations/1",
+        "/revision/recipe/operations/2": "$developed/revision/recipe/operations/2"
+      }
+    },
+    {
+      "id": "earlier_step_inserted",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$earlier_step_revised/revision/id",
+        "edits": [{"action": "insert", "after": "lift", "node": {"id": "color", "type": "saturation", "version": 1, "params": {"factor": 0.9}}}]
+      },
+      "expect": {
+        "/revision/recipe/operations/1/id": "color",
+        "/revision/recipe/operations/2/id": "contrast-pass"
+      }
+    },
+    {
+      "id": "earlier_steps_reordered",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$earlier_step_inserted/revision/id",
+        "edits": [
+          {"action": "move", "node_id": "contrast-pass"},
+          {"action": "move", "node_id": "lift", "after": "color"}
+        ]
+      },
+      "expect": {
+        "/revision/recipe/operations/0/id": "contrast-pass",
+        "/revision/recipe/operations/1/id": "color",
+        "/revision/recipe/operations/2": "$earlier_step_revised/revision/recipe/operations/0",
+        "/revision/recipe/operations/3": "$developed/revision/recipe/operations/2"
+      }
+    },
+    {
+      "id": "earlier_step_removed",
+      "command": "apply",
+      "request": {
+        "document": "$document",
+        "base_revision": "$earlier_steps_reordered/revision/id",
+        "edits": [{"action": "remove", "node_id": "contrast-pass"}]
+      },
+      "expect": {
+        "/revision/recipe/operations/0/id": "color",
+        "/revision/recipe/operations/1/id": "lift",
+        "/revision/recipe/operations/2": "$developed/revision/recipe/operations/2"
+      }
+    },
+    {
+      "id": "original_pipeline_retained",
+      "command": "describe",
+      "request": {"document": "$document", "revision": "$developed/revision/id"},
+      "expect": {"/head": "$initial/revision/id", "/revision": "$developed/revision"}
+    },
+    {
       "id": "region",
       "command": "render",
       "request": {

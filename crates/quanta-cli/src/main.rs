@@ -17,7 +17,7 @@ fn main() -> ExitCode {
         println!("Read one command request as JSON from standard input.");
         println!("Use --schemas to print the command, operation, and intent recipe catalog.");
         for command in Command::ALL {
-            println!("  {}", command.name());
+            println!("  {:<12} {}", command.name(), command.description());
         }
         return ExitCode::SUCCESS;
     }

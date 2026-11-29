@@ -85,6 +85,7 @@ def run():
         print("First snapshot", state, flush=True)
         assert state["mode"] == "Snapshot" and previous.startswith(state["b"]) and state["b"]
         import_snapshot(PROJECT.read_text())
+        evaluate("document.querySelector('#all-revisions').click()")
         until(lambda: evaluate("""
           const id = arguments[0].slice(0, 7);
           return Array.from(document.querySelectorAll('#revision-list li')).some(row =>

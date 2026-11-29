@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import { chromium, firefox, webkit } from 'playwright';
-import { fingerprintTree, snapshot, stageProject } from './projects.mjs';
+import { cli, fingerprintTree, snapshot, stageProject } from './projects.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const site = resolve(process.argv[2]);
@@ -185,6 +185,14 @@ async function keyboardBody(page, key) {
 
 async function review(page, project, screenshot, metrics) {
   await frame(page, project.saved);
+  assert.equal(await page.locator('#revision-level').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#rail-parent-id').textContent(), project.base.slice(0, 7));
+  await page.locator('#revision-up').click();
+  const base = await revisionButton(page, project.base);
+  assert.equal(await base.evaluate(button => document.activeElement === button), true);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#rail-parent-id').textContent(), project.base.slice(0, 7));
+  await frame(page, project.saved);
   await choose(page, project.selected);
   await matches(page, '#id-a', project.base.slice(0, 7));
   await matches(page, '#id-b', project.selected.slice(0, 7));
@@ -246,14 +254,101 @@ async function review(page, project, screenshot, metrics) {
     await page.locator('#hide-mask').click();
     await overlay.waitFor({ state: 'hidden' });
     assert.equal((await canvasData(page)).digest, selected.digest);
-    await choose(page, project.changedGeometry);
+    const branch = page.locator(`.revision-card[data-revision="${project.selected}"] .revision-descend`);
+    assert.match(await branch.getAttribute('aria-label'), /1 descendant$/);
+    await branch.click();
+    assert.deepEqual(await page.locator('.revision-card').evaluateAll(cards =>
+      cards.map(card => card.dataset.revision)), [project.changedGeometry]);
+    assert.equal(await page.locator('#rail-parent-id').textContent(), project.selected.slice(0, 7));
+    await frame(page, project.selected);
+    await page.keyboard.press('Home');
+    await frame(page, project.changedGeometry);
     await matches(page, '#geometry-status', 'Different geometry');
     assert.notEqual((await bounds(page)).height / (await bounds(page)).width, fit.height / fit.width);
-    await choose(page, project.selected);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.locator('#rail-parent-id').textContent(), project.base.slice(0, 7));
+    const fullTree = page.locator('#all-revisions');
+    await fullTree.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await fullTree.evaluate(button => document.activeElement === button), true);
+    const cropRow = page.locator(`.revision-card[data-revision="${project.changedGeometry}"]`);
+    assert.ok(await cropRow.evaluate(card => parseFloat(getComputedStyle(card).marginInlineStart) > 0));
+    assert.equal(await cropRow.locator('.revision-parent').textContent(), `Parent ${project.selected.slice(0, 7)}`);
+    await cropRow.locator('.revision-select').focus();
+    await page.keyboard.press('ArrowLeft');
+    await frame(page, project.selected);
+    await page.locator('#revision-level').click();
+    assert.equal(await cropRow.count(), 0);
     await page.locator('#compare-saved').click();
     await matches(page, '#id-a', project.saved.slice(0, 7));
   }
   await page.screenshot({ path: screenshot });
+  await verifyDisplayModes(page, project);
+}
+
+async function verifyDisplayModes(page, project) {
+  const compare = page.locator('#side-by-side');
+  const left = page.locator('#comparison-photo-a canvas');
+  const right = page.locator('#comparison-photo-b canvas');
+  const fullscreen = page.locator('#fullscreen');
+  const fullscreenButton = page.locator('#fullscreen-view');
+
+  await page.locator('#compare-parent').click();
+  await compare.click();
+  await page.locator(`#comparison-photo-a canvas[data-revision="${project.base}"]`).waitFor();
+  await page.locator(`#comparison-photo-b canvas[data-revision="${project.selected}"]`).waitFor();
+  await matches(page, '#comparison-label-a', `A.*Parent.*${project.base.slice(0, 7)}`);
+  await matches(page, '#comparison-label-b', `B.*Selected.*${project.selected.slice(0, 7)}`);
+  assert.equal(await compare.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#view-b').getAttribute('aria-pressed'), 'false');
+  const leftBounds = await left.boundingBox();
+  const rightBounds = await right.boundingBox();
+  assert.ok(leftBounds.x + leftBounds.width <= rightBounds.x, 'A and B should occupy separate panes');
+
+  if (project.changedGeometry) {
+    await page.locator('#all-revisions').click();
+    await (await revisionButton(page, project.changedGeometry)).click();
+    await matches(page, '#geometry-status', 'Different geometry');
+    for (const canvas of [left, right]) {
+      const geometry = await canvas.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        return { displayed: bounds.width / bounds.height, native: element.width / element.height };
+      });
+      assert.ok(Math.abs(geometry.displayed - geometry.native) < 0.001, 'Fit must preserve each render’s aspect ratio');
+    }
+    await (await revisionButton(page, project.selected)).click();
+    await page.locator('#revision-level').click();
+  }
+
+  await fullscreenButton.click();
+  await fullscreen.locator(`canvas[data-revision="${project.selected}"]`).waitFor();
+  if (['chromium', 'firefox'].includes(page.context().browser().browserType().name())) {
+    await page.waitForFunction(() => document.fullscreenElement?.id === 'fullscreen-stage');
+  }
+  await fullscreen.getByRole('button', { name: 'Exit fullscreen' }).click();
+  await fullscreen.waitFor({ state: 'hidden' });
+  await left.waitFor();
+  await right.waitFor();
+
+  await page.locator('#view-a').click();
+  await frame(page, project.base);
+  assert.equal(await compare.getAttribute('aria-pressed'), 'false');
+  await page.locator('#fullscreen-stage').evaluate(stage => {
+    stage.requestFullscreen = undefined;
+  });
+  await fullscreenButton.click();
+  await fullscreen.locator(`canvas[data-revision="${project.base}"]`).waitFor();
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+  await page.keyboard.press('Escape');
+  await fullscreen.waitFor({ state: 'hidden' });
+  await frame(page, project.base);
+  assert.equal(await fullscreenButton.evaluate(button => document.activeElement === button), true);
+  await page.locator('#fullscreen-stage').evaluate(stage => {
+    delete stage.requestFullscreen;
+  });
+  await page.locator('#view-b').click();
+  await frame(page, project.selected);
+  await page.locator('#compare-saved').click();
 }
 
 async function clipboard(page, context, chromiumBased, url) {
@@ -303,6 +398,7 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     assert.equal(project.hasSaved(), project.saved);
     await page.locator(`#revision-list [data-revision="${next}"]`).waitFor({ state: 'hidden' });
     await importSnapshot(page, await snapshot(project, join(location, 'edited', basename(project.document))));
+    await page.locator('#all-revisions').click();
     await revisionButton(page, next);
     await matches(page, '#id-b', project.selected.slice(0, 7));
     if (firstCollision) {
@@ -440,13 +536,21 @@ async function liveFlow(browser, url, project, screenshot, metrics) {
       await first.locator('#notice').waitFor({ state: 'hidden' });
     }
 
+    const label = 'Lifted coastal highlights';
+    assert.equal(project.labelRevision(project.selected, label).label, label);
+    await first.locator('#refresh').click();
+    await matches(first, `.revision-card[data-revision="${project.selected}"] .revision-summary`, label);
+    assert.equal((await canvasData(first)).digest, image.digest);
+
     const next = project.addFollowup();
     await first.bringToFront();
+    await first.locator('#all-revisions').click();
     await revisionButton(first, next);
     await matches(first, '#update-status', /new|candidate|added/);
     assert.equal(project.hasSaved(), project.saved);
     await second.bringToFront();
     await second.locator('#refresh').click();
+    await second.locator('#all-revisions').click();
     await revisionButton(second, next);
     for (const page of [first, second]) {
       await matches(page, '#id-a', project.saved.slice(0, 7));
@@ -496,6 +600,41 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     assert.deepEqual(await fingerprintTree(folder), before);
     verifyTraffic();
     return { width: native.frame.width, height: native.frame.height, digest: native.preview.digest };
+  } finally {
+    await context.close();
+  }
+}
+
+async function reviewLinkFlow(browser, url, location) {
+  const project = await stageProject(binary, repository, join(location, 'linked'), 'png16');
+  const different = await stageProject(binary, repository, join(location, 'different'), 'png16');
+  assert.equal(project.selected, different.selected, 'Independent project should share revision IDs');
+  const old = await snapshot(project, join(location, 'old', basename(project.document)));
+  const other = await snapshot(different, join(location, 'other', basename(project.document)));
+  const revision = project.addFollowup();
+  const current = await snapshot(project, join(location, 'renamed.quanta'));
+  const exact = cli(binary, 'review-link', { document: project.document, revision });
+  const projectOnly = cli(binary, 'review-link', { document: project.document });
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    await page.goto(url + exact.fragment);
+    await matches(page, '#welcome-description', 'png16.quanta');
+    await page.locator('#snapshot-input').setInputFiles(other);
+    await matches(page, '#notice-message', 'does not match');
+    await page.locator('#workspace').waitFor({ state: 'hidden' });
+    await page.locator('#snapshot-input').setInputFiles(old);
+    await matches(page, '#notice-message', 'does not contain revision');
+    await page.locator('#workspace').waitFor({ state: 'hidden' });
+    await page.locator('#snapshot-input').setInputFiles(current);
+    await frame(page, revision);
+    await matches(page, '#id-a', project.selected.slice(0, 7));
+    await revisionButton(page, revision);
+    await page.evaluate(hash => { location.hash = hash; }, projectOnly.fragment);
+    await frame(page, project.saved);
+    await page.goBack();
+    await frame(page, revision);
+    verifyTraffic();
   } finally {
     await context.close();
   }
@@ -592,6 +731,18 @@ try {
         try {
           const project = await stageProject(binary, repository, join(location, label), format);
           await snapshotFlow(browser, capability, url, project, join(location, label), join(output, label + '.png'), check);
+          check.result = 'pass';
+        } catch (error) {
+          check.error = error.stack;
+          console.error(error);
+          process.exitCode = 1;
+        }
+      }
+      {
+        const check = { mode: 'review-link' };
+        record.checks.push(check);
+        try {
+          await reviewLinkFlow(browser, url, join(location, 'review-link'));
           check.result = 'pass';
         } catch (error) {
           check.error = error.stack;

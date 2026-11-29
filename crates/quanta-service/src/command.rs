@@ -19,11 +19,13 @@ pub enum Command {
     Measure,
     Compare,
     Save,
+    Label,
     Export,
+    ReviewLink,
 }
 
 impl Command {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Open,
         Self::Describe,
         Self::Discover,
@@ -35,7 +37,9 @@ impl Command {
         Self::Measure,
         Self::Compare,
         Self::Save,
+        Self::Label,
         Self::Export,
+        Self::ReviewLink,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -51,20 +55,28 @@ impl Command {
             Self::Measure => "measure",
             Self::Compare => "compare",
             Self::Save => "save",
+            Self::Label => "label",
             Self::Export => "export",
+            Self::ReviewLink => "review-link",
         }
+    }
+
+    pub fn mcp_name(self) -> String {
+        format!("quanta_{}", self.name().replace('-', "_"))
     }
 
     pub const fn description(self) -> &'static str {
         match self {
             Self::Open => "Open, create, or relink a single-source photograph document.",
             Self::Describe => {
-                "Inspect a document, its resolved execution plan, and supported operations."
+                "Inspect a document or retained revision. Read revision.recipe.operations for editable node IDs and order. Supply an operation type and version to look up its parameters and stage."
             }
             Self::Discover => {
                 "Find photographic workflows such as making a silhouette, warming highlights, or quieting green foliage."
             }
-            Self::Apply => "Apply ordered edits atomically to a retained base revision.",
+            Self::Apply => {
+                "Create a child of a retained base revision. Inspect its recipe with describe, then set, insert, move, or remove nodes by ID. The saved head advances only with save."
+            }
             Self::Migrate => "Create a candidate pinned to the current renderer release.",
             Self::Mask => "Create or combine masks in a previously rendered frame.",
             Self::Segment => "Run an installed segmentation model with explicit prompts.",
@@ -74,7 +86,11 @@ impl Command {
                 "Compare two revisions from one source and return aligned differences."
             }
             Self::Save => "Select a candidate as the editable head with an expected-head check.",
+            Self::Label => "Set, rename, or clear a user-visible label on a retained revision.",
             Self::Export => "Encode and atomically publish a revision at a named destination.",
+            Self::ReviewLink => {
+                "Generate a local-project viewer link for a project or an exact retained revision."
+            }
         }
     }
 
@@ -95,7 +111,7 @@ impl Command {
                 (
                     command.name().to_owned(),
                     json!({
-                        "mcp_tool": format!("quanta_{command}"),
+                        "mcp_tool": command.mcp_name(),
                         "description": command.description(),
                         "input_schema": command.input_schema(),
                         "output_schema": command.output_schema(),
@@ -149,7 +165,7 @@ impl Command {
         match self {
             Self::Open | Self::Describe => serialized_schema::<DescribeResult>(),
             Self::Discover => serialized_schema::<DiscoverResult>(),
-            Self::Apply | Self::Save => serialized_schema::<RevisionResult>(),
+            Self::Apply | Self::Save | Self::Label => serialized_schema::<RevisionResult>(),
             Self::Migrate => serialized_schema::<MigrateResult>(),
             Self::Mask => serialized_schema::<MaskResult>(),
             Self::Segment => serialized_schema::<SegmentResult>(),
@@ -157,6 +173,7 @@ impl Command {
             Self::Measure => serialized_schema::<MeasureResult>(),
             Self::Compare => serialized_schema::<CompareResult>(),
             Self::Export => serialized_schema::<ExportResult>(),
+            Self::ReviewLink => serialized_schema::<ReviewLinkResult>(),
         }
     }
 
@@ -173,7 +190,9 @@ impl Command {
             Self::Measure => schemars::schema_for!(MeasureRequest),
             Self::Compare => schemars::schema_for!(CompareRequest),
             Self::Save => schemars::schema_for!(SaveRequest),
+            Self::Label => schemars::schema_for!(LabelRequest),
             Self::Export => schemars::schema_for!(ExportRequest),
+            Self::ReviewLink => schemars::schema_for!(ReviewLinkRequest),
         };
         let Value::Object(mut schema) = schema.to_value() else {
             unreachable!("Every Quanta command has an object request schema");

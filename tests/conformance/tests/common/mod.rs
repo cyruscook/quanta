@@ -142,7 +142,7 @@ impl Transport {
                         .unwrap();
                 let response = client
                     .call_tool(
-                        CallToolRequestParams::new(format!("quanta_{command}")).with_arguments(
+                        CallToolRequestParams::new(command.mcp_name()).with_arguments(
                             request.as_object().expect("MCP requires an object").clone(),
                         ),
                     )
@@ -276,7 +276,7 @@ impl McpProcess {
     pub async fn call(&mut self, id: u32, command: Command, request: &Value) {
         self.send(json!({
             "jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": {"name": format!("quanta_{command}"), "arguments": request}
+            "params": {"name": command.mcp_name(), "arguments": request}
         }))
         .await;
     }

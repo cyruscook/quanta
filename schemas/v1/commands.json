@@ -1,19 +1,21 @@
 {
   "commands": {
     "apply": {
-      "description": "Apply ordered edits atomically to a retained base revision.",
+      "description": "Create a child of a retained base revision. Inspect its recipe with describe, then set, insert, move, or remove nodes by ID. The saved head advances only with save.",
       "input_schema": {
         "$defs": {
           "Edit": {
             "oneOf": [
               {
                 "additionalProperties": false,
+                "description": "Add a new operation with an ID unique in the current recipe.",
                 "properties": {
                   "action": {
                     "const": "insert",
                     "type": "string"
                   },
                   "after": {
+                    "description": "Insert after this node in the same stage. Omit to append within the stage.",
                     "type": [
                       "string",
                       "null"
@@ -31,6 +33,7 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Update parameters on an existing operation in place.",
                 "properties": {
                   "action": {
                     "const": "set",
@@ -41,6 +44,7 @@
                   },
                   "params": {
                     "additionalProperties": true,
+                    "description": "Supply changed parameters. Other parameters and the attached mask are retained.",
                     "type": "object"
                   }
                 },
@@ -53,12 +57,14 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Reorder an existing operation within its stage.",
                 "properties": {
                   "action": {
                     "const": "move",
                     "type": "string"
                   },
                   "after": {
+                    "description": "Move after this node in the same stage. Omit to move to the start of the stage.",
                     "type": [
                       "string",
                       "null"
@@ -76,6 +82,7 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Remove the operation with this ID from the candidate recipe.",
                 "properties": {
                   "action": {
                     "const": "remove",
@@ -97,6 +104,7 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
                 "type": "string"
               },
               "mask": {
@@ -131,12 +139,14 @@
         "additionalProperties": false,
         "properties": {
           "base_revision": {
+            "description": "Full ID of the retained revision whose recipe you want to edit. The candidate inherits its operations.",
             "type": "string"
           },
           "document": {
             "type": "string"
           },
           "edits": {
+            "description": "Ordered edits applied atomically. IDs may refer to nodes inserted by earlier edits in this request.",
             "items": {
               "$ref": "#/$defs/Edit"
             },
@@ -242,6 +252,7 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
                 "type": "string"
               },
               "mask": {
@@ -286,6 +297,7 @@
                 "uniqueItems": true
               },
               "operations": {
+                "description": "Editable operation nodes in recipe order.",
                 "items": {
                   "$ref": "#/$defs/Node"
                 },
@@ -311,6 +323,13 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "parent": {
                 "type": [
@@ -1143,7 +1162,7 @@
       }
     },
     "describe": {
-      "description": "Inspect a document, its resolved execution plan, and supported operations.",
+      "description": "Inspect a document or retained revision. Read revision.recipe.operations for editable node IDs and order. Supply an operation type and version to look up its parameters and stage.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -1152,18 +1171,21 @@
             "type": "string"
           },
           "operation": {
+            "description": "Operation type for parameter and stage information. Use the type from the node when editing it.",
             "type": [
               "string",
               "null"
             ]
           },
           "revision": {
+            "description": "Retained revision to inspect. Omit to inspect the saved head.",
             "type": [
               "string",
               "null"
             ]
           },
           "version": {
+            "description": "Operation version, defaulting to 1 when an operation type is supplied.",
             "format": "uint32",
             "minimum": 0,
             "type": [
@@ -1947,6 +1969,7 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
                 "type": "string"
               },
               "mask": {
@@ -2275,6 +2298,7 @@
                 "uniqueItems": true
               },
               "operations": {
+                "description": "Editable operation nodes in recipe order.",
                 "items": {
                   "$ref": "#/$defs/Node"
                 },
@@ -2357,6 +2381,13 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "parent": {
                 "type": [
@@ -2542,6 +2573,7 @@
             "type": "string"
           },
           "head": {
+            "description": "Saved head, which may differ from the selected revision.",
             "type": "string"
           },
           "inferences": {
@@ -2617,7 +2649,8 @@
             "description": "Full-resolution plan for revisions supported by a built-in renderer."
           },
           "revision": {
-            "$ref": "#/$defs/Revision"
+            "$ref": "#/$defs/Revision",
+            "description": "Selected revision and its recipe, including ordered editable operation nodes."
           },
           "revisions": {
             "additionalProperties": {
@@ -3777,6 +3810,268 @@
           "metadata"
         ],
         "title": "ExportResult",
+        "type": "object"
+      }
+    },
+    "label": {
+      "description": "Set, rename, or clear a user-visible label on a retained revision.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "label": {
+            "description": "Display text with surrounding whitespace trimmed. Use an empty string to clear it.",
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "label"
+        ],
+        "title": "LabelRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_label",
+      "output_schema": {
+        "$defs": {
+          "Alpha": {
+            "enum": [
+              "none",
+              "straight",
+              "premultiplied"
+            ],
+            "type": "string"
+          },
+          "Baseline": {
+            "properties": {
+              "view": {
+                "type": "string"
+              },
+              "working_space": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "working_space",
+              "view"
+            ],
+            "type": "object"
+          },
+          "InputDomain": {
+            "enum": [
+              "display_referred",
+              "scene_linear",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "Interpretation": {
+            "properties": {
+              "alpha": {
+                "$ref": "#/$defs/Alpha"
+              },
+              "bit_depth": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "decoder": {
+                "type": "string"
+              },
+              "domain": {
+                "$ref": "#/$defs/InputDomain"
+              },
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "orientation": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "domain",
+              "width",
+              "height",
+              "orientation",
+              "bit_depth",
+              "profile",
+              "transfer",
+              "alpha",
+              "decoder"
+            ],
+            "type": "object"
+          },
+          "Node": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
+                "type": "string"
+              },
+              "mask": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "params": {
+                "additionalProperties": true,
+                "default": {},
+                "type": "object"
+              },
+              "type": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "version",
+              "params"
+            ],
+            "type": "object"
+          },
+          "Recipe": {
+            "properties": {
+              "baseline": {
+                "$ref": "#/$defs/Baseline"
+              },
+              "dependencies": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "operations": {
+                "description": "Editable operation nodes in recipe order.",
+                "items": {
+                  "$ref": "#/$defs/Node"
+                },
+                "type": "array"
+              },
+              "renderer_version": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/SourceIdentity"
+              }
+            },
+            "required": [
+              "source",
+              "baseline",
+              "renderer_version",
+              "operations",
+              "dependencies"
+            ],
+            "type": "object"
+          },
+          "Revision": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recipe": {
+                "$ref": "#/$defs/Recipe"
+              },
+              "recipe_digest": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "parent",
+              "recipe",
+              "recipe_digest"
+            ],
+            "type": "object"
+          },
+          "SourceIdentity": {
+            "properties": {
+              "digest": {
+                "type": "string"
+              },
+              "interpretation": {
+                "$ref": "#/$defs/Interpretation"
+              },
+              "plane": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "digest",
+              "plane",
+              "interpretation"
+            ],
+            "type": "object"
+          },
+          "Transfer": {
+            "enum": [
+              "srgb",
+              "linear"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "required": [
+          "document",
+          "revision"
+        ],
+        "title": "RevisionResult",
         "type": "object"
       }
     },
@@ -6050,6 +6345,7 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
                 "type": "string"
               },
               "mask": {
@@ -6094,6 +6390,7 @@
                 "uniqueItems": true
               },
               "operations": {
+                "description": "Editable operation nodes in recipe order.",
                 "items": {
                   "$ref": "#/$defs/Node"
                 },
@@ -6151,6 +6448,13 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "parent": {
                 "type": [
@@ -7032,6 +7336,7 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
                 "type": "string"
               },
               "mask": {
@@ -7360,6 +7665,7 @@
                 "uniqueItems": true
               },
               "operations": {
+                "description": "Editable operation nodes in recipe order.",
                 "items": {
                   "$ref": "#/$defs/Node"
                 },
@@ -7442,6 +7748,13 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "parent": {
                 "type": [
@@ -7627,6 +7940,7 @@
             "type": "string"
           },
           "head": {
+            "description": "Saved head, which may differ from the selected revision.",
             "type": "string"
           },
           "inferences": {
@@ -7702,7 +8016,8 @@
             "description": "Full-resolution plan for revisions supported by a built-in renderer."
           },
           "revision": {
-            "$ref": "#/$defs/Revision"
+            "$ref": "#/$defs/Revision",
+            "description": "Selected revision and its recipe, including ordered editable operation nodes."
           },
           "revisions": {
             "additionalProperties": {
@@ -8362,6 +8677,64 @@
         "type": "object"
       }
     },
+    "review-link": {
+      "description": "Generate a local-project viewer link for a project or an exact retained revision.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "revision": {
+            "description": "When supplied, the viewer requires this full retained revision ID.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "ReviewLinkRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_review_link",
+      "output_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "fragment": {
+            "description": "Append this URL fragment (including its #) to a locally served viewer URL.",
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "project_name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Link to the deployed review viewer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "fragment",
+          "project_name",
+          "project_id"
+        ],
+        "title": "ReviewLinkResult",
+        "type": "object"
+      }
+    },
     "save": {
       "description": "Select a candidate as the editable head with an expected-head check.",
       "input_schema": {
@@ -8477,6 +8850,7 @@
             "additionalProperties": false,
             "properties": {
               "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
                 "type": "string"
               },
               "mask": {
@@ -8521,6 +8895,7 @@
                 "uniqueItems": true
               },
               "operations": {
+                "description": "Editable operation nodes in recipe order.",
                 "items": {
                   "$ref": "#/$defs/Node"
                 },
@@ -8546,6 +8921,13 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "parent": {
                 "type": [

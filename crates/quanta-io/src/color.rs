@@ -1,7 +1,10 @@
 use moxcms::{ColorProfile, ProfileText, ToneReprCurve};
-use quanta_core::{InputDomain, Transfer};
+use quanta_core::Transfer;
 
+#[cfg(feature = "native")]
 use crate::{DISPLAY_LINEAR_SRGB, LINEAR_SRGB, SRGB};
+#[cfg(feature = "native")]
+use quanta_core::InputDomain;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Color intent and transfer written by the export encoder.
@@ -19,6 +22,7 @@ impl ExportColor {
         }
     }
 
+    #[cfg(feature = "native")]
     pub(crate) fn domain(self) -> InputDomain {
         match self {
             Self::SceneLinearSrgb => InputDomain::SceneLinear,
@@ -26,6 +30,7 @@ impl ExportColor {
         }
     }
 
+    #[cfg(feature = "native")]
     pub(crate) fn profile(self) -> &'static str {
         match self {
             Self::Srgb => SRGB,
@@ -34,6 +39,7 @@ impl ExportColor {
         }
     }
 
+    #[cfg(feature = "native")]
     pub(crate) fn embedded_basis(self) -> &'static str {
         match self {
             Self::Srgb => "embedded-icc-v1",

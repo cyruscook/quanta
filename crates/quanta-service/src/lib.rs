@@ -8,6 +8,7 @@ mod migration;
 mod requests;
 mod results;
 mod retouch;
+mod review_link;
 mod segment;
 
 pub use command::Command;
@@ -55,7 +56,9 @@ impl Service {
             Command::Measure => to_json(self.measure(parse(body)?)?),
             Command::Compare => to_json(self.compare(parse(body)?)?),
             Command::Save => to_json(self.save(parse(body)?)?),
+            Command::Label => to_json(self.label(parse(body)?)?),
             Command::Export => to_json(self.export(parse(body)?)?),
+            Command::ReviewLink => to_json(self.review_link(parse(body)?)?),
         }
     }
 
@@ -191,6 +194,12 @@ impl Service {
     pub fn save(&self, request: SaveRequest) -> Result<RevisionResult> {
         let store = Store::open(&request.document)?;
         let revision = store.save(&request.revision, &request.expected_head)?;
+        Ok(revision_result(&store, revision))
+    }
+
+    pub fn label(&self, request: LabelRequest) -> Result<RevisionResult> {
+        let store = Store::open(&request.document)?;
+        let revision = store.set_revision_label(&request.revision, &request.label)?;
         Ok(revision_result(&store, revision))
     }
 
