@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the static review application for the GitHub Pages project path.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+commit=$(git rev-parse HEAD)
+if [[ -n ${QUANTA_VIEWER_TAG:-} && $QUANTA_VIEWER_TAG != "v$version" ]]; then
+  echo "Release tag $QUANTA_VIEWER_TAG does not match the workspace version v$version." >&2
+  exit 1
+fi
+
+bindgen_version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+if ! command -v wasm-bindgen >/dev/null || [[ $(wasm-bindgen --version) != "wasm-bindgen $bindgen_version" ]]; then
+  echo "Install the matching wasm-bindgen CLI from Cargo.lock." >&2
+  printf "  cargo install wasm-bindgen-cli --locked --version '%s'\n" "$bindgen_version" >&2
+  exit 1
+fi
+
+mkdir -p dist
+stage=$(mktemp -d dist/.viewer.XXXXXX)
+trap 'rm -rf "$stage"' EXIT
+chmod 755 "$stage"
+# Keep the deployment limited to the application's source files and generated WASM assets.
+cp viewer/{index.html,styles.css,app.js,review.js,render-client.js,storage.js,worker.js} "$stage/"
+printf '{"version":"%s","commit":"%s"}\n' "$version" "$commit" > "$stage/version.json"
+
+build_dir=${CARGO_TARGET_DIR:-target}
+cargo build --locked --release --target wasm32-unknown-unknown -p quanta-wasm --target-dir "$build_dir"
+wasm-bindgen --target web --no-typescript --out-dir "$stage/wasm" \
+  "$build_dir/wasm32-unknown-unknown/release/quanta_wasm.wasm"
+test -s "$stage/wasm/quanta_wasm.js"
+test -s "$stage/wasm/quanta_wasm_bg.wasm"
+
+rm -rf dist/viewer
+mv "$stage" dist/viewer
+printf 'Built Quanta %s (%s) in dist/viewer\n' "$version" "$commit"

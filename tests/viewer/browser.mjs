@@ -1,0 +1,644 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
+import { promisify } from 'node:util';
+import { chromium, firefox, webkit } from 'playwright';
+import { fingerprintTree, snapshot, stageProject } from './projects.mjs';
+
+const repository = fileURLToPath(new URL('../../', import.meta.url));
+const site = resolve(process.argv[2]);
+const binary = resolve(process.argv[3]);
+const output = resolve(process.env.QUANTA_VIEWER_TEST_OUTPUT ?? 'target/qualification/viewer');
+const browserNames = (process.env.QUANTA_VIEWER_BROWSERS ?? 'chromium,firefox,webkit').split(',');
+const pickerCommand = process.env.QUANTA_VIEWER_OPEN_PICKER;
+const run = promisify(execFile);
+const timeout = 30_000;
+const viewport = { width: 1360, height: 870 };
+const mainCanvas = '#photo canvas[data-preview]';
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
+
+async function serve() {
+  const server = createServer(async (request, response) => {
+    try {
+      const path = new URL(request.url, 'http://localhost').pathname;
+      if (request.method !== 'GET' || !path.startsWith('/quanta/')) {
+        response.writeHead(404).end();
+        return;
+      }
+      const file = resolve(site, decodeURIComponent(path.slice(8)) || 'index.html');
+      if (!file.startsWith(site + sep)) {
+        response.writeHead(404).end();
+        return;
+      }
+      const body = await readFile(file);
+      response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }).end(body);
+    } catch {
+      response.writeHead(404).end();
+    }
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { server, url: `http://127.0.0.1:${server.address().port}/quanta/` };
+}
+
+async function matches(page, selector, expectation) {
+  await page.waitForFunction(({ selector, expectation }) => {
+    const element = document.querySelector(selector);
+    return element && new RegExp(expectation, 'i').test(element.textContent);
+  }, { selector, expectation: expectation instanceof RegExp ? expectation.source : expectation }, { polling: 100 });
+}
+
+async function frame(page, revision, { fallback = false } = {}) {
+  await page.locator(`${mainCanvas}[data-revision="${revision}"]`).waitFor();
+  if (fallback) await matches(page, '#preview-status', 'Native preview');
+  const status = await page.locator('#preview-status').textContent();
+  assert.ok(status.includes(revision.slice(0, 7)), `Preview identified unexpected revision: ${status}`);
+  return status;
+}
+
+async function revisionButton(page, revision) {
+  const button = page.locator(`#revision-list [data-revision="${revision}"] .revision-select`);
+  await button.waitFor();
+  return button;
+}
+
+async function choose(page, revision) {
+  await (await revisionButton(page, revision)).click();
+  await frame(page, revision);
+}
+
+async function canvasData(page) {
+  return page.locator(mainCanvas).evaluate(async canvas => {
+    const context = canvas.getContext('2d', { colorSpace: 'srgb' });
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const hash = await crypto.subtle.digest('SHA-256', pixels);
+    const digest = [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    return {
+      digest, width: canvas.width, height: canvas.height,
+      colorSpace: context.getContextAttributes?.().colorSpace,
+    };
+  });
+}
+
+async function nativeCanvasParity(page, project, revision, options = {}) {
+  const actual = await canvasData(page);
+  const native = await project.reference(revision, { width: actual.width, height: actual.height, ...options });
+  assert.equal(native.frame.width, actual.width);
+  assert.equal(native.frame.height, actual.height);
+  if (actual.colorSpace !== undefined) assert.equal(actual.colorSpace, 'srgb');
+  const png = (await readFile(native.preview.path)).toString('base64');
+  const metrics = await page.locator(mainCanvas).evaluate(async (canvas, png) => {
+    const native = new Image();
+    native.src = 'data:image/png;base64,' + png;
+    await native.decode();
+    const reference = document.createElement('canvas');
+    reference.width = native.width;
+    reference.height = native.height;
+    const context = reference.getContext('2d', { colorSpace: 'srgb' });
+    context.drawImage(native, 0, 0);
+    const expected = context.getImageData(0, 0, native.width, native.height).data;
+    const observed = canvas.getContext('2d', { colorSpace: 'srgb' }).getImageData(0, 0, canvas.width, canvas.height).data;
+    let maxError = 0;
+    let changedSamples = 0;
+    for (let index = 0; index < expected.length; index++) {
+      const error = Math.abs(expected[index] - observed[index]);
+      maxError = Math.max(maxError, error);
+      if (error) changedSamples++;
+    }
+    return { maxError, changedSamples, samples: expected.length };
+  }, png);
+  assert.equal(metrics.maxError, 0, `Native sRGB8 preview and displayed canvas diverged: ${JSON.stringify(metrics)}`);
+  return { ...metrics, width: actual.width, height: actual.height, nativeFloatDigest: native.pixel_digest };
+}
+
+async function settledFit(page) {
+  await page.waitForFunction(selector => {
+    const canvas = document.querySelector(selector);
+    const box = document.querySelector('#photo-inner');
+    if (!canvas || !box) return false;
+    const width = Math.max(box.clientWidth, box.clientHeight);
+    const density = Math.min(2, window.devicePixelRatio || 1);
+    const edge = Math.max(192, Math.min(1984, Math.ceil(width * density / 64) * 64));
+    return Math.max(canvas.width, canvas.height) === edge;
+  }, mainCanvas, { polling: 100 });
+}
+
+async function bounds(page) {
+  const photograph = await page.locator(mainCanvas).boundingBox();
+  const area = await page.locator('#viewport').boundingBox();
+  assert.ok(photograph && area);
+  const { x, y, width, height } = photograph;
+  assert.ok(x >= area.x && y >= area.y && x + width <= area.x + area.width + 0.5 &&
+    y + height <= area.y + area.height + 0.5, 'The whole image should fit inside the viewport');
+  return photograph;
+}
+
+async function importSnapshot(page, path) {
+  const selected = page.waitForEvent('filechooser');
+  await page.locator('#welcome-import:visible, #refresh:visible').click();
+  await (await selected).setFiles(path);
+  await matches(page, '#project-mode', 'Snapshot');
+}
+
+async function watch(context, url) {
+  const requests = [];
+  const errors = [];
+  context.on('request', request => requests.push({
+    url: request.url(), method: request.method(), hasBody: request.postDataBuffer() !== null,
+  }));
+  context.on('response', response => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+  });
+  context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
+  return () => {
+    for (const request of requests) {
+      if (/^(data|blob):/.test(request.url)) continue;
+      assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
+      assert.equal(request.method, 'GET');
+      assert.equal(request.hasBody, false);
+      assert.match(request.url.slice(url.length), /^(?:|(?:wasm\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
+    }
+    assert.deepEqual(errors, []);
+    assert.ok(requests.some(request => request.url.endsWith('.wasm')), 'The static WASM asset must load');
+    return requests.length;
+  };
+}
+
+async function browserContext(browser, url) {
+  const context = await browser.newContext({ viewport });
+  context.setDefaultTimeout(timeout);
+  return { context, verifyTraffic: await watch(context, url) };
+}
+
+async function keyboardBody(page, key) {
+  await page.locator('body').evaluate(body => {
+    body.tabIndex = -1;
+    body.focus();
+  });
+  await page.keyboard.press(key);
+}
+
+async function review(page, project, screenshot, metrics) {
+  await frame(page, project.saved);
+  await choose(page, project.selected);
+  await matches(page, '#id-a', project.base.slice(0, 7));
+  await matches(page, '#id-b', project.selected.slice(0, 7));
+  await matches(page, '#changes', 'exposure');
+  await settledFit(page);
+  const selected = await canvasData(page);
+  const fit = await bounds(page);
+  const neutral = await page.locator('#viewport').evaluate(element => getComputedStyle(element).backgroundColor);
+  assert.equal(neutral, 'rgb(119, 119, 119)');
+
+  await keyboardBody(page, 'Space');
+  await frame(page, project.base);
+  assert.notEqual((await canvasData(page)).digest, selected.digest, 'The native edit must change the image');
+  assert.deepEqual(await bounds(page), fit);
+  await keyboardBody(page, 'b');
+  await frame(page, project.selected);
+  assert.equal((await canvasData(page)).digest, selected.digest);
+
+  await page.locator('#compare-saved').click();
+  await matches(page, '#id-a', project.saved.slice(0, 7));
+  await page.locator('#view-a').click();
+  await frame(page, project.saved);
+  assert.deepEqual(await bounds(page), fit);
+  await page.locator('#view-b').click();
+  await frame(page, project.selected);
+  assert.equal((await canvasData(page)).digest, selected.digest);
+
+  await page.locator('#surround').selectOption('white');
+  assert.equal(await page.locator('#photo').getAttribute('data-alpha'), 'neutral');
+  assert.equal((await canvasData(page)).digest, selected.digest);
+  await page.locator('#surround').selectOption('neutral');
+  await page.locator('#alpha').selectOption('checkerboard');
+  assert.equal(await page.locator('#viewport').getAttribute('data-surround'), 'neutral');
+  assert.equal((await canvasData(page)).digest, selected.digest);
+  await page.locator('#alpha').selectOption('neutral');
+  metrics.canvas = await nativeCanvasParity(page, project, project.selected);
+  await page.locator('#toggle-inspector').click();
+  await page.locator('#inspector').waitFor({ state: 'hidden' });
+  await page.locator('#toggle-inspector').click();
+  await keyboardBody(page, 'f');
+  await page.locator('#history').waitFor({ state: 'hidden' });
+  await page.locator('#inspector').waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await page.locator('#history').waitFor();
+  await page.locator('#inspector').waitFor();
+  await frame(page, project.selected);
+  await settledFit(page);
+  assert.equal((await canvasData(page)).digest, selected.digest);
+
+  if (project.mask) {
+    await page.locator('#show-masks').click();
+    await page.locator('#mask-select').selectOption(project.mask);
+    const overlay = page.locator('#photo canvas[data-overlay]');
+    await overlay.waitFor();
+    assert.ok(await overlay.evaluate(canvas =>
+      canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, index) => index % 4 === 3 && value > 0)));
+    assert.equal((await canvasData(page)).digest, selected.digest);
+    await page.screenshot({ path: screenshot.replace('.png', '-mask.png') });
+    await page.locator('#hide-mask').click();
+    await overlay.waitFor({ state: 'hidden' });
+    assert.equal((await canvasData(page)).digest, selected.digest);
+    await choose(page, project.changedGeometry);
+    await matches(page, '#geometry-status', 'Different geometry');
+    assert.notEqual((await bounds(page)).height / (await bounds(page)).width, fit.height / fit.width);
+    await choose(page, project.selected);
+    await page.locator('#compare-saved').click();
+    await matches(page, '#id-a', project.saved.slice(0, 7));
+  }
+  await page.screenshot({ path: screenshot });
+}
+
+async function clipboard(page, context, chromiumBased, url) {
+  if (chromiumBased) {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
+    return () => page.evaluate(() => navigator.clipboard.readText());
+  }
+  await page.addInitScript(() => {
+    const save = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = async text => {
+      await save(text);
+      globalThis.copiedRevision = text;
+    };
+  });
+  return () => page.evaluate(() => globalThis.copiedRevision);
+}
+
+async function verifyCopy(page, readClipboard, project) {
+  await page.locator('#copy-a').click();
+  assert.equal(await readClipboard(), project.saved);
+  await page.locator('#copy-b').click();
+  assert.equal(await readClipboard(), project.selected);
+}
+
+async function snapshotFlow(browser, capability, url, project, location, screenshot, metrics) {
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    const readClipboard = await clipboard(page, context, capability.live, url);
+    await page.goto(url);
+    const initial = await snapshot(project, join(location, 'initial', basename(project.document)));
+    const before = await fingerprintTree(initial);
+    const started = performance.now();
+    await importSnapshot(page, initial);
+    await frame(page, project.saved);
+    metrics.openMs = Math.round(performance.now() - started);
+    await review(page, project, screenshot, metrics);
+    await verifyCopy(page, readClipboard, project);
+    assert.deepEqual(await fingerprintTree(initial), before, 'Snapshot review must leave every file unchanged');
+
+    const [firstCollision] = project.collision ?? [];
+    if (firstCollision) {
+      await page.locator('#baseline').selectOption(firstCollision.id);
+      await matches(page, '#id-a', new RegExp(`^${firstCollision.id.slice(0, 7)}$`));
+    }
+    const next = project.addFollowup();
+    assert.equal(project.hasSaved(), project.saved);
+    await page.locator(`#revision-list [data-revision="${next}"]`).waitFor({ state: 'hidden' });
+    await importSnapshot(page, await snapshot(project, join(location, 'edited', basename(project.document))));
+    await revisionButton(page, next);
+    await matches(page, '#id-b', project.selected.slice(0, 7));
+    if (firstCollision) {
+      for (const { id } of project.collision) {
+        await page.locator('#revision-list').getByText(id.slice(0, 8), { exact: true }).waitFor();
+      }
+      await matches(page, '#id-a', new RegExp(`^${firstCollision.id.slice(0, 8)}$`));
+      await page.locator('#copy-a').click();
+      assert.equal(await readClipboard(), firstCollision.id);
+      await page.locator('#compare-saved').click();
+    }
+    await matches(page, '#id-a', project.saved.slice(0, 7));
+
+    project.saveFollowup(next);
+    await importSnapshot(page, await snapshot(project, join(location, 'saved', basename(project.document))));
+    await matches(page, '#update-status', /saved/);
+    await matches(page, '#id-a', project.saved.slice(0, 7));
+    await matches(page, '#id-b', project.selected.slice(0, 7));
+    await page.locator('#compare-saved').click();
+    await matches(page, '#id-a', next.slice(0, 7));
+    assert.equal(project.hasSaved(), next);
+    metrics.httpRequests = verifyTraffic();
+  } finally {
+    await context.close();
+  }
+}
+
+async function pickerBridge(page, document, permissions) {
+  await page.exposeFunction('readLocalProjectEntry', async (parts, kind) => {
+    assert.ok(parts.every(part => /^[\w. -]+$/.test(part) && part !== '.' && part !== '..'));
+    const path = join(document, ...parts);
+    try {
+      const stat = await lstat(path);
+      if (kind === 'directory' && stat.isDirectory()) return { name: basename(path) };
+      if (kind === 'file' && stat.isFile()) {
+        return { name: basename(path), bytes: (await readFile(path)).toString('base64'), mtime: stat.mtimeMs };
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    return null;
+  });
+  await page.exposeFunction('readLocalProjectPermission', request => {
+    if (request) permissions.value = 'granted';
+    return permissions.value;
+  });
+  await page.addInitScript(folder => {
+    function checkOptions(options) {
+      if (options?.mode !== 'read') throw Error('Quanta must request read-only access');
+    }
+    const handles = (parts, kind) => ({
+      kind,
+      name: parts.at(-1) ?? folder,
+      async isSameEntry(other) { return this === other; },
+      async queryPermission(options) { checkOptions(options); return readLocalProjectPermission(false); },
+      async requestPermission(options) { checkOptions(options); return readLocalProjectPermission(true); },
+        async getFile() {
+        const entry = await readLocalProjectEntry(parts, 'file');
+        if (!entry) throw new DOMException('Missing file', 'NotFoundError');
+        const bytes = Uint8Array.from(atob(entry.bytes), value => value.charCodeAt(0));
+        return new File([bytes], entry.name, { lastModified: entry.mtime });
+      },
+    });
+    function directory(parts) {
+      const handle = handles(parts, 'directory');
+      handle.getDirectoryHandle = async name => directory([...parts, name]);
+      handle.getFileHandle = async name => handles([...parts, name], 'file');
+      return handle;
+    }
+    const root = directory([]);
+    window.showDirectoryPicker = async options => {
+      checkOptions(options);
+      return root;
+    };
+  }, basename(document));
+}
+
+async function openFolder(page, project, url, permissions) {
+  if (!pickerCommand) await pickerBridge(page, project.document, permissions);
+  await page.bringToFront();
+  await page.goto(url);
+  if (pickerCommand) {
+    assert.equal(await page.evaluate(() => typeof window.showDirectoryPicker), 'function');
+  }
+  await page.locator('#welcome-open').click();
+  if (pickerCommand) await run(pickerCommand, [project.document]);
+  await matches(page, '#project-mode', /live/);
+  await frame(page, project.saved);
+}
+
+async function liveFlow(browser, url, project, screenshot, metrics) {
+  await copyFile(project.source, join(project.document, basename(project.source)));
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  const permissions = { value: 'granted' };
+  try {
+    const first = await context.newPage();
+    const second = await context.newPage();
+    const started = performance.now();
+    await openFolder(first, project, url, permissions);
+    metrics.openMs = Math.round(performance.now() - started);
+    if (pickerCommand) {
+      // The browser restores the granted handle when another tab opens this origin.
+      await second.bringToFront();
+      await second.goto(url);
+      await frame(second, project.saved);
+    } else {
+      await openFolder(second, project, url, permissions);
+    }
+    const before = await fingerprintTree(project.document);
+    await first.bringToFront();
+    await review(first, project, screenshot, metrics);
+    await choose(second, project.selected);
+    await second.locator('#compare-saved').click();
+    const image = await canvasData(first);
+    await first.locator('#refresh').click();
+    assert.deepEqual(await fingerprintTree(project.document), before, 'Live review must leave every file unchanged');
+
+    const manifest = join(project.document, 'manifest.json');
+    await rename(manifest, manifest + '.interrupted');
+    try {
+      await first.locator('#refresh').click();
+      await matches(first, '#notice-message', /manifest|stale|last read/);
+      assert.deepEqual(await canvasData(first), image, 'An interrupted read must keep the complete prior frame');
+    } finally {
+      await rename(manifest + '.interrupted', manifest);
+    }
+    await first.locator('#refresh').click();
+    await first.locator('#notice').waitFor({ state: 'hidden' });
+    if (!pickerCommand) {
+      permissions.value = 'denied';
+      await first.locator('#refresh').click();
+      await first.locator('#reconnect').waitFor();
+      assert.deepEqual(await canvasData(first), image, 'Permission loss must not erase the last preview');
+      await first.locator('#reconnect').click();
+      await first.locator('#notice').waitFor({ state: 'hidden' });
+    }
+
+    const next = project.addFollowup();
+    await first.bringToFront();
+    await revisionButton(first, next);
+    await matches(first, '#update-status', /new|candidate|added/);
+    assert.equal(project.hasSaved(), project.saved);
+    await second.bringToFront();
+    await second.locator('#refresh').click();
+    await revisionButton(second, next);
+    for (const page of [first, second]) {
+      await matches(page, '#id-a', project.saved.slice(0, 7));
+      await matches(page, '#id-b', project.selected.slice(0, 7));
+    }
+
+    project.saveFollowup(next);
+    for (const page of [first, second]) {
+      await page.bringToFront();
+      await page.locator('#refresh').click();
+      await matches(page, '#update-status', /saved/);
+      await matches(page, '#id-a', project.saved.slice(0, 7));
+      await matches(page, '#id-b', project.selected.slice(0, 7));
+      await page.locator('#compare-saved').click();
+      await matches(page, '#id-a', next.slice(0, 7));
+    }
+    assert.equal(project.hasSaved(), next);
+    metrics.httpRequests = verifyTraffic();
+  } finally {
+    await context.close();
+  }
+}
+
+async function fallbackFlow(browser, url, project, location, screenshot) {
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    await page.goto(url);
+    const native = project.render(project.saved, { long_edge: 256 });
+    const folder = await snapshot(project, join(location, basename(project.document)), {
+      includeSource: false, includeCache: true,
+    });
+    const before = await fingerprintTree(folder);
+    await importSnapshot(page, folder);
+    await frame(page, project.saved, { fallback: true });
+    await page.locator('#select-source').waitFor();
+    await page.screenshot({ path: screenshot });
+    await page.locator('#source-input').setInputFiles({
+      name: basename(project.source), mimeType: 'image/png', buffer: Buffer.from('unrelated bytes'),
+    });
+    await matches(page, '#notice-message', /differs|fingerprint|digest|original/);
+    await frame(page, project.saved, { fallback: true });
+    await page.locator('#source-input').setInputFiles(project.source);
+    await frame(page, project.saved);
+    await page.waitForFunction(() => !/native/i.test(document.querySelector('#preview-status').textContent));
+    await page.locator('#notice').waitFor({ state: 'hidden' });
+    assert.deepEqual(await fingerprintTree(folder), before);
+    verifyTraffic();
+    return { width: native.frame.width, height: native.frame.height, digest: native.preview.digest };
+  } finally {
+    await context.close();
+  }
+}
+
+async function rendererParity(browser, url, project, name, revision, settings = {}) {
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    await page.goto(url);
+    const native = project.render(revision, settings);
+    const manifestText = await readFile(join(project.document, 'manifest.json'), 'utf8');
+    const manifest = JSON.parse(manifestText);
+    const bytes = (await readFile(project.source)).toString('base64');
+    const blobs = {};
+    if (project.mask) {
+      const mask = manifest.masks[project.mask];
+      blobs[mask.kind.digest] = (await readFile(join(project.document, 'blobs', mask.kind.digest))).toString('base64');
+    }
+    const result = await page.evaluate(async ({ manifest, manifestText, bytes, blobs, revision, settings }) => {
+      const { RenderClient } = await import('./render-client.js');
+      const decode = base64 => Uint8Array.from(atob(base64), character => character.charCodeAt(0)).buffer;
+      const client = new RenderClient();
+      client.setProject({
+        key: 'qualification', manifest, manifestText, source: { state: 'ready' },
+        reader: {
+          async readSource() { return decode(bytes); },
+          async readBlob(id) { return decode(blobs[id]); },
+        },
+      });
+      const frame = await client.render(revision, settings, { priority: 'display' });
+      return { receipt: frame.receipt, width: frame.width, height: frame.height, timings: frame.timings, source: frame.source };
+    }, { manifest, manifestText, bytes, blobs, revision, settings });
+    assert.equal(result.source, 'wasm');
+    assert.equal(result.width, native.frame.width);
+    assert.equal(result.height, native.frame.height);
+    assert.equal(result.receipt.settings.renderer_version, native.settings.renderer_version);
+    assert.equal(result.receipt.pixel_digest, native.pixel_digest, `Native vs WASM float pixel digest for ${name}`);
+    verifyTraffic();
+    return { name, width: result.width, height: result.height, digest: native.pixel_digest, timings: result.timings };
+  } finally {
+    await context.close();
+  }
+}
+
+const engines = {
+  chromium: { engine: chromium, live: true, executable: process.env.QUANTA_CHROMIUM_EXECUTABLE },
+  chrome: { engine: chromium, live: true, channel: 'chrome', executable: process.env.QUANTA_CHROME_EXECUTABLE },
+  edge: { engine: chromium, live: true, channel: 'msedge', executable: process.env.QUANTA_EDGE_EXECUTABLE },
+  firefox: { engine: firefox, live: false },
+  webkit: { engine: webkit, live: false },
+};
+
+const working = await mkdtemp(join(tmpdir(), 'quanta-viewer-'));
+await mkdir(output, { recursive: true });
+const build = JSON.parse(await readFile(join(site, 'version.json')));
+const { server, url } = await serve();
+const report = { build, results: [] };
+try {
+  for (const browserName of browserNames) {
+    const capability = engines[browserName];
+    assert.ok(capability, `Unknown browser ${browserName}`);
+    const { engine, live, executable, channel } = capability;
+    const record = { browser: browserName, liveAccess: live ? (pickerCommand ? 'platform-picker' : 'test-directory-bridge') : null, checks: [] };
+    report.results.push(record);
+    let browser;
+    try {
+      browser = await engine.launch({
+        headless: !(live && pickerCommand),
+        ...(executable ? { executablePath: executable } : channel ? { channel } : {}),
+      });
+      record.version = browser.version();
+      const location = join(working, browserName);
+      for (const format of ['jpeg', 'png']) {
+        if (live) {
+          const check = { format, mode: 'live' };
+          record.checks.push(check);
+          const label = `${browserName}-${format}-live`;
+          console.log(`Checking ${label}`);
+          try {
+            const project = await stageProject(binary, repository, join(location, label), format);
+            await liveFlow(browser, url, project, join(output, label + '.png'), check);
+            check.result = 'pass';
+          } catch (error) {
+            check.error = error.stack;
+            console.error(error);
+            process.exitCode = 1;
+          }
+        }
+        const check = { format, mode: 'snapshot' };
+        record.checks.push(check);
+        const label = `${browserName}-${format}-snapshot`;
+        console.log(`Checking ${label}`);
+        try {
+          const project = await stageProject(binary, repository, join(location, label), format);
+          await snapshotFlow(browser, capability, url, project, join(location, label), join(output, label + '.png'), check);
+          check.result = 'pass';
+        } catch (error) {
+          check.error = error.stack;
+          console.error(error);
+          process.exitCode = 1;
+        }
+      }
+      if (browserName === browserNames[0]) {
+        const check = { mode: 'native-fallback' };
+        record.checks.push(check);
+        try {
+          const location = join(working, browserName, 'fallback');
+          const project = await stageProject(binary, repository, location, 'png16');
+          check.preview = await fallbackFlow(browser, url, project, join(location, 'without-source'), join(output, browserName + '-native-fallback.png'));
+          check.result = 'pass';
+        } catch (error) {
+          check.error = error.stack;
+          console.error(error);
+          process.exitCode = 1;
+        }
+        for (const scenario of ['orientation', 'icc', 'png16', 'mask', 'crop', 'retouch']) {
+          const check = { mode: 'renderer-parity', scenario };
+          record.checks.push(check);
+          try {
+            const format = ['mask', 'crop', 'retouch'].includes(scenario) ? 'png' : scenario;
+            const project = await stageProject(binary, repository, join(location, scenario), format);
+            const revision = scenario === 'retouch' ? project.retouch : scenario === 'crop' ? project.changedGeometry : project.selected;
+            const settings = scenario === 'mask' ? { long_edge: 96, coverage: project.mask } : { long_edge: 96 };
+            check.parity = await rendererParity(browser, url, project, scenario, revision, settings);
+            check.result = 'pass';
+          } catch (error) {
+            check.error = error.stack;
+            console.error(error);
+            process.exitCode = 1;
+          }
+        }
+      }
+    } catch (error) {
+      record.error = error.stack;
+      process.exitCode = 1;
+    } finally {
+      await browser?.close();
+    }
+    console.log(JSON.stringify(record, null, 2));
+  }
+} finally {
+  server.close();
+  await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  await rm(working, { force: true, recursive: true });
+}

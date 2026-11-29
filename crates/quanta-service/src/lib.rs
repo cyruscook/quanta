@@ -227,6 +227,19 @@ impl Service {
             request.settings.profile,
         )?;
         persist_frame(&store, &rendered.frame, &request.settings)?;
+        if let Some(preview) = &preview
+            && request.settings.region.is_none()
+            && request.settings.overlay.is_none()
+            && request.settings.coverage.is_none()
+            && request.settings.profile == OutputProfile::Srgb
+        {
+            artifacts::index_preview(
+                &document,
+                &rendered,
+                &manifest.source.identity.digest,
+                preview,
+            )?;
+        }
         Ok(RenderResult {
             document,
             revision: request.revision,

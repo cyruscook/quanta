@@ -1,0 +1,394 @@
+//! Read-only browser boundary for verified, fit-sized Quanta previews.
+
+mod assets;
+
+use std::{collections::BTreeMap, io::Cursor};
+
+use quanta_core::{Error, Frame, QResult, RENDERER_VERSION, SourceIdentity, sha256};
+use quanta_io::{DecodedImage, quantize_sample};
+use quanta_render::{MaskResources, OutputProfile, RenderSettings, RenderSpec, output_dimensions};
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+
+use assets::{Dependencies, Manifest};
+
+const MAX_SOURCE_PIXELS: u64 = 24_000_000;
+const MAX_SOURCE_BYTES: usize = 128 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
+const MAX_OUTPUT_PIXELS: u64 = 4_000_000;
+const MAX_OUTPUT_DIMENSION: u32 = 4096;
+const MAX_RENDER_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_RASTER_BYTES: u64 = 192 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct ViewerSource {
+    identity: SourceIdentity,
+    #[serde(default)]
+    interpretation_override: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    revision: String,
+    settings: RenderSpec,
+}
+
+#[derive(Serialize)]
+struct Receipt {
+    frame: Frame,
+    settings: RenderSettings,
+    pixel_digest: String,
+}
+
+/// Owns one verified, decoded source across sequential renders in the worker.
+#[wasm_bindgen]
+pub struct ViewerRenderer {
+    source: ViewerSource,
+    decoded: DecodedImage,
+    manifest: Option<Manifest>,
+    rasters: BTreeMap<String, Vec<f32>>,
+}
+
+#[wasm_bindgen]
+impl ViewerRenderer {
+    #[wasm_bindgen(constructor)]
+    pub fn new(source_json: &str, source_bytes: &[u8]) -> Result<ViewerRenderer, JsError> {
+        Self::open(source_json, source_bytes).map_err(js_error)
+    }
+
+    /// Accept the original manifest text so JSON number identities are preserved.
+    #[wasm_bindgen(js_name = setManifest)]
+    pub fn set_manifest(&mut self, manifest_json: &str) -> Result<(), JsError> {
+        self.read_manifest(manifest_json).map_err(js_error)
+    }
+
+    /// Supply the verified raster coverage for a missing mask dependency.
+    #[wasm_bindgen(js_name = addBlob)]
+    pub fn add_blob(&mut self, digest: &str, bytes: &[u8]) -> Result<(), JsError> {
+        self.cache_raster(digest, bytes).map_err(js_error)
+    }
+
+    pub fn render(&mut self, request_json: &str) -> Result<ViewerFrame, JsError> {
+        let request = parse_json(request_json, "request").map_err(js_error)?;
+        self.render_frame(request).map_err(js_error)
+    }
+}
+
+#[wasm_bindgen]
+pub struct ViewerFrame {
+    receipt: String,
+    pixels: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl ViewerFrame {
+    #[wasm_bindgen(getter)]
+    pub fn receipt(&self) -> String {
+        self.receipt.clone()
+    }
+
+    /// Full-size, row-major SDR sRGB bytes with straight alpha.
+    #[wasm_bindgen(js_name = takePixels)]
+    pub fn take_pixels(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.pixels)
+    }
+}
+
+/// Version of the shared renderer implemented by this viewer.
+#[wasm_bindgen(js_name = rendererVersion)]
+pub fn renderer_version() -> String {
+    RENDERER_VERSION.into()
+}
+
+impl ViewerRenderer {
+    fn open(source_json: &str, source_bytes: &[u8]) -> QResult<Self> {
+        let source: ViewerSource = parse_json(source_json, "source")?;
+        if source_bytes.len() > MAX_SOURCE_BYTES {
+            return Err(
+                memory_limit("Encoded source exceeds the browser byte limit")
+                    .field("source")
+                    .detail("max_bytes", MAX_SOURCE_BYTES as u64),
+            );
+        }
+        let observed_digest = sha256(source_bytes);
+        if observed_digest != source.identity.digest {
+            return Err(Error::new(
+                "source_digest_mismatch",
+                "Source bytes differ from the original",
+            )
+            .field("source")
+            .detail("expected_digest", source.identity.digest.as_str())
+            .detail("observed_digest", observed_digest));
+        }
+        let decoded = quanta_io::decode_raster(
+            source_bytes,
+            Some(source.identity.plane),
+            source.interpretation_override.as_deref(),
+            MAX_SOURCE_PIXELS,
+        )?;
+        if decoded.info.plane != source.identity.plane
+            || decoded.info.interpretation != source.identity.interpretation
+        {
+            return Err(Error::new(
+                "decoder_mismatch",
+                "The browser decoder does not reproduce the recorded interpretation",
+            )
+            .field("source")
+            .detail(
+                "required_decoder",
+                source.identity.interpretation.decoder.as_str(),
+            )
+            .detail(
+                "active_decoder",
+                decoded.info.interpretation.decoder.as_str(),
+            ));
+        }
+        Ok(Self {
+            source,
+            decoded,
+            manifest: None,
+            rasters: BTreeMap::new(),
+        })
+    }
+
+    fn read_manifest(&mut self, manifest_json: &str) -> QResult<()> {
+        let manifest: Manifest = parse_json(manifest_json, "manifest")?;
+        if manifest.version != 1 {
+            return Err(Error::new(
+                "unsupported_manifest",
+                "The manifest version is unavailable",
+            )
+            .field("version")
+            .detail("version", manifest.version));
+        }
+        if !manifest.revisions.contains_key(&manifest.head) {
+            return Err(Error::new("invalid_manifest", "Head revision is missing").field("head"));
+        }
+        if manifest.source.identity != self.source.identity
+            || manifest.source.interpretation_override != self.source.interpretation_override
+        {
+            return Err(Error::new(
+                "source_mismatch",
+                "The manifest describes a different source",
+            )
+            .field("source"));
+        }
+        self.manifest = Some(manifest);
+        Ok(())
+    }
+
+    fn cache_raster(&mut self, digest: &str, bytes: &[u8]) -> QResult<()> {
+        let observed_digest = sha256(bytes);
+        if observed_digest != digest {
+            return Err(
+                Error::new("blob_digest_mismatch", "Dependency blob digest differs")
+                    .detail("digest", digest)
+                    .detail("observed_digest", observed_digest),
+            );
+        }
+        if self.rasters.contains_key(digest) {
+            return Ok(());
+        }
+        let cached_samples: usize = self.rasters.values().map(Vec::len).sum();
+        let found_samples = bytes.len() as u64;
+        if found_samples == 0
+            || found_samples > MAX_SOURCE_PIXELS
+            || (cached_samples as u64 + found_samples) * 4 > MAX_RASTER_BYTES
+        {
+            return Err(
+                memory_limit("Raster coverage exceeds the browser memory limit")
+                    .field("mask")
+                    .detail("digest", digest),
+            );
+        }
+        let coverage = bytes
+            .iter()
+            .map(|&value| f32::from(value) / 255.0)
+            .collect();
+        self.rasters.insert(digest.to_owned(), coverage);
+        Ok(())
+    }
+
+    fn render_frame(&mut self, request: Request) -> QResult<ViewerFrame> {
+        let manifest = self.manifest.as_ref().ok_or_else(|| {
+            Error::new(
+                "invalid_manifest",
+                "Load a manifest before requesting a preview",
+            )
+            .field("manifest")
+        })?;
+        let Request {
+            revision,
+            mut settings,
+        } = request;
+        if settings.profile != OutputProfile::Srgb || settings.region.is_some() {
+            return Err(Error::new(
+                "invalid_parameter",
+                "Viewer previews require a full sRGB grid",
+            )
+            .field("settings"));
+        }
+        if settings.coverage.is_some() && settings.overlay.is_some() {
+            return Err(
+                Error::new("invalid_parameter", "Select a single mask visualization")
+                    .field("coverage"),
+            );
+        }
+        let mut dependencies = Dependencies::new(manifest, self.decoded.info.icc_digest.as_deref());
+        dependencies.add_revision(&revision, 0)?;
+        if let Some(mask) = settings.overlay.as_ref().or(settings.coverage.as_ref()) {
+            dependencies.add_mask(mask, 0)?;
+        }
+        let recipe = &dependencies.recipes[&revision];
+        let plan = recipe.resolve_plan()?;
+        let geometry = &plan.geometry;
+        if settings.long_edge.is_none() && settings.width.is_none() && settings.height.is_none() {
+            settings.long_edge = Some(geometry.width.max(geometry.height).min(1600));
+        }
+        let (width, height) = output_dimensions(&settings, geometry)?;
+        let output_pixels = check_output_size(width, height)?;
+        dependencies.check_memory(&plan, output_pixels, settings.coverage.is_some())?;
+
+        // Discard coverage outside the requested dependency graph before asking for any more.
+        self.rasters
+            .retain(|digest, _| dependencies.rasters.contains_key(digest));
+        for (digest, &pixels) in &dependencies.rasters {
+            let values = self.rasters.get(digest).ok_or_else(|| {
+                Error::new(
+                    "missing_dependency",
+                    "The preview needs a raster coverage blob",
+                )
+                .field("mask")
+                .detail("digest", digest.as_str())
+                .detail("expected_bytes", pixels)
+            })?;
+            if values.len() as u64 != pixels {
+                return Err(Error::new(
+                    "invalid_mask_data",
+                    "Stored raster coverage does not match its recorded dimensions",
+                )
+                .field("mask")
+                .detail("digest", digest.as_str()));
+            }
+        }
+        let rendered = quanta_render::render(
+            &self.decoded,
+            recipe,
+            &revision,
+            &settings,
+            MaskResources {
+                masks: &manifest.masks,
+                rasters: &self.rasters,
+                recipes: &dependencies.recipes,
+            },
+        )?;
+
+        let pixels = rendered
+            .pixels
+            .iter()
+            .flatten()
+            .map(|&sample| quantize_sample(sample, 255) as u8)
+            .collect();
+        let receipt = serde_json::to_string(&Receipt {
+            frame: rendered.frame,
+            settings: rendered.settings,
+            pixel_digest: rendered.pixel_digest,
+        })
+        .map_err(|error| Error::new("render_error", error.to_string()))?;
+        Ok(ViewerFrame { receipt, pixels })
+    }
+}
+
+/// Decode the RGB(A)8 PNG of a verified native preview, preserving its straight sRGB samples.
+#[wasm_bindgen(js_name = decodePreview)]
+pub fn decode_preview(bytes: &[u8], width: u32, height: u32) -> Result<Vec<u8>, JsError> {
+    decode_native_preview(bytes, width, height).map_err(js_error)
+}
+
+fn decode_native_preview(bytes: &[u8], width: u32, height: u32) -> QResult<Vec<u8>> {
+    let pixels = check_output_size(width, height)?;
+    let invalid = |message: String| Error::new("invalid_preview", message).field("preview");
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(invalid(
+            "Encoded native preview exceeds the browser byte limit".into(),
+        ));
+    }
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_ignore_text_chunk(true);
+    let info = decoder
+        .read_header_info()
+        .map_err(|error| invalid(error.to_string()))?;
+    let channels = match info.color_type {
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        _ => 0,
+    };
+    if [info.width, info.height] != [width, height]
+        || channels == 0
+        || info.bit_depth != png::BitDepth::Eight
+    {
+        return Err(invalid(
+            "Native preview dimensions or pixel layout differ from the index".into(),
+        ));
+    }
+    let mut reader = decoder
+        .read_info()
+        .map_err(|error| invalid(error.to_string()))?;
+    if reader.info().animation_control.is_some() || reader.info().trns.is_some() {
+        return Err(invalid(
+            "Native preview must be one RGB or RGBA frame".into(),
+        ));
+    }
+    let mut bytes = vec![0; pixels as usize * channels];
+    reader
+        .next_frame(&mut bytes)
+        .map_err(|error| invalid(error.to_string()))?;
+    reader
+        .finish()
+        .map_err(|error| invalid(error.to_string()))?;
+    if channels == 4 {
+        Ok(bytes)
+    } else {
+        Ok(bytes
+            .chunks_exact(3)
+            .flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255])
+            .collect())
+    }
+}
+
+fn check_output_size(width: u32, height: u32) -> QResult<u64> {
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels == 0 || pixels > MAX_OUTPUT_PIXELS || width.max(height) > MAX_OUTPUT_DIMENSION {
+        return Err(Error::new(
+            "viewer_output_limit",
+            "Preview dimensions exceed the browser limit",
+        )
+        .field("resolution")
+        .detail("width", width)
+        .detail("height", height)
+        .detail("max_pixels", MAX_OUTPUT_PIXELS)
+        .detail("max_dimension", MAX_OUTPUT_DIMENSION));
+    }
+    Ok(pixels)
+}
+
+fn parse_json<'a, T: Deserialize<'a>>(text: &'a str, field: &str) -> QResult<T> {
+    if text.len() > MAX_MANIFEST_BYTES {
+        return Err(
+            memory_limit("Preview metadata exceeds the browser byte limit")
+                .field(field)
+                .detail("max_bytes", MAX_MANIFEST_BYTES as u64),
+        );
+    }
+    serde_json::from_str(text)
+        .map_err(|error| Error::new("invalid_json", error.to_string()).field(field))
+}
+
+fn memory_limit(message: &str) -> Error {
+    Error::new("viewer_memory_limit", message)
+}
+
+fn js_error(error: Error) -> JsError {
+    JsError::new(&serde_json::to_string(&error).unwrap_or_else(|_| error.to_string()))
+}

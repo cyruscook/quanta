@@ -18,7 +18,7 @@ use tiff::{
 use crate::{
     DecodedPixels, ExportColor, check_dimensions,
     color::output_icc,
-    decode,
+    decode, quantize_sample,
     raster::{from_srgb, to_srgb},
 };
 
@@ -527,11 +527,6 @@ fn compression_name(options: &ExportOptions) -> &'static str {
         (ExportFormat::Png, ExportCompression::High) => "png_high",
         (ExportFormat::Png, _) => "png_balanced",
     }
-}
-
-/// Clamp and round a normalized sample to the integer range used by raster exports.
-pub fn quantize_sample(sample: f32, max_value: u16) -> u16 {
-    (sample.clamp(0.0, 1.0) * f32::from(max_value)).round() as u16
 }
 
 fn validate_encoded(

@@ -1,0 +1,17 @@
+[package]
+name = "quanta-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+quanta-core = { path = "../quanta-core" }
+quanta-io = { path = "../quanta-io", default-features = false }
+quanta-render = { path = "../quanta-render", default-features = false }
+png = "=0.18.1"
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "=0.2.130"

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+site=${1:-$root/dist/viewer}
+binary=${2:-$root/target/debug/quanta}
+node "$root/tests/viewer/raster-parity.mjs" "$site" "$binary"
+exec node "$root/tests/viewer/browser.mjs" "$site" "$binary"

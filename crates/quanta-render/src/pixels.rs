@@ -39,6 +39,17 @@ pub(crate) fn build_working_pixels(
                 ));
             }
             let mut output = allocate_pixels(count)?;
+            // Standard JPEG and PNG samples reuse these exact scalar transfer results.
+            // ICC and gamma-adjusted samples fall through unless their bits match a table entry.
+            let srgb8 = (input.bit_depth <= 8
+                && input.transfer == Transfer::Srgb
+                && working_transfer == Transfer::Linear)
+                .then(|| {
+                    std::array::from_fn::<_, 256, _>(|index| {
+                        let sample = index as f32 / 255.0;
+                        (sample.to_bits(), srgb_to_linear(sample))
+                    })
+                });
             for (source, pixel) in samples.iter().zip(&mut output) {
                 if !source.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&source[3]) {
                     return Err(invalid_source(
@@ -59,7 +70,16 @@ pub(crate) fn build_working_pixels(
                     };
                 }
                 rgb = match (input.transfer, working_transfer) {
-                    (Transfer::Srgb, Transfer::Linear) => rgb.map(srgb_to_linear),
+                    (Transfer::Srgb, Transfer::Linear) => rgb.map(|sample| {
+                        if let Some(table) = &srgb8 {
+                            let index = usize::from((sample * 255.0 + 0.5) as u8);
+                            let (bits, linear) = table[index];
+                            if sample.to_bits() == bits {
+                                return linear;
+                            }
+                        }
+                        srgb_to_linear(sample)
+                    }),
                     (Transfer::Linear, Transfer::Srgb) => rgb.map(linear_to_srgb),
                     _ => rgb,
                 };

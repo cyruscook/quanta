@@ -37,20 +37,43 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
-## Install Quanta 2.1.0
+## Install Quanta 3.0.0
 
 Download the archive and its SHA-256 sidecar for your platform.
 
 | Platform | Archive |
 | --- | --- |
-| macOS on Apple Silicon | `quanta-2.1.0-macos-arm64.tar.gz` |
-| Linux x86-64 | `quanta-2.1.0-linux-x86_64.tar.gz` |
+| macOS on Apple Silicon | `quanta-3.0.0-macos-arm64.tar.gz` |
+| Linux x86-64 | `quanta-3.0.0-linux-x86_64.tar.gz` |
 
-Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v2.1.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
+Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.0.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
 For releases that include the [Quanta Agent Skill](skills/quanta/SKILL.md), copy the extracted `skills/quanta` directory into your agent client's skills directory.
 
 Run `quanta --schemas` to discover the versioned command contracts. Run `describe` on an open document to see operation versions, supported parameters, renderer availability, model IDs and codec capabilities. [Schema catalog](schemas/README.md)
+
+## Review edits in a browser
+
+Open your `.quanta` project folder in desktop Chrome or Edge, or import a snapshot where live folder access is unavailable. If the source is outside the project folder, select the original JPEG or PNG when prompted. Select a retained revision, compare it with Parent or Saved and copy its full revision ID for your agent. Quanta CLI and MCP save the selected revision. The viewer refreshes its read-only view when the project changes. Project files and rendered pixels stay on your device. [Quanta viewer](https://cyruscook.github.io/quanta/)
+
+For a revision that needs a native preview, ask your agent to render that revision with the default sRGB profile and a `long_edge` such as 1600. Keep the document’s `cache` directory in a snapshot so the viewer can verify and display the preview. [Agent review workflow](skills/quanta/SKILL.md#review-a-candidate-with-someone)
+
+To run the viewer locally, download `quanta-3.0.0-viewer.zip` and its SHA-256 sidecar. Verify and extract the archive, then open `http://localhost:8080/`. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.0.0)
+
+```sh
+shasum -a 256 -c quanta-3.0.0-viewer.zip.sha256
+unzip quanta-3.0.0-viewer.zip
+python3 -m http.server 8080 --bind 127.0.0.1 --directory viewer
+```
+
+To serve the viewer from a checkout, build its WebAssembly and static assets. Open `http://localhost:8080/` after starting the server.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --locked --version 0.2.130
+scripts/build-viewer
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/viewer
+```
 
 ## Editing from a brief
 

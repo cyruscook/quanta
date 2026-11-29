@@ -59,6 +59,47 @@ pub fn preview(document: &Path, frame: &Frame, pixels: &[[f32; 4]]) -> Result<Pr
     })
 }
 
+/// Publish the receipt after the PNG and its manifest frame are both readable.
+/// Each revision has an independent, atomically replaced receipt so concurrent
+/// native renders never discard entries for other candidates.
+pub fn index_preview(
+    document: &Path,
+    rendered: &Rendered,
+    source_digest: &str,
+    preview: &PreviewArtifact,
+) -> Result<()> {
+    let frame = &rendered.frame;
+    // A project can be supplied by someone else. Only canonical identifiers
+    // may be interpolated into cache filenames.
+    if frame.revision.len() != 64 || !frame.revision.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Error::new(
+            "invalid_revision",
+            "Invalid preview revision ID",
+        ));
+    }
+    let receipt = serde_json::json!({
+        "version": 1,
+        "revision": frame.revision,
+        "renderer_version": rendered.settings.renderer_version,
+        "source_digest": source_digest,
+        "source_fingerprint": frame.source_fingerprint,
+        "width": preview.width,
+        "height": preview.height,
+        "profile": preview.profile,
+        "digest": preview.digest,
+        "frame": frame.id,
+    });
+    let cache = document.join("cache");
+    if !fs::symlink_metadata(&cache).map_err(cache_error)?.is_dir() {
+        return Err(cache_error("Invalid preview cache directory"));
+    }
+    let mut temp = NamedTempFile::new_in(&cache).map_err(cache_error)?;
+    serde_json::to_writer(temp.as_file_mut(), &receipt).map_err(cache_error)?;
+    temp.persist(cache.join(format!("preview-{}.json", frame.revision)))
+        .map_err(cache_error)?;
+    Ok(())
+}
+
 fn artifact(
     document: &Path,
     digest: &str,
