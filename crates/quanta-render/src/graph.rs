@@ -164,7 +164,7 @@ impl<'a> Compiler<'a> {
             let mut immutable_pins = step.dependencies.clone();
             for (field, id) in operation_mask_references(node) {
                 let mask = self.mask(id)?;
-                inputs.push(input(field, &mask));
+                inputs.push(input(&field, &mask));
                 immutable_pins.remove(id);
             }
             if let Some(revision) = retouch_sample_revision(node) {
@@ -176,7 +176,12 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             let mut parameters = node.params.clone();
-            for field in ["sampling_mask", "protection_mask", "sample_revision"] {
+            for field in [
+                "sampling_mask",
+                "protection_mask",
+                "donor_regions",
+                "sample_revision",
+            ] {
                 parameters.remove(field);
             }
             let kernel = match (*stage, node.kind.as_str()) {

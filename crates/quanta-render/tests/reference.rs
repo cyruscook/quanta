@@ -1450,6 +1450,168 @@ fn remove_replays_with_auxiliary_masks_before_geometry() {
 }
 
 #[test]
+fn remove_assigns_donors_along_one_target_before_geometry() {
+    let (width, height) = (32, 44);
+    let colors = [0.18, 0.38, 0.66, 0.82];
+    let band = |y| match y {
+        0..12 => 0,
+        12..23 => 1,
+        23..32 => 2,
+        _ => 3,
+    };
+    let is_target = |x, y| (12..18).contains(&x) && (4..40).contains(&y);
+    let sleeve = [0.12, 0.09, 0.17, 1.0];
+    let mut original = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let color = colors[band(y)];
+            original.push(if (x, y) == (15, 31) || (x, y) == (2, 26) {
+                sleeve
+            } else if is_target(x, y) {
+                [0.94, 0.04, 0.14, 0.5]
+            } else {
+                [color, color, color, 1.0]
+            });
+        }
+    }
+    let image = raster(width, height, 1, original.clone());
+    let base = baseline(&image);
+    let rasters = BTreeMap::new();
+    let recipes = BTreeMap::new();
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &rasters,
+        recipes: &recipes,
+    };
+    let frame = render(&image, &base, "base", &working(), resources)
+        .unwrap()
+        .frame;
+    let mut masks = BTreeMap::new();
+    let mut rectangle = |x, y, width, height| {
+        let mask = create_mask(
+            &frame,
+            MaskKind::Rectangle {
+                x,
+                y,
+                width,
+                height,
+                feather: 0.0,
+            },
+        )
+        .unwrap();
+        let id = mask.id.clone();
+        masks.insert(id.clone(), mask);
+        id
+    };
+    let target = rectangle(12.0, 4.0, 6.0, 36.0);
+    let top = rectangle(10.0, 4.0, 10.0, 8.0);
+    let middle = rectangle(10.0, 10.0, 10.0, 13.0);
+    let snow = rectangle(10.0, 23.0, 10.0, 9.0);
+    let sky_donors = rectangle(1.0, 1.0, 10.0, 10.0);
+    let ridge_donors = rectangle(1.0, 12.0, 10.0, 11.0);
+    let snow_donors = rectangle(1.0, 26.0, 2.0, 1.0);
+    let deck_donors = rectangle(1.0, 32.0, 10.0, 10.0);
+    let sleeve_target = rectangle(15.0, 31.0, 1.0, 1.0);
+    let sleeve_donor = rectangle(2.0, 26.0, 1.0, 1.0);
+    let protection = create_mask(
+        &frame,
+        MaskKind::Combine {
+            operation: MaskOperation::Union,
+            left: sleeve_target,
+            right: sleeve_donor,
+        },
+    )
+    .unwrap();
+    let protection_id = protection.id.clone();
+    masks.insert(protection_id.clone(), protection);
+    let regions = json!([
+        {"target_mask": top, "sampling_mask": sky_donors},
+        {"target_mask": middle, "sampling_mask": ridge_donors},
+        {"target_mask": snow, "sampling_mask": snow_donors}
+    ]);
+    let edit = serde_json::from_value(json!({
+        "action": "insert",
+        "node": {"id": "pole", "type": "remove", "version": 2, "mask": target,
+            "params": {
+                "donor_regions": regions, "sampling_mask": deck_donors,
+                "protection_mask": protection_id, "guides": [[[1.5, 12.0], [29.5, 12.0]]],
+                "grain": 0.0
+            }
+        }
+    }))
+    .unwrap();
+    let recipe = base.patch(&[edit]).unwrap();
+    let resources = MaskResources {
+        masks: &masks,
+        ..resources
+    };
+    let result = render(&image, &recipe, "painted", &working(), resources).unwrap();
+    for (index, (&actual, &original)) in result.pixels.iter().zip(&original).enumerate() {
+        let (x, y) = (index as u32 % width, index as u32 / width);
+        let expected = if is_target(x, y) && (x, y) != (15, 31) {
+            let color = colors[band(y)];
+            [color, color, color, original[3]]
+        } else {
+            original
+        };
+        assert_eq!(actual, expected, "pixel ({x}, {y})");
+    }
+
+    let mut reversed = regions.as_array().unwrap().clone();
+    reversed.swap(0, 1);
+    let set_regions = |regions| quanta_core::Edit::Set {
+        node_id: "pole".into(),
+        params: [("donor_regions".into(), Value::Array(regions))].into(),
+    };
+    let reordered = recipe.patch(&[set_regions(reversed)]).unwrap();
+    let action_key = |recipe| {
+        quanta_render::compile(recipe, "pole", &working(), resources)
+            .unwrap()
+            .action_key()
+            .to_owned()
+    };
+    assert_ne!(action_key(&recipe), action_key(&reordered));
+    let reordered = render(&image, &reordered, "reordered", &working(), resources).unwrap();
+    assert_eq!(reordered.pixels[(10 * width + 12) as usize][0], colors[1]);
+
+    let region = Rect {
+        x: 10,
+        y: 28,
+        width: 10,
+        height: 8,
+    };
+    let crop = render(
+        &image,
+        &recipe,
+        "painted",
+        &RenderSpec {
+            region: Some(region),
+            ..working()
+        },
+        resources,
+    )
+    .unwrap();
+    let expected = result
+        .pixels
+        .chunks_exact(width as usize)
+        .skip(28)
+        .take(8)
+        .flat_map(|row| row[10..20].iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(crop.pixels, expected);
+
+    let mut no_donors = regions.as_array().unwrap().clone();
+    no_donors[2]["sampling_mask"] = json!(target);
+    let invalid = recipe.patch(&[set_regions(no_donors)]).unwrap();
+    let error = render(&image, &invalid, "invalid", &working(), resources).unwrap_err();
+    assert_eq!(error.code, "remove_no_donors");
+    assert_eq!(
+        error.field.as_deref(),
+        Some("params.donor_regions[2].sampling_mask")
+    );
+}
+
+#[test]
 fn color_adjustments_match_reference_patches_and_the_view_clips() {
     let image = raster(1, 1, 1, vec![[0.25, 0.5, 0.75, 0.5]]);
     let base = baseline(&image);

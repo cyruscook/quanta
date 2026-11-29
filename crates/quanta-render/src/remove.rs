@@ -1,4 +1,4 @@
-use quanta_core::{Error, QResult};
+use quanta_core::{Error, MAX_REMOVE_DONOR_REGIONS, QResult, RemoveDonorRegion};
 
 use crate::pixels::allocation_error;
 
@@ -17,41 +17,82 @@ const QUEUED_TILE: u32 = u32::MAX - 2;
 /// A classification byte and two u32 entries per 7×7 tile. For grids with a dimension of
 /// at least four pixels, the number of tiles is at most one quarter of the pixel count.
 pub const REMOVE_SCRATCH_BYTES_PER_PIXEL: usize = 3;
-/// Tile rounding on tiny grids plus the bounded donor pool, guides and patch workspace.
+/// Tile rounding on tiny grids plus the bounded donor pools, guides and patch workspace.
 pub const REMOVE_FIXED_SCRATCH_BYTES: usize = 32 * 1024;
 
 type Point = [i32; 2];
+type Region = usize;
+// Use the high bits of the existing per-pixel flags for the assigned target region.
+const REGION_SHIFT: u32 = 4;
+const _: () = assert!(MAX_REMOVE_DONOR_REGIONS < 1 << REGION_SHIFT);
+
+pub(crate) struct RemoveMasks<'a> {
+    pub target: &'a str,
+    pub sampling: Option<&'a str>,
+    pub protection: Option<&'a str>,
+    pub regions: &'a [RemoveDonorRegion],
+    pub coverage: &'a dyn Fn(&str, [f64; 2]) -> f32,
+}
+
+impl RemoveMasks<'_> {
+    fn target_region(&self, point: [f64; 2]) -> Region {
+        self.regions
+            .iter()
+            .position(|region| (self.coverage)(&region.target_mask, point) > 0.0)
+            .map_or(0, |index| index + 1)
+    }
+
+    fn allows_donor(&self, region: Region, point: [f64; 2]) -> bool {
+        let sampling = if region == 0 {
+            self.sampling
+        } else {
+            Some(self.regions[region - 1].sampling_mask.as_str())
+        };
+        sampling.is_none_or(|mask| (self.coverage)(mask, point) > 0.0)
+    }
+}
 
 pub(crate) fn apply_remove(
     pixels: &mut [[f32; 4]],
     width: u32,
     height: u32,
-    mut coverage: impl FnMut([f64; 2]) -> [f32; 3],
+    masks: RemoveMasks<'_>,
     guides: &[Vec<[f64; 2]>],
     grain: f32,
 ) -> QResult<()> {
     let grid = Grid { width, height };
     let mut flags = filled_vec(pixels.len(), 0u8)?;
-    let mut donors = Donors::new();
+    let mut donors = Vec::new();
+    donors
+        .try_reserve_exact(masks.regions.len() + 1)
+        .map_err(|_| allocation_error())?;
+    donors.resize_with(masks.regions.len() + 1, Donors::new);
+    let mut active = [false; MAX_REMOVE_DONOR_REGIONS + 1];
     let mut bounds = [width as i32, height as i32, -1, -1];
     for (index, (pixel, flags)) in pixels.iter().zip(&mut flags).enumerate() {
         let point = grid.point(index);
-        let [target, sampling, protection] = coverage(center(point));
-        *flags = if protection > 0.0 {
+        let position = center(point);
+        let target = (masks.coverage)(masks.target, position);
+        *flags = if masks
+            .protection
+            .is_some_and(|mask| (masks.coverage)(mask, position) > 0.0)
+        {
             0
         } else if target > 0.0 {
             bounds[0] = bounds[0].min(point[0]);
             bounds[1] = bounds[1].min(point[1]);
             bounds[2] = bounds[2].max(point[0]);
             bounds[3] = bounds[3].max(point[1]);
-            if target < 1.0 {
-                PENDING | FEATHERED
-            } else {
-                PENDING
-            }
+            let region = masks.target_region(position);
+            active[region] = true;
+            let feather = if target < 1.0 { FEATHERED } else { 0 };
+            PENDING | feather | ((region as u8) << REGION_SHIFT)
         } else if pixel[3] > 0.0 {
-            if sampling > 0.0 {
-                donors.push(index);
+            let default_donor = masks.allows_donor(0, position);
+            if default_donor {
+                donors[0].push(index);
+            }
+            if default_donor || !masks.regions.is_empty() {
                 DONOR | KNOWN
             } else {
                 KNOWN
@@ -63,12 +104,35 @@ pub(crate) fn apply_remove(
     if bounds[2] < 0 {
         return Ok(());
     }
-    if donors.count == 0 {
-        return Err(Error::new(
-            "remove_no_donors",
-            "Remove needs at least one visible source pixel outside the target and protection masks and inside the sampling mask, when provided",
-        )
-        .field("params.sampling_mask"));
+    for (region, pool) in donors.iter_mut().enumerate() {
+        if !active[region] {
+            continue;
+        }
+        if region != 0 {
+            for (index, _) in flags
+                .iter()
+                .enumerate()
+                .filter(|(_, flags)| **flags & DONOR != 0)
+            {
+                if masks.allows_donor(region, center(grid.point(index))) {
+                    pool.push(index);
+                }
+            }
+        }
+        if pool.count == 0 {
+            let (field, message) = if region == 0 {
+                (
+                    "params.sampling_mask".into(),
+                    "Remove needs at least one visible source pixel outside the target and protection masks and inside the sampling mask, when provided",
+                )
+            } else {
+                (
+                    format!("params.donor_regions[{}].sampling_mask", region - 1),
+                    "The donor region needs a visible source pixel inside its sampling mask and outside the entire target and protection masks",
+                )
+            };
+            return Err(Error::new("remove_no_donors", message).field(field));
+        }
     }
 
     let segments = segments(guides)?;
@@ -101,6 +165,7 @@ pub(crate) fn apply_remove(
         pixels,
         flags,
         donors,
+        masks,
         segments,
         grain,
     };
@@ -122,7 +187,7 @@ pub(crate) fn apply_remove(
         let tile = queue[next] as usize;
         next += 1;
         let neighbors = tiles.neighbors(tile);
-        let matched = state.paint(tile, neighbors, &tiles, &matches, &mut coverage);
+        let matched = state.paint(tile, neighbors, &tiles, &matches);
         matches[tile] = matched as u32;
         for neighbor in neighbors.into_iter().flatten() {
             if matches[neighbor] == PENDING_TILE {
@@ -379,7 +444,8 @@ struct Fill<'a> {
     grid: Grid,
     pixels: &'a mut [[f32; 4]],
     flags: Vec<u8>,
-    donors: Donors,
+    donors: Vec<Donors>,
+    masks: RemoveMasks<'a>,
     segments: Vec<Segment>,
     grain: f32,
 }
@@ -392,6 +458,7 @@ struct Sample {
 
 struct Search<'a> {
     anchor: Point,
+    region: Region,
     target: &'a [Point],
     context: &'a [Sample],
     guide: Option<Guidance<'a>>,
@@ -403,7 +470,7 @@ impl Search<'_> {
         let Some(index) = fill.grid.index(point) else {
             return;
         };
-        if fill.flags[index] & DONOR == 0
+        if !fill.is_donor(self.region, index)
             || self.best.is_some_and(|(_, previous)| previous == index)
         {
             return;
@@ -418,7 +485,7 @@ impl Search<'_> {
             let mut penalty = 0.0;
             for sample in self.context {
                 penalty += fill
-                    .donor_at(shifted(point, sample.offset))
+                    .donor_at(self.region, shifted(point, sample.offset))
                     .map_or(0.14, |other| color_distance(sample.rgb, fill.pixels[other]));
             }
             score += penalty / self.context.len() as f32;
@@ -429,7 +496,7 @@ impl Search<'_> {
         if self
             .target
             .iter()
-            .all(|&offset| fill.donor_at(shifted(point, offset)).is_some())
+            .all(|&offset| fill.donor_at(self.region, shifted(point, offset)).is_some())
         {
             self.best = Some((score, index));
         }
@@ -437,10 +504,16 @@ impl Search<'_> {
 }
 
 impl Fill<'_> {
-    fn donor_at(&self, point: Point) -> Option<usize> {
-        self.grid
-            .index(point)
-            .filter(|&i| self.flags[i] & DONOR != 0)
+    fn is_donor(&self, region: Region, index: usize) -> bool {
+        self.flags[index] & DONOR != 0
+            && (self.masks.regions.is_empty()
+                || self
+                    .masks
+                    .allows_donor(region, center(self.grid.point(index))))
+    }
+
+    fn donor_at(&self, region: Region, point: Point) -> Option<usize> {
+        self.grid.index(point).filter(|&i| self.is_donor(region, i))
     }
 
     fn paint(
@@ -449,18 +522,8 @@ impl Fill<'_> {
         neighbors: [Option<usize>; 4],
         tiles: &Tiles,
         matches: &[u32],
-        coverage: &mut impl FnMut([f64; 2]) -> [f32; 3],
     ) -> usize {
         let anchor = tiles.anchor(tile);
-        let mut target = [[0, 0]; PATCH * PATCH];
-        let mut target_count = 0;
-        for (offset, index) in tiles.core(self.grid, tile) {
-            if self.flags[index] & PENDING != 0 {
-                target[target_count] = offset;
-                target_count += 1;
-            }
-        }
-        let target = &target[..target_count];
         let mut context = [Sample {
             offset: [0, 0],
             rgb: [0.0; 4],
@@ -484,15 +547,56 @@ impl Fill<'_> {
             }
             known += 1;
         }
-        let mut search = Search {
-            anchor,
-            target,
-            context: &context[..known.min(CONTEXT_SAMPLES)],
-            guide: guidance(&self.segments, anchor),
-            best: None,
-        };
+        let context = &context[..known.min(CONTEXT_SAMPLES)];
+        let mut regions = 0u16;
+        for (_, index) in tiles.core(self.grid, tile) {
+            let flags = self.flags[index];
+            if flags & PENDING != 0 {
+                regions |= 1 << (flags >> REGION_SHIFT);
+            }
+        }
+        let mut matched = INACTIVE_TILE as usize;
+        let mut largest = 0;
+        while regions != 0 {
+            let region = regions.trailing_zeros() as usize;
+            regions &= regions - 1;
+            let mut target = [[0, 0]; PATCH * PATCH];
+            let mut target_count = 0;
+            for (offset, index) in tiles.core(self.grid, tile) {
+                let flags = self.flags[index];
+                if flags & PENDING != 0 && (flags >> REGION_SHIFT) as usize == region {
+                    target[target_count] = offset;
+                    target_count += 1;
+                }
+            }
+            let search = Search {
+                anchor,
+                region,
+                target: &target[..target_count],
+                context,
+                guide: guidance(&self.segments, anchor),
+                best: None,
+            };
+            let (donor, coherent) = self.match_patch(search, tiles, matches, neighbors);
+            self.paint_patch(anchor, region, &target[..target_count], donor, coherent);
+            if target_count > largest {
+                largest = target_count;
+                matched = donor;
+            }
+        }
+        matched
+    }
+
+    fn match_patch(
+        &self,
+        mut search: Search<'_>,
+        tiles: &Tiles,
+        matches: &[u32],
+        neighbors: [Option<usize>; 4],
+    ) -> (usize, bool) {
+        let anchor = search.anchor;
         // Propagate translations that worked in neighboring patches, then look locally
-        // and sample the global donor pool. All candidates come from the immutable source.
+        // and sample the region's donor pool. All candidates come from the immutable source.
         for neighbor in neighbors.into_iter().flatten() {
             let matched = matches[neighbor] as usize;
             if matched < self.pixels.len() {
@@ -530,7 +634,7 @@ impl Fill<'_> {
                 search.consider(self, shifted(anchor, offset));
             }
         }
-        for index in self.donors.candidates(anchor) {
+        for index in self.donors[search.region].candidates(anchor) {
             search.consider(self, self.grid.point(index));
         }
         if let Some((_, best)) = search.best {
@@ -551,11 +655,20 @@ impl Fill<'_> {
 
         // Very thin sampling masks may contain no complete patch. Reuse an allowed sample
         // wherever the fallback translation runs outside the available donor pixels.
-        let coherent = search.best.is_some();
-        let matched = search
-            .best
-            .map(|(_, index)| index)
-            .unwrap_or_else(|| self.fallback(anchor, search.context, search.guide.as_ref()));
+        search.best.map_or_else(
+            || (self.fallback(&search), false),
+            |(_, index)| (index, true),
+        )
+    }
+
+    fn paint_patch(
+        &mut self,
+        anchor: Point,
+        region: Region,
+        target: &[Point],
+        matched: usize,
+        coherent: bool,
+    ) {
         let donor = self.grid.point(matched);
         for &offset in target {
             let position = shifted(anchor, offset);
@@ -568,14 +681,15 @@ impl Fill<'_> {
                     .index(shifted(donor, offset))
                     .expect("complete patch was checked")
             } else {
-                self.donor_at(shifted(donor, offset)).unwrap_or(matched)
+                self.donor_at(region, shifted(donor, offset))
+                    .unwrap_or(matched)
             };
             let amount = if self.flags[destination] & FEATHERED != 0 {
-                coverage(center(position))[0]
+                (self.masks.coverage)(self.masks.target, center(position))
             } else {
                 1.0
             };
-            let rgb = self.donor_rgb(source);
+            let rgb = self.donor_rgb(region, source);
             for (channel, sample) in self.pixels[destination][..3].iter_mut().zip(rgb) {
                 *channel = if amount == 1.0 {
                     sample
@@ -590,25 +704,26 @@ impl Fill<'_> {
                 0
             };
         }
-        matched
     }
 
-    fn fallback(&self, anchor: Point, context: &[Sample], guide: Option<&Guidance<'_>>) -> usize {
-        let mut best = (f32::INFINITY, self.donors.indices[0] as usize);
-        for index in self.donors.candidates(anchor) {
+    fn fallback(&self, search: &Search<'_>) -> usize {
+        let pool = &self.donors[search.region];
+        let mut best = (f32::INFINITY, pool.indices[0] as usize);
+        for index in pool.candidates(search.anchor) {
             let point = self.grid.point(index);
-            let [dx, dy] = difference(point, anchor);
+            let [dx, dy] = difference(point, search.anchor);
             let distance = (dx as f32 * dx as f32 + dy as f32 * dy as f32).sqrt();
             let mut score = 0.03 * distance / (24.0 + distance);
-            if let Some(guide) = guide {
+            if let Some(guide) = &search.guide {
                 score += guide.score(point);
             }
-            if !context.is_empty() {
-                score += context
+            if !search.context.is_empty() {
+                score += search
+                    .context
                     .iter()
                     .map(|sample| color_distance(sample.rgb, self.pixels[index]))
                     .sum::<f32>()
-                    / context.len() as f32;
+                    / search.context.len() as f32;
             }
             if score < best.0 {
                 best = (score, index);
@@ -617,7 +732,7 @@ impl Fill<'_> {
         best.1
     }
 
-    fn donor_rgb(&self, index: usize) -> [f32; 3] {
+    fn donor_rgb(&self, region: Region, index: usize) -> [f32; 3] {
         let color = self.pixels[index];
         let [r, g, b, _] = color;
         if self.grain == 1.0 {
@@ -627,7 +742,7 @@ impl Fill<'_> {
         let mut sum = [0.0_f64; 3];
         let mut weight = 0.0;
         for (_, donor) in self.grid.patch(point, 1) {
-            if self.flags[donor] & DONOR != 0 {
+            if self.is_donor(region, donor) {
                 let sample = self.pixels[donor];
                 // A small, edge-aware kernel attenuates fine donor grain while retaining
                 // contrast on strong edges. The default copies the exact native samples.
@@ -654,6 +769,37 @@ fn color_distance(a: [f32; 4], b: [f32; 4]) -> f32 {
 mod tests {
     use super::*;
 
+    fn remove_with_coverage(
+        pixels: &mut [[f32; 4]],
+        width: u32,
+        height: u32,
+        coverage: impl Fn([f64; 2]) -> [f32; 3],
+        guides: &[Vec<[f64; 2]>],
+        grain: f32,
+    ) -> QResult<()> {
+        apply_remove(
+            pixels,
+            width,
+            height,
+            RemoveMasks {
+                target: "target",
+                sampling: Some("sampling"),
+                protection: Some("protection"),
+                regions: &[],
+                coverage: &|mask, point| {
+                    coverage(point)[match mask {
+                        "target" => 0,
+                        "sampling" => 1,
+                        "protection" => 2,
+                        _ => unreachable!(),
+                    }]
+                },
+            },
+            guides,
+            grain,
+        )
+    }
+
     #[test]
     fn a_guide_carries_a_thin_diagonal_ridge_through_the_target() {
         let (width, height) = (100u32, 76u32);
@@ -669,7 +815,7 @@ mod tests {
                 [rgb, rgb, rgb, 1.0]
             })
             .collect();
-        apply_remove(
+        remove_with_coverage(
             &mut pixels,
             width,
             height,
@@ -704,7 +850,7 @@ mod tests {
         ];
         for grain in [0.0, 1.0] {
             let mut pixels = original;
-            apply_remove(
+            remove_with_coverage(
                 &mut pixels,
                 6,
                 1,
@@ -754,8 +900,8 @@ mod tests {
         };
         let mut texture = original.clone();
         let mut smooth = original.clone();
-        apply_remove(&mut texture, grid.width, grid.height, coverage, &[], 1.0).unwrap();
-        apply_remove(&mut smooth, grid.width, grid.height, coverage, &[], 0.0).unwrap();
+        remove_with_coverage(&mut texture, grid.width, grid.height, coverage, &[], 1.0).unwrap();
+        remove_with_coverage(&mut smooth, grid.width, grid.height, coverage, &[], 0.0).unwrap();
         let mut exact = 0;
         for (index, (&actual, (&expected, &low_grain))) in
             texture.iter().zip(original.iter().zip(&smooth)).enumerate()
@@ -779,9 +925,10 @@ mod tests {
     fn no_target_is_a_noop_and_no_donors_is_an_error_before_writes() {
         let original = [[0.23, 0.12, 0.75, 0.3]];
         let mut pixels = original;
-        apply_remove(&mut pixels, 1, 1, |_| [1.0, 0.0, 1.0], &[], 1.0).unwrap();
+        remove_with_coverage(&mut pixels, 1, 1, |_| [1.0, 0.0, 1.0], &[], 1.0).unwrap();
         assert_eq!(pixels, original);
-        let error = apply_remove(&mut pixels, 1, 1, |_| [1.0, 1.0, 0.0], &[], 1.0).unwrap_err();
+        let error =
+            remove_with_coverage(&mut pixels, 1, 1, |_| [1.0, 1.0, 0.0], &[], 1.0).unwrap_err();
         assert_eq!(error.code, "remove_no_donors");
         assert_eq!(pixels, original);
     }
@@ -795,7 +942,7 @@ mod tests {
         ];
         let mut pixels = [[0.0, 0.0, 0.0, 1.0]; 6];
         pixels[..3].copy_from_slice(&original);
-        apply_remove(
+        remove_with_coverage(
             &mut pixels,
             1,
             6,

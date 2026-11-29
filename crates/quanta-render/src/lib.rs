@@ -941,16 +941,21 @@ impl<'a> Pipeline<'a> {
                 .get("protection_mask")
                 .and_then(serde_json::Value::as_str);
             let guides = adjust::parameter_value::<Vec<Vec<[f64; 2]>>>(node, "guides")?;
+            let regions = if node.params.contains_key("donor_regions") {
+                adjust::parameter_value(node, "donor_regions")?
+            } else {
+                Vec::new()
+            };
             return remove::apply_remove(
                 pixels,
                 width,
                 height,
-                |point| {
-                    [
-                        evaluator.coverage(target, point),
-                        sampling.map_or(1.0, |mask| evaluator.coverage(mask, point)),
-                        protection.map_or(0.0, |mask| evaluator.coverage(mask, point)),
-                    ]
+                remove::RemoveMasks {
+                    target,
+                    sampling,
+                    protection,
+                    regions: &regions,
+                    coverage: &|mask, point| evaluator.coverage(mask, point),
                 },
                 &guides,
                 number(node, "grain")? as f32,

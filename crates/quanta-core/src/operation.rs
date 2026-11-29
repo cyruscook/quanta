@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,6 +20,7 @@ pub(crate) use adjustments::validate_retouch_coordinates;
 use adjustments::{
     ADJUSTMENT_OPERATIONS, adjustment_schema, normalize_adjustment, validate_adjustment,
 };
+pub use adjustments::{MAX_REMOVE_DONOR_REGIONS, RemoveDonorRegion};
 
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
@@ -42,6 +45,7 @@ pub enum ParameterType {
     Enum,
     Point,
     Polylines,
+    DonorRegions,
     Curve,
     RgbMatrix,
     RgbGains,
@@ -115,7 +119,11 @@ pub fn available_operations_for_renderer(
         .chain(ADJUSTMENT_OPERATIONS)
         .chain(GEOMETRY_OPERATIONS)
         .filter_map(|kind| operation_schema_for_renderer(kind, 1, renderer_version).ok())
-        .chain(operation_schema_for_renderer("rotate", 2, renderer_version).ok())
+        .chain(
+            ["rotate", "remove"]
+                .into_iter()
+                .filter_map(|kind| operation_schema_for_renderer(kind, 2, renderer_version).ok()),
+        )
         .filter(|schema| schema.domains.contains(&domain))
         .collect())
 }
@@ -130,10 +138,10 @@ pub fn operation_masks(node: &Node) -> impl Iterator<Item = &str> {
 }
 
 /// Mask references paired with their node field paths for dependency diagnostics.
-pub fn operation_mask_references(node: &Node) -> impl Iterator<Item = (&'static str, &str)> {
+pub fn operation_mask_references(node: &Node) -> impl Iterator<Item = (Cow<'static, str>, &str)> {
     node.mask
         .as_deref()
-        .map(|id| ("mask", id))
+        .map(|id| (Cow::Borrowed("mask"), id))
         .into_iter()
         .chain(
             (node.kind == "remove")
@@ -143,7 +151,27 @@ pub fn operation_mask_references(node: &Node) -> impl Iterator<Item = (&'static 
                 ])
                 .into_iter()
                 .flatten()
-                .filter_map(|(name, field)| Some((field, node.params.get(name)?.as_str()?))),
+                .filter_map(|(name, field)| {
+                    Some((Cow::Borrowed(field), node.params.get(name)?.as_str()?))
+                }),
+        )
+        .chain(
+            (node.kind == "remove")
+                .then(|| node.params.get("donor_regions")?.as_array())
+                .flatten()
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .flat_map(|(index, region)| {
+                    ["target_mask", "sampling_mask"]
+                        .into_iter()
+                        .filter_map(move |name| {
+                            Some((
+                                Cow::Owned(format!("params.donor_regions[{index}].{name}")),
+                                region.get(name)?.as_str()?,
+                            ))
+                        })
+                }),
         )
 }
 
@@ -246,11 +274,11 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
     if let Some(schema) = geometry_schema(kind, version) {
         return Ok(schema);
     }
+    if let Some(schema) = adjustment_schema(kind, version) {
+        return Ok(schema);
+    }
     if version != 1 {
         return Err(unsupported());
-    }
-    if let Some(schema) = adjustment_schema(kind) {
-        return Ok(schema);
     }
     let (description, stage, supports_mask, neighborhood, parameters) = match kind {
         "white_balance" => (
@@ -449,6 +477,7 @@ fn normalize_value(
             return adjustments::normalize_point(value, 0.0, f64::from(u32::MAX));
         }
         ParameterType::Polylines => return normalize_remove_guides(value),
+        ParameterType::DonorRegions => return adjustments::normalize_remove_donor_regions(value),
         ParameterType::Curve => return adjustments::normalize_curve(value),
         ParameterType::RgbMatrix => return adjustments::normalize_rgb_matrix(value),
         ParameterType::RgbGains => unreachable!("RGB gains canonicalize to a matrix"),
