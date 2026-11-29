@@ -28,13 +28,14 @@ def command(path, body=None, method=None):
         raise RuntimeError(error.read().decode()) from error
 
 
-def until(check, description):
+def until(check, description, diagnostics=None):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if check():
             return
         time.sleep(0.2)
-    raise AssertionError("Timed out waiting for " + description)
+    detail = "" if diagnostics is None else f"\nViewer state: {diagnostics()}"
+    raise AssertionError("Timed out waiting for " + description + detail)
 
 
 def run():
@@ -54,25 +55,27 @@ def run():
                   a:document.querySelector('#id-a').textContent,
                   mode:document.querySelector('#project-mode').textContent,
                   status:document.querySelector('#preview-status').textContent,
+                  notice:document.querySelector('#notice-message').textContent,
                   visible:!!document.querySelector('#photo:not([hidden]) canvas')};
         """)
 
-    # WebDriver supplies the two local Files to the real input change handler.
-    # The directory chooser itself is owned by macOS.
+    # Supply the paths a directory picker returns. DataTransfer represents a
+    # flat selection in Safari and can discard the nested folder path.
     def import_snapshot(manifest, source_digest, source_bytes):
         evaluate("""
-          const files = new DataTransfer();
           const manifest = new File([arguments[0]], 'manifest.json');
           const name = arguments[1];
           const bytes = Uint8Array.from(atob(arguments[2]), c => c.charCodeAt(0));
           const source = new File([bytes], name);
           Object.defineProperty(manifest, 'webkitRelativePath', {value:'photo.quanta/manifest.json'});
           Object.defineProperty(source, 'webkitRelativePath', {value:'photo.quanta/blobs/' + name});
-          files.items.add(manifest);
-          files.items.add(source);
           const input = document.querySelector('#snapshot-input');
-          input.files = files.files;
-          input.dispatchEvent(new Event('change', {bubbles:true}));
+          Object.defineProperty(input, 'files', {configurable:true, value:[manifest, source]});
+          try {
+            input.dispatchEvent(new Event('change', {bubbles:true}));
+          } finally {
+            delete input.files;
+          }
         """, json.dumps(manifest, separators=(",", ":")), source_digest, source_bytes)
 
     try:
@@ -89,7 +92,7 @@ def run():
         previous = manifest["revisions"][final]["parent"]
         manifest["head"] = previous
         import_snapshot(manifest, source_digest, source_bytes)
-        until(lambda: inspect()["visible"], "the rendered photograph")
+        until(lambda: inspect()["visible"], "the rendered photograph", inspect)
         state = inspect()
         print("First snapshot", state, flush=True)
         assert state["mode"] == "Snapshot" and previous.startswith(state["b"]) and state["b"]
@@ -100,7 +103,7 @@ def run():
           const id = arguments[0].slice(0, 7);
           return Array.from(document.querySelectorAll('#revision-list li')).some(row =>
             row.textContent.includes(id) && row.textContent.includes('Saved'));
-        """, final), "the reimported saved revision")
+        """, final), "the reimported saved revision", inspect)
         after = inspect()
         assert (state["a"], state["b"]) == (after["a"], after["b"])
         print("Reimport preserved the comparison.", flush=True)
