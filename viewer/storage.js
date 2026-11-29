@@ -64,13 +64,12 @@ function validateLineage(revisions) {
 
 export function validateManifest(value) {
   requireManifest(object(value) && Number.isSafeInteger(value.version), 'Missing version.');
-  if (value.version !== 1) {
+  if (value.version !== 2) {
     fail('unsupported_manifest', `Project manifest version ${value.version} is unavailable.`);
   }
   const { source, revisions, head } = value;
-  requireManifest(value.project_id == null || digest(value.project_id), 'Invalid project ID.');
-  requireManifest(object(source) && typeof source.locator === 'string', 'Missing source locator.');
-  requireManifest(object(source.identity) && digest(source.identity.digest)
+  requireManifest(digest(value.project_id), 'Invalid project ID.');
+  requireManifest(object(source) && object(source.identity) && digest(source.identity.digest)
     && Number.isSafeInteger(source.identity.plane) && source.identity.plane >= 0
     && object(source.identity.interpretation), 'Missing or invalid source identity.');
   requireManifest(object(revisions) && digest(head) && Object.hasOwn(revisions, head), 'Saved revision is missing.');
@@ -152,23 +151,6 @@ function pathParts(path) {
   return parts.every((part) => part && part !== '.' && part !== '..' && !/[\\\0]/u.test(part)) ? parts : null;
 }
 
-function sourcePaths(locator, projectName) {
-  const portable = locator.replaceAll('\\', '/');
-  const name = portable.split('/').at(-1);
-  const paths = new Set();
-  const relative = portable.replace(/^\.\//, '');
-  if (!/^[a-z][a-z\d+.-]*:/i.test(relative) && pathParts(relative)) paths.add(relative);
-  const parts = portable.split('/');
-  for (let i = parts.length - 2; i >= 0; i -= 1) {
-    if (parts[i] === projectName) {
-      const nested = parts.slice(i + 1).join('/');
-      if (pathParts(nested)) paths.add(nested);
-    }
-  }
-  if (name && pathParts(name)) paths.add(name);
-  return { name: name || 'original image', paths };
-}
-
 function folderFiles(handle) {
   return {
     name: handle.name,
@@ -207,11 +189,6 @@ function snapshotFiles(selected) {
     name: prefix.split('/').at(-2) || 'Quanta project',
     mode: 'snapshot',
     async get(path) { return files.get(prefix + path) ?? null; },
-    *otherSources(name) {
-      for (const [path, file] of files) {
-        if (path.split('/').at(-1) === name) yield file;
-      }
-    },
   };
 }
 
@@ -226,37 +203,29 @@ async function readManifest(files) {
   }
 }
 
-async function verifiedSource(files, manifest, attached, previous) {
-  const { name, paths } = sourcePaths(manifest.source.locator, files.name);
-  const expected = manifest.source.identity.digest;
-  if (attached?.digest === expected) return { file: attached.file, attached: true, name: attached.file.name };
-  let issue;
-  const checked = new Set();
-  async function check(file, path) {
-    if (!file || checked.has(file)) return null;
-    checked.add(file);
-    try {
-      checkSourceSize(file);
-      if (previous?.path !== path || previous.digest !== expected || previous.file.name !== file.name
-        || previous.file.size !== file.size || previous.file.lastModified !== file.lastModified) {
-        await verifyFile(file, expected, 'source_digest_mismatch', 'This file differs from the original photograph.');
-      }
-      return { file, name: file.name, path, digest: expected };
-    } catch (error) {
-      issue = accessError(error, 'source_unavailable', 'Could not read the original photograph.');
-      if (issue.code === 'permission_denied') throw issue;
-      return null;
+async function readEmbeddedSource(file, expected) {
+  checkSourceSize(file);
+  try {
+    return await verifyFile(file, expected, 'source_digest_mismatch', 'The project’s embedded source is damaged.');
+  } catch (error) {
+    throw accessError(error, 'source_unavailable', 'Could not read the project’s embedded source.');
+  }
+}
+
+async function verifiedSource(files, expected, previous) {
+  const path = `blobs/${expected}`;
+  const file = await files.get(path);
+  if (!file) return { error: new ProjectAccessError('source_unavailable', `The project’s embedded source is missing (${path}).`) };
+  try {
+    if (previous?.digest !== expected || previous.file.size !== file.size
+        || previous.file.lastModified !== file.lastModified) {
+      await readEmbeddedSource(file, expected);
     }
+    return { file, digest: expected };
+  } catch (error) {
+    if (error.code === 'permission_denied') throw error;
+    return { error };
   }
-  for (const path of paths) {
-    const match = await check(await files.get(path), path);
-    if (match) return match;
-  }
-  for (const file of files.otherSources?.(name) ?? []) {
-    const match = await check(file, file.webkitRelativePath || file.name);
-    if (match) return match;
-  }
-  return { name, error: issue ?? new ProjectAccessError('source_unavailable', 'Select the original photograph to render this project.') };
 }
 
 function previewError(detail) {
@@ -300,13 +269,7 @@ function projectReader(files, manifest, source) {
   return {
     async readSource() {
       if (!source.file) throw source.error;
-      try {
-        checkSourceSize(source.file);
-        return await verifyFile(source.file, manifest.source.identity.digest, 'source_digest_mismatch',
-          'This file differs from the original photograph.');
-      } catch (error) {
-        throw accessError(error, 'source_unavailable', 'Could not read the original photograph.');
-      }
+      return readEmbeddedSource(source.file, source.digest);
     },
     async readBlob(id) {
       if (!digest(id)) fail('invalid_digest', 'Expected a lowercase SHA-256 dependency digest.');
@@ -344,14 +307,13 @@ function projectReader(files, manifest, source) {
 
 function projectSource(source) {
   const state = source.file ? 'ready' : source.error?.code === 'source_digest_mismatch' ? 'mismatch' : 'missing';
-  return { state, name: source.name, error: source.error };
+  return { state, error: source.error };
 }
 
 function sameProject(previous, files, manifest) {
   if (!previous || previous.mode !== files.mode || previous.name !== files.name) return false;
   if (previous.manifest === manifest) return true;
-  const previousId = previous.manifest.project_id;
-  if (previousId && manifest.project_id && previousId !== manifest.project_id) return false;
+  if (previous.manifest.project_id !== manifest.project_id) return false;
   return equalValue(previous.manifest.source.identity, manifest.source.identity)
     && Object.keys(previous.manifest.revisions).some((id) => Object.hasOwn(manifest.revisions, id));
 }
@@ -397,7 +359,6 @@ export class ProjectStorage {
   #reviewTarget = null;
   #listeners = new Set();
   #reconnectHandle = null;
-  #attached = null;
   #verified = null;
   #generation = 0;
   #selecting = false;
@@ -480,16 +441,12 @@ export class ProjectStorage {
           fail('project_mismatch', 'This folder does not match the project in the review link.');
         }
         const same = sameLocation && sameProject(previous, files, manifest);
-        let source = await verifiedSource(files, manifest, same ? this.#attached : null,
+        const source = await verifiedSource(files, manifest.source.identity.digest,
           same && files === this.#files ? this.#verified : null);
         if (files.mode === 'live' && await readManifest(files) !== raw) {
           fail('document_changed', 'The project changed while it was being read.');
         }
         if (generation !== this.#generation) return this.#project;
-        if (same && this.#attached?.digest === manifest.source.identity.digest) {
-          const file = this.#attached.file;
-          source = { file, attached: true, name: file.name };
-        }
         const lastRead = new Date();
         const addedRevisionIds = same && previous.manifest !== manifest
           ? Object.keys(manifest.revisions).filter((id) => !Object.hasOwn(previous.manifest.revisions, id))
@@ -509,8 +466,7 @@ export class ProjectStorage {
         this.#status = { state: 'ready', lastRead };
         this.#files = files;
         this.#reconnectHandle = files.handle ?? null;
-        if (!same) this.#attached = null;
-        this.#verified = source.file && !source.attached ? source : null;
+        this.#verified = source.file ? source : null;
         this.#publish();
         return this.#project;
       } catch (cause) {
@@ -565,12 +521,7 @@ export class ProjectStorage {
       return this.#project;
     }
     const generation = this.#generation;
-    let handle = await recentFolder(this.#indexedDB, { projectId: target?.projectId });
-    if (!handle && target && !this.#project?.manifest.project_id) {
-      const recent = this.#files?.handle ?? await recentFolder(this.#indexedDB);
-      // A previously opened project may have just received its identity from the agent.
-      if (recent?.name === target.name) handle = recent;
-    }
+    const handle = await recentFolder(this.#indexedDB, { projectId: target?.projectId });
     if (!handle || generation !== this.#generation) return this.#project;
     return this.#select(async (selected) => {
       const project = await this.#load(folderFiles(handle), selected, Boolean(target));
@@ -612,30 +563,6 @@ export class ProjectStorage {
       throw error;
     }
     return this.#select((generation) => this.#load(files, generation));
-  }
-
-  async attachSource(file) {
-    const project = this.#project;
-    if (!project) fail('document_not_found', 'Open a project before choosing its original photograph.');
-    const { digest: expected } = project.manifest.source.identity;
-    try {
-      checkSourceSize(file);
-      await verifyFile(file, expected, 'source_digest_mismatch', 'This file differs from the original photograph.');
-    } catch (error) {
-      throw accessError(error, 'source_unavailable', 'Could not read the original photograph.');
-    }
-    if (this.#project?.key !== project.key) return this.#project;
-    const source = { file, attached: true, name: file.name };
-    this.#attached = { file, digest: expected };
-    this.#project = {
-      ...this.#project,
-      reader: projectReader(this.#files, this.#project.manifest, source),
-      source: projectSource(source),
-      addedRevisionIds: [],
-      previousHead: this.#project.manifest.head,
-    };
-    this.#publish();
-    return this.#project;
   }
 
   refresh() {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, cp, mkdir, readFile, readdir } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -48,6 +48,7 @@ export async function stageProject(binary, repository, directory, format, { incl
   const document = join(directory, `${format}.quanta`);
   const call = (command, input) => cli(binary, command, { document, ...input });
   const root = call('open', { source }).head;
+  await rm(source);
   const edit = (base_revision, ...edits) => call('apply', { base_revision, edits }).revision;
   const save = (revision, expected_head) => call('save', { revision, expected_head });
   const render = (revision, settings = {}) => call('render', { revision, ...settings });
@@ -94,11 +95,11 @@ export async function stageProject(binary, repository, directory, format, { incl
 
   save(darker.id, root);
   return {
-    base, selected: selected.id, saved: darker.id, source, document, mask, collision,
+    base, selected: selected.id, saved: darker.id, document, mask, collision,
     changedGeometry: changedGeometry?.id, retouch: retouch?.id, removed: removed?.id,
     render,
     async reference(revision, settings) {
-      const oracle = await snapshot({ document, source }, join(directory, 'reference.quanta'), { includeSource: false });
+      const oracle = await snapshot({ document }, join(directory, 'reference.quanta'));
       return call('render', { document: oracle, revision, ...settings });
     },
     addFollowup() {
@@ -116,7 +117,7 @@ export async function stageProject(binary, repository, directory, format, { incl
   };
 }
 
-export async function snapshot(project, folder, { includeSource = true, includeCache = false } = {}) {
+export async function snapshot(project, folder, { includeCache = false } = {}) {
   await cp(project.document, folder, {
     recursive: true,
     filter: path => {
@@ -124,7 +125,6 @@ export async function snapshot(project, folder, { includeSource = true, includeC
       return top !== '.lock' && (top !== 'cache' || includeCache);
     },
   });
-  if (includeSource) await copyFile(project.source, join(folder, basename(project.source)));
   return folder;
 }
 

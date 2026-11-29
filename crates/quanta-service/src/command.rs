@@ -67,7 +67,7 @@ impl Command {
 
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Open => "Open, create, or relink a single-source photograph document.",
+            Self::Open => "Open a photograph project or create one with an embedded source.",
             Self::Describe => {
                 "Inspect a document or retained revision. Read revision.recipe.operations for editable node IDs and order. Supply an operation type and version to look up its parameters and stage."
             }
@@ -129,7 +129,7 @@ impl Command {
         .map(|schema| ((schema.kind.clone(), schema.version), schema))
         .collect::<BTreeMap<_, _>>();
         json!({
-            "contract_version": 1,
+            "contract_version": 2,
             "commands": commands,
             "error_schema": serialized_schema::<ErrorEnvelope>(),
             "operations": operations.into_values().collect::<Vec<_>>(),

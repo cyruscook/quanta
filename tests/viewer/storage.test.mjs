@@ -7,8 +7,8 @@ import { readReviewLink } from '../../viewer/review-link.js';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const ROOT = '1'.repeat(64);
 const CANDIDATE = '2'.repeat(64);
-const PHOTO_NAME = 'portrait.jpg';
 const PHOTO = 'original photo bytes';
+const SOURCE_PATH = `blobs/${sha256(PHOTO)}`;
 
 function nativeManifest({ withCandidate = false, saved = ROOT } = {}) {
   const identity = { digest: sha256(PHOTO), plane: 0, interpretation: {} };
@@ -17,8 +17,9 @@ function nativeManifest({ withCandidate = false, saved = ROOT } = {}) {
   const revisions = { [ROOT]: revision(ROOT, null) };
   if (withCandidate) revisions[CANDIDATE] = revision(CANDIDATE, ROOT);
   return {
-    version: 1,
-    source: { locator: `/private/photos/${PHOTO_NAME}`, identity },
+    version: 2,
+    project_id: 'a'.repeat(64),
+    source: { identity },
     head: saved,
     revisions,
   };
@@ -60,7 +61,10 @@ function liveFolder(init, name = 'portrait.quanta') {
         },
       };
     },
-    async getDirectoryHandle() { missing(); },
+    async getDirectoryHandle(name) {
+      if (name !== 'blobs') missing();
+      return { getFileHandle: (id) => handle.getFileHandle(`blobs/${id}`) };
+    },
   };
   return { handle, files, reads };
 }
@@ -82,14 +86,14 @@ test('linked folders verify manifest identity before any source access and allow
   const projectId = 'a'.repeat(64);
   const manifest = { ...nativeManifest(), project_id: projectId };
   const wrong = { ...manifest, project_id: 'b'.repeat(64) };
-  const { handle, reads } = liveFolder({ 'manifest.json': JSON.stringify(wrong), [PHOTO_NAME]: PHOTO });
+  const { handle, reads } = liveFolder({ 'manifest.json': JSON.stringify(wrong), [SOURCE_PATH]: PHOTO });
   const store = new ProjectStorage({ pickDirectory: async () => handle });
   store.setReviewTarget({ projectId, name: handle.name });
   await assert.rejects(store.openFolder(), { code: 'project_mismatch' });
   assert.deepEqual(reads, ['manifest.json']);
   assert.equal(store.project, null);
   await assert.rejects(store.importSnapshot(imported(wrong)), { code: 'project_mismatch' });
-  const snapshot = await store.importSnapshot(imported(manifest, { [PHOTO_NAME]: PHOTO }, 'renamed.quanta'));
+  const snapshot = await store.importSnapshot(imported(manifest, { [SOURCE_PATH]: PHOTO }, 'renamed.quanta'));
   assert.equal(snapshot.source.state, 'ready');
   assert.equal(snapshot.manifest.project_id, projectId);
 });
@@ -148,16 +152,17 @@ test('linked recent folders can reconnect after a permission prompt', async () =
   assert.equal(store.status.state, 'ready');
 });
 
-test('snapshot reimport retains project identity, verifies explicitly supplied originals, and reports new candidates', async () => {
+test('snapshot reimport verifies embedded bytes, retains project identity, and reports new candidates', async () => {
   const store = new ProjectStorage();
   const first = await store.importSnapshot(imported(nativeManifest()));
   assert.equal(first.mode, 'snapshot');
   assert.equal(first.source.state, 'missing');
   await assert.rejects(first.reader.readSource(), { code: 'source_unavailable' });
-  await assert.rejects(store.attachSource(file(PHOTO_NAME, 'other photo')), { code: 'source_digest_mismatch' });
-  await store.attachSource(file(PHOTO_NAME, PHOTO));
+  const corrupt = await store.importSnapshot(imported(nativeManifest(), { [SOURCE_PATH]: 'other photo' }));
+  assert.equal(corrupt.source.state, 'mismatch');
+  await assert.rejects(corrupt.reader.readSource(), { code: 'source_digest_mismatch' });
   const latest = nativeManifest({ withCandidate: true, saved: CANDIDATE });
-  const reimported = await store.importSnapshot(imported(latest));
+  const reimported = await store.importSnapshot(imported(latest, { [SOURCE_PATH]: PHOTO }));
   assert.equal(reimported.key, first.key);
   assert.equal(reimported.source.state, 'ready');
   assert.deepEqual(reimported.addedRevisionIds, [CANDIDATE]);
@@ -170,12 +175,12 @@ test('snapshot reimport retains project identity, verifies explicitly supplied o
   assert.equal(other.source.state, 'missing');
 });
 
-test('portable folders can include copied originals and content-addressed dependencies', async () => {
+test('portable folders contain the embedded source and content-addressed dependencies', async () => {
   const store = new ProjectStorage();
   const dependency = 'retained mask bytes';
   const digest = sha256(dependency);
   const snapshot = await store.importSnapshot(imported(nativeManifest(), {
-    [PHOTO_NAME]: PHOTO,
+    [SOURCE_PATH]: PHOTO,
     [`blobs/${digest}`]: dependency,
     [`blobs/${'4'.repeat(64)}`]: 'corrupt',
   }));
@@ -190,16 +195,15 @@ test('portable folders can include copied originals and content-addressed depend
 test('oversized originals preserve history without reading source bytes', async () => {
   const store = new ProjectStorage();
   const oversized = {
-    name: PHOTO_NAME,
+    name: sha256(PHOTO),
     size: 128 * 1024 * 1024 + 1,
-    webkitRelativePath: `portrait.quanta/${PHOTO_NAME}`,
+    webkitRelativePath: `portrait.quanta/${SOURCE_PATH}`,
     arrayBuffer() { assert.fail('oversized original should not be read'); },
   };
   const project = await store.importSnapshot([...imported(nativeManifest()), oversized]);
   assert.equal(project.manifest.head, ROOT);
   assert.equal(project.source.error.code, 'source_size_limit');
   await assert.rejects(project.reader.readSource(), { code: 'source_size_limit' });
-  await assert.rejects(store.attachSource(oversized), { code: 'source_size_limit' });
 });
 
 test('live refresh rereads replaced manifests and retains history after interruption or revoked permission', async () => {
@@ -212,7 +216,7 @@ test('live refresh rereads replaced manifests and retains history after interrup
   } });
   const first = await store.openFolder();
   assert.equal(first.source.state, 'missing');
-  assert.ok(!reads.some((name) => name.includes('/') || name === '..'));
+  assert.ok(reads.includes(SOURCE_PATH));
 
   let readCount = 0;
   files.set('manifest.json', () => ++readCount === 1 ? initial : changed);
@@ -286,4 +290,11 @@ test('native preview requires matching full frame, source and PNG digest', async
   await assert.rejects(badSource.reader.readPreview(ROOT), { code: 'invalid_preview' });
   const edited = await load(receipt, 'different pixels');
   await assert.rejects(edited.reader.readPreview(ROOT), { code: 'preview_digest_mismatch' });
+});
+
+test('external-source manifests are rejected before reading assets', async () => {
+  const store = new ProjectStorage();
+  await assert.rejects(store.importSnapshot(imported({ ...nativeManifest(), version: 1 })), {
+    code: 'unsupported_manifest',
+  });
 });

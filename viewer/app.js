@@ -150,14 +150,7 @@ function renderNotice() {
   } else if (linkedRevisionMissing) {
     write("notice-message", `This copy of ${reviewLink.name} does not contain revision ${reviewLink.revision}. Check the full revision ID in the link, or open a copy that contains it.`);
   } else if (needsSource) {
-    const source = project.source;
-    let message = `Select the original source${source.name ? ` (${source.name})` : ""} to render this project.`;
-    if (source.state === "mismatch") {
-      message = `The selected file does not match the stored fingerprint for ${source.name || "the original source"}.`;
-    } else if (source.error && source.error.code !== "source_unavailable") {
-      message = errorMessage(source.error);
-    }
-    write("notice-message", message);
+    write("notice-message", errorMessage(project.source.error));
   }
   const waitingForLink = reviewLink && !project;
   const showNotice = reviewLinkError || permission || actionError || stale || storageStatus.state === "error"
@@ -165,7 +158,6 @@ function renderNotice() {
   if (!showNotice && waitingForLink) write("notice-message", "The linked project opens from files on this device.");
   show("notice", showNotice || waitingForLink);
   show("reconnect", !reviewLinkError && permission && folderSupported);
-  show("select-source", needsSource);
   show("clear-review-link", reviewLinkError || (reviewLink && (waitingForLink || showNotice)));
 }
 
@@ -1328,11 +1320,7 @@ function browserExportIssue(project, revision) {
   if (!["1.0.0", "2.0.0"].includes(version)) return `This revision requires Quanta renderer ${version} for export.`;
   if (!/^image-.*\/(zune-jpeg|png)-/.test(decoder)) return "Export for this source format requires the Quanta CLI.";
   if (width * height > 24_000_000) return "The original exceeds the browser's 24 megapixel source limit.";
-  if (source.state !== "ready") {
-    if (source.state === "mismatch") return "Select the matching original photograph to export.";
-    if (source.error?.code && source.error.code !== "source_unavailable") return source.error.message;
-    return "Select the original photograph to enable browser export.";
-  }
+  if (source.error) return source.error.message;
   return "";
 }
 
@@ -1560,16 +1548,10 @@ byId("clear-review-link").addEventListener("click", () => {
   history.replaceState(history.state, "", location.pathname + location.search);
   syncReviewLink();
 });
-byId("select-source").addEventListener("click", () => byId("source-input").click());
 byId("snapshot-input").addEventListener("change", (event) => {
   const files = Array.from(event.currentTarget.files);
   event.currentTarget.value = "";
   if (files.length) void fileAction(() => storage.importSnapshot(files));
-});
-byId("source-input").addEventListener("change", (event) => {
-  const file = event.currentTarget.files[0];
-  event.currentTarget.value = "";
-  if (file) void fileAction(() => storage.attachSource(file));
 });
 byId("all-revisions").addEventListener("click", () => {
   if (state.fullTree) return;

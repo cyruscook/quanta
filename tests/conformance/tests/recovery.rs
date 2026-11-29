@@ -253,14 +253,13 @@ async fn fail_during_write(command: Command, request: &Value) {
 }
 
 #[tokio::test]
-async fn denied_export_permissions_and_source_alias_preserve_the_source() {
+async fn denied_export_permissions_and_embedded_source_alias_preserve_the_source() {
     let temp = tempfile::tempdir().unwrap();
     let document = temp.path().join("exports.quanta");
     let source = temp.path().join("source.png");
     let source_bytes = fs::read(fixture("raster/asymmetric-rgba.png")).unwrap();
     fs::write(&source, &source_bytes).unwrap();
     let alias = temp.path().join("alias.png");
-    fs::hard_link(&source, &alias).unwrap();
     let denied = temp.path().join("denied");
     fs::create_dir(&denied).unwrap();
     let working_perms = fs::metadata(&denied).unwrap().permissions();
@@ -280,13 +279,18 @@ async fn denied_export_permissions_and_source_alias_preserve_the_source() {
         )
         .await
         .success();
+    let digest = open["source"]["identity"]["digest"].as_str().unwrap();
+    let embedded = document.join("blobs").join(digest);
+    assert_eq!(fs::read(&embedded).unwrap(), source_bytes);
+    fs::hard_link(&embedded, &alias).unwrap();
+    fs::remove_file(&source).unwrap();
     for transport in [Transport::Cli, Transport::Mcp] {
         let failure = transport.call(Command::Export, json!({
             "document": document, "revision": open["head"], "destination": alias, "replace": true
         }), &config).await;
         assert!(failure.error);
         assert_eq!(failure.body["error"]["code"], "source_overwrite");
-        assert_eq!(fs::read(&source).unwrap(), source_bytes);
+        assert_eq!(fs::read(&embedded).unwrap(), source_bytes);
         if !bypasses_permissions {
             let failure = transport
                 .call(

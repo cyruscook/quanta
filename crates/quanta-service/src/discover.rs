@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
-use quanta_core::{RENDERER_VERSION, operation_schema};
+use quanta_core::{RENDERER_VERSION, operation_schema, operation_schema_for_renderer};
 use quanta_store::Store;
 use serde_json::{Value, json};
 
 use crate::{
     Command, DiscoverRequest, DiscoverResult, Error, IntentRecipe, IntentStep, PhotographicIntent,
-    Result, Service, legacy,
+    Result, Service,
 };
 
 impl Service {
@@ -22,7 +22,12 @@ impl Service {
             recipes.retain(|recipe| {
                 (recipe.intent != PhotographicIntent::MakeSilhouette
                     || revision.recipe.renderer_version == RENDERER_VERSION)
-                    && legacy::supports_operation(&revision.recipe, &recipe.operation)
+                    && operation_schema_for_renderer(
+                        &recipe.operation.kind,
+                        recipe.operation.version,
+                        &revision.recipe.renderer_version,
+                    )
+                    .is_ok()
                     && recipe
                         .operation
                         .domains

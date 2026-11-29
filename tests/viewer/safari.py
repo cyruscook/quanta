@@ -1,6 +1,7 @@
 """Exercise released application assets in Apple's Safari using W3C WebDriver."""
 import base64
 import functools
+import hashlib
 import json
 import subprocess
 import threading
@@ -27,13 +28,14 @@ def command(path, body=None, method=None):
         raise RuntimeError(error.read().decode()) from error
 
 
-def until(check, description):
+def until(check, description, diagnostics=None):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if check():
             return
         time.sleep(0.2)
-    raise AssertionError("Timed out waiting for " + description)
+    detail = "" if diagnostics is None else f"\nViewer state: {diagnostics()}"
+    raise AssertionError("Timed out waiting for " + description + detail)
 
 
 def run():
@@ -53,44 +55,58 @@ def run():
                   a:document.querySelector('#id-a').textContent,
                   mode:document.querySelector('#project-mode').textContent,
                   status:document.querySelector('#preview-status').textContent,
+                  notice:document.querySelector('#notice-message').textContent,
                   visible:!!document.querySelector('#photo:not([hidden]) canvas')};
         """)
 
-    # WebDriver supplies the two local Files to the real input change handler.
-    # The directory chooser itself is owned by macOS.
-    def import_snapshot(manifest):
+    # Supply the paths a directory picker returns. DataTransfer represents a
+    # flat selection in Safari and can discard the nested folder path.
+    def import_snapshot(manifest, source_digest, source_bytes):
         evaluate("""
-          const files = new DataTransfer();
           const manifest = new File([arguments[0]], 'manifest.json');
           const name = arguments[1];
           const bytes = Uint8Array.from(atob(arguments[2]), c => c.charCodeAt(0));
-          for (const file of [manifest, new File([bytes], name, {type:'image/jpeg'})]) {
-            Object.defineProperty(file, 'webkitRelativePath', {value:'photo.quanta/' + file.name});
-            files.items.add(file);
-          }
+          const source = new File([bytes], name);
+          Object.defineProperty(manifest, 'webkitRelativePath', {value:'photo.quanta/manifest.json'});
+          Object.defineProperty(source, 'webkitRelativePath', {value:'photo.quanta/blobs/' + name});
           const input = document.querySelector('#snapshot-input');
-          input.files = files.files;
-          input.dispatchEvent(new Event('change', {bubbles:true}));
-        """, manifest, PHOTO.name, base64.b64encode(PHOTO.read_bytes()).decode())
+          Object.defineProperty(input, 'files', {configurable:true, value:[manifest, source]});
+          try {
+            input.dispatchEvent(new Event('change', {bubbles:true}));
+          } finally {
+            delete input.files;
+          }
+        """, json.dumps(manifest, separators=(",", ":")), source_digest, source_bytes)
 
     try:
         command(prefix + "/url", {"url": f"http://127.0.0.1:{server.server_port}/viewer/"})
+        until(lambda: evaluate("""
+          return !!document.querySelector('#version-welcome')?.textContent;
+        """), "the Viewer to finish initializing")
         manifest = json.loads(PROJECT.read_bytes())
+        manifest["version"] = 2
+        manifest["project_id"] = hashlib.sha256(PROJECT.read_bytes()).hexdigest()
+        manifest["source"].pop("locator", None)
+        photo = PHOTO.read_bytes()
+        source_digest = hashlib.sha256(photo).hexdigest()
+        assert source_digest == manifest["source"]["identity"]["digest"]
+        source_bytes = base64.b64encode(photo).decode()
         final = manifest["head"]
         previous = manifest["revisions"][final]["parent"]
         manifest["head"] = previous
-        import_snapshot(json.dumps(manifest, separators=(",", ":")))
-        until(lambda: inspect()["visible"], "the rendered photograph")
+        import_snapshot(manifest, source_digest, source_bytes)
+        until(lambda: inspect()["visible"], "the rendered photograph", inspect)
         state = inspect()
         print("First snapshot", state, flush=True)
         assert state["mode"] == "Snapshot" and previous.startswith(state["b"]) and state["b"]
-        import_snapshot(PROJECT.read_text())
+        manifest["head"] = final
+        import_snapshot(manifest, source_digest, source_bytes)
         evaluate("document.querySelector('#all-revisions').click()")
         until(lambda: evaluate("""
           const id = arguments[0].slice(0, 7);
           return Array.from(document.querySelectorAll('#revision-list li')).some(row =>
             row.textContent.includes(id) && row.textContent.includes('Saved'));
-        """, final), "the reimported saved revision")
+        """, final), "the reimported saved revision", inspect)
         after = inspect()
         assert (state["a"], state["b"]) == (after["a"], after["b"])
         print("Reimport preserved the comparison.", flush=True)

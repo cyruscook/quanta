@@ -18,11 +18,10 @@ pub struct ReviewLinkRequest {
 #[serde(deny_unknown_fields)]
 pub struct OpenRequest {
     pub document: PathBuf,
+    /// Original photograph to import when creating a project.
     pub source: Option<PathBuf>,
     pub plane: Option<u32>,
     pub interpretation: Option<String>,
-    #[serde(default)]
-    pub relink: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

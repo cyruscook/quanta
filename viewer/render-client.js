@@ -324,7 +324,7 @@ export class RenderClient {
     if (source.state !== 'ready') {
       const mismatch = source.state === 'mismatch';
       throw source.error ?? renderError(mismatch ? 'source_mismatch' : 'source_missing',
-        mismatch ? 'The selected source does not match this project.' : 'The original source is unavailable.');
+        mismatch ? 'The project’s embedded source is damaged.' : 'The project’s embedded source is missing.');
     }
     const sourceBytes = await reader.readSource();
     this.#assertActive(job);

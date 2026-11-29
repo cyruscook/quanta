@@ -13,7 +13,7 @@ Use `quanta --schemas` for request and response fields. Once a document is open,
 
 The following request bodies work with either transport. Substitute actual filesystem paths and replace uppercase placeholders with IDs copied from replies.
 
-1. Open the photograph in a new document directory. Keep the source file available for replay. To reopen an existing document, send just `document`. Record the returned `head` as `BASE`.
+1. Open the photograph in a new document directory. Quanta stores a verified copy of the source in the project. To reopen an existing document, send just `document`. Record the returned `head` as `BASE`.
 
    ```json
    {"document":"/work/photo.quanta","source":"/work/photo.jpg"}
@@ -156,4 +156,4 @@ To deliver an image, call `export` on the selected revision. Export can run befo
 {"document":"/work/photo.quanta","revision":"CANDIDATE","destination":"/work/developed.png","format":"png"}
 ```
 
-On a CLI failure or MCP `isError`, inspect `error.code`, `message` and any `field` or `node_id` before changing the request. For `renderer_unavailable`, inspect `error.details.required_renderer_version` and locate the matching historical renderer. Migration requires both the historical and current renderers. Call `migrate` with the retained `base_revision` and review its pixel-change report before saving the new candidate.
+On a CLI failure or MCP `isError`, inspect `error.code`, `message` and any `field` or `node_id` before changing the request. For `renderer_unavailable`, inspect `error.details.required_renderer_version`. Migration requires both the historical and current renderers. Call `migrate` with the retained `base_revision` and review its pixel-change report before saving the new candidate.

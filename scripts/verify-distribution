@@ -7,7 +7,6 @@ if [[ $# != 3 ]]; then
 fi
 assets=$(cd "$1" && pwd)
 version=$2
-: "${QUANTA_RENDERER_0_0_1:?Point to the verified historical renderer}"
 binary="quanta-$version-$3"
 source="quanta-$version-source"
 stage=$(mktemp -d)

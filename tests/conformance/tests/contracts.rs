@@ -141,18 +141,8 @@ async fn review_links_use_a_stable_local_project_identity_across_transports() {
     let opened = open_chart(Transport::Service, &document, &config).await;
     let revision = opened["head"].as_str().unwrap();
     let path = document.join("manifest.json");
+    let before = fs::read(&path).unwrap();
 
-    // Simulate a manifest written before the project ID was introduced.
-    let mut legacy: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert!(
-        legacy
-            .as_object_mut()
-            .unwrap()
-            .remove("project_id")
-            .is_some()
-    );
-    let before = serde_json::to_vec(&legacy).unwrap();
-    fs::write(&path, &before).unwrap();
     let missing = Transport::Service
         .call(
             Command::ReviewLink,
@@ -170,6 +160,7 @@ async fn review_links_use_a_stable_local_project_identity_across_transports() {
         .await
         .success();
     let stored = fs::read(&path).unwrap();
+    assert_eq!(stored, before);
     let project_id = link["project_id"].as_str().unwrap();
     assert_eq!(project_id.len(), 64);
     let fragment = format!(

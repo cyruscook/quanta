@@ -14,8 +14,6 @@ use serde_json::{Value, json};
 
 fn create(root: &Path, renderer: &str) -> Store {
     let bytes = b"the photographic source";
-    let locator = root.join("source");
-    fs::write(&locator, bytes).unwrap();
     let identity = SourceIdentity {
         digest: sha256(bytes),
         plane: 0,
@@ -33,13 +31,12 @@ fn create(root: &Path, renderer: &str) -> Store {
     };
     let source = Source {
         identity: identity.clone(),
-        locator,
         interpretation_override: None,
         metadata: json!({"test": true}),
     };
     let mut recipe = Recipe::new(identity);
     recipe.renderer_version = renderer.into();
-    Store::create(root.join("document"), source, recipe).unwrap()
+    Store::create(root.join("document"), source, bytes, recipe).unwrap()
 }
 
 fn exposure(id: &str, ev: f64, mask: Option<&str>) -> Edit {
@@ -179,24 +176,30 @@ fn legacy_manifest_is_describable_and_can_migrate_without_overwriting_history() 
 }
 
 #[test]
-fn relink_rejects_mismatches_and_preserves_source_identity() {
+fn embedded_source_survives_moving_the_document_and_is_verified_on_read() {
     let directory = tempfile::tempdir().unwrap();
     let store = create(directory.path(), RENDERER_VERSION);
-    let original = store.verify_source().unwrap();
-    let replacement = directory.path().join("renamed");
-    fs::rename(&original.locator, &replacement).unwrap();
-    fs::write(&original.locator, b"different bytes").unwrap();
+    let original = store.read().unwrap();
+    let moved = directory.path().join("renamed.quanta");
+    fs::rename(store.root(), &moved).unwrap();
 
-    let error = store.verify_source().unwrap_err();
-    assert_eq!(error.code, "source_digest_mismatch");
-    let error = store.relink(original.locator.clone()).unwrap_err();
-    assert_eq!(error.code, "source_digest_mismatch");
-    assert_eq!(store.read().unwrap().source, original);
-
-    let source = store.relink(replacement).unwrap();
-    assert_eq!(source.identity, original.identity);
-    assert_eq!(source.metadata, original.metadata);
-    assert_eq!(store.verify_source().unwrap(), source);
+    let store = Store::open(&moved).unwrap();
+    assert_eq!(store.read().unwrap(), original);
+    assert_eq!(
+        store.read_source(&original.source).unwrap(),
+        b"the photographic source"
+    );
+    let path = store.source_path(&original.source).unwrap();
+    fs::write(&path, b"different bytes").unwrap();
+    assert_eq!(
+        store.read_source(&original.source).unwrap_err().code,
+        "blob_digest_mismatch"
+    );
+    fs::remove_file(path).unwrap();
+    assert_eq!(
+        store.read_source(&original.source).unwrap_err().code,
+        "blob_missing"
+    );
 }
 
 #[test]
