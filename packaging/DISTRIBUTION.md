@@ -51,6 +51,6 @@ Open the deployment URL in a fresh tab. Open a local project, compare a candidat
 
 Each platform archive carries both executables, the complete corresponding vendored source archive, a dependency-license inventory, the rawler license and relinking instructions. The release runner builds both executables from that offline source tree. The supplementary alloc-stdlib BSD notice is copied from upstream revision ae42d22078b98549e987d2f03d12df7b984fde47. [Binary terms and relinking](BINARY-NOTICE.md)
 
-The clean-install check replays archived recipes from Quanta 1.0.1 and the prior `main` with the built-in `1.0.0` renderer. It also exercises the separately installed `0.0.1` renderer and verifies migration to `2.0.0`. [Historical replay](../docs/compatibility.md)
+The clean-install check imports a RAW photograph, removes the import file, and moves the project. It then reopens the project, renders through MCP, and verifies the CLI export. [Compatibility](../docs/compatibility.md)
 
 The release gate runs cargo-audit against the locked dependency graph. The baseline review found one informational advisory for chrono 0.4.45, a dependency of rawler 0.8.0. It reports that chrono is unmaintained. Track the decoder's dependency update and rerun the RAW corpus when upgrading. The release audit records the advisory database revision and fails on known vulnerabilities. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -480,7 +480,8 @@ async function largeExportFlow(browser, url, directory) {
       action: 'insert', node: { id: 'brighten-gradient', type: 'exposure', version: 1, params: { ev: 0.45 } },
     }] });
     cli(binary, 'save', { document, expected_head: head, revision: revision.id });
-    const project = { document, source, selected: revision.id };
+    await rm(source);
+    const project = { document, selected: revision.id };
     await importSnapshot(page, await snapshot(project, join(directory, 'snapshot', basename(document))));
     await frame(page, project.selected);
     const report = await verifyExport(page, project, { format: 'jpeg', jpeg_quality: 83 }, directory, {
@@ -773,7 +774,6 @@ async function openFolder(page, project, url, permissions) {
 }
 
 async function liveFlow(browser, url, project, screenshot, metrics) {
-  await copyFile(project.source, join(project.document, basename(project.source)));
   const { context, verifyTraffic } = await browserContext(browser, url);
   const permissions = { value: 'granted' };
   try {
@@ -876,14 +876,16 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     await page.goto(url);
     const native = project.render(project.saved, { long_edge: 256 });
     const folder = await snapshot(project, join(location, basename(project.document)), {
-      includeSource: false, includeCache: true,
+      includeCache: true,
     });
+    const manifest = JSON.parse(await readFile(join(folder, 'manifest.json'), 'utf8'));
+    await rm(join(folder, 'blobs', manifest.source.identity.digest));
     const before = await fingerprintTree(folder);
     await importSnapshot(page, folder);
     await frame(page, project.saved, { fallback: true });
-    await page.locator('#select-source').waitFor();
+    await matches(page, '#notice-message', /embedded source is missing/);
     await page.locator('#show-export').click();
-    await matches(page, '#export-status', /Select the original photograph/);
+    await matches(page, '#export-status', /embedded source is missing/);
     const selector = page.locator('#export-revision-select');
     assert.equal(await selector.inputValue(), project.saved);
     await selector.selectOption(project.selected);
@@ -904,15 +906,6 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     await page.locator('#close-export').click();
     await page.screenshot({ path: screenshot });
     await verifyRemoveDraft(page, project, project.saved, native.frame);
-    await page.locator('#source-input').setInputFiles({
-      name: basename(project.source), mimeType: 'image/png', buffer: Buffer.from('unrelated bytes'),
-    });
-    await matches(page, '#notice-message', /differs|fingerprint|digest|original/);
-    await frame(page, project.saved, { fallback: true });
-    await page.locator('#source-input').setInputFiles(project.source);
-    await frame(page, project.saved);
-    await page.waitForFunction(() => !/native/i.test(document.querySelector('#preview-status').textContent));
-    await page.locator('#notice').waitFor({ state: 'hidden' });
     assert.deepEqual(await fingerprintTree(folder), before);
     verifyTraffic();
     return { width: native.frame.width, height: native.frame.height, digest: native.preview.digest };
@@ -983,7 +976,7 @@ async function rendererParity(browser, url, project, name, revision, settings = 
     const native = project.render(revision, settings);
     const manifestText = await readFile(join(project.document, 'manifest.json'), 'utf8');
     const manifest = JSON.parse(manifestText);
-    const bytes = (await readFile(project.source)).toString('base64');
+    const bytes = (await readFile(join(project.document, 'blobs', manifest.source.identity.digest))).toString('base64');
     const blobs = {};
     if (project.mask) {
       const mask = manifest.masks[project.mask];

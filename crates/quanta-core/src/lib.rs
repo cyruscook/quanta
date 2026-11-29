@@ -32,6 +32,8 @@ pub use recipe::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+pub const MANIFEST_VERSION: u32 = 2;
+
 pub fn sha256(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }

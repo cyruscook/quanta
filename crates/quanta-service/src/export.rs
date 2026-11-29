@@ -5,7 +5,7 @@ use quanta_io::ExportColor;
 use quanta_render::OutputProfile;
 use quanta_store::Store;
 
-use crate::{ExportRequest, ExportResult, Service, is_managed_path, legacy};
+use crate::{ExportRequest, ExportResult, Service, is_managed_path, render_revision};
 
 impl Service {
     pub fn export(&self, request: ExportRequest) -> Result<ExportResult> {
@@ -32,40 +32,30 @@ impl Service {
         let destination = resolve_destination(&request.destination)?;
         protect_store(&document, &destination)?;
 
-        // Hold the same lock as relink so export's source protection uses the current locator.
-        store.transact(|manifest| {
-            let rendered = legacy::render_revision(
-                &store,
-                manifest,
-                &request.revision,
-                &request.settings,
-                None,
-            )?;
-            protect_store(&document, &destination)?;
-            let color = match (transfer, rendered.settings.renderer_version.as_str()) {
-                (Transfer::Srgb, _) => ExportColor::Srgb,
-                (Transfer::Linear, "0.0.1" | LEGACY_RENDERER_VERSION) => {
-                    ExportColor::SceneLinearSrgb
-                }
-                (Transfer::Linear, _) => ExportColor::DisplayLinearSrgb,
-            };
-            let output = quanta_io::export_with_color(
-                &manifest.source.locator,
-                &destination,
-                rendered.frame.width,
-                rendered.frame.height,
-                &rendered.pixels,
-                &request.encoding,
-                color,
-            )?;
-            Ok(ExportResult {
-                document,
-                revision: request.revision,
-                frame: rendered.frame,
-                settings: rendered.settings,
-                pixel_digest: rendered.pixel_digest,
-                output,
-            })
+        let manifest = store.read()?;
+        let rendered = render_revision(&store, &manifest, &request.revision, &request.settings)?;
+        protect_store(&document, &destination)?;
+        let color = match (transfer, rendered.settings.renderer_version.as_str()) {
+            (Transfer::Srgb, _) => ExportColor::Srgb,
+            (Transfer::Linear, LEGACY_RENDERER_VERSION) => ExportColor::SceneLinearSrgb,
+            (Transfer::Linear, _) => ExportColor::DisplayLinearSrgb,
+        };
+        let output = quanta_io::export_with_color(
+            &store.source_path(&manifest.source)?,
+            &destination,
+            rendered.frame.width,
+            rendered.frame.height,
+            &rendered.pixels,
+            &request.encoding,
+            color,
+        )?;
+        Ok(ExportResult {
+            document,
+            revision: request.revision,
+            frame: rendered.frame,
+            settings: rendered.settings,
+            pixel_digest: rendered.pixel_digest,
+            output,
         })
     }
 }

@@ -2,7 +2,7 @@ use quanta_core::{Result, Revision};
 use quanta_render::{RenderSpec, compare_display_outputs};
 use quanta_store::{Manifest, Store};
 
-use crate::{MigrationChannel, MigrationMeasurements, MigrationReport, legacy};
+use crate::{MigrationChannel, MigrationMeasurements, MigrationReport, render_revision};
 
 pub(crate) fn report(
     store: &Store,
@@ -11,8 +11,8 @@ pub(crate) fn report(
     candidate: &Revision,
 ) -> Result<MigrationReport> {
     let settings = RenderSpec::default();
-    let baseline = legacy::render_revision(store, manifest, base, &settings, None)?;
-    let current = legacy::render_revision(store, manifest, &candidate.id, &settings, None)?;
+    let baseline = render_revision(store, manifest, base, &settings)?;
+    let current = render_revision(store, manifest, &candidate.id, &settings)?;
     let mut comparison = compare_display_outputs(&baseline, &current, Some(&baseline.frame), 1.0)?;
     let measurements = measure(&comparison.left, &comparison.right);
     // The report includes statistics and digests. The aligned frames are already

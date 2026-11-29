@@ -2524,14 +2524,10 @@
                   "null"
                 ]
               },
-              "locator": {
-                "type": "string"
-              },
               "metadata": true
             },
             "required": [
-              "identity",
-              "locator"
+              "identity"
             ],
             "type": "object"
           },
@@ -6557,7 +6553,7 @@
       }
     },
     "open": {
-      "description": "Open, create, or relink a single-source photograph document.",
+      "description": "Open a photograph project or create one with an embedded source.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -6579,11 +6575,8 @@
               "null"
             ]
           },
-          "relink": {
-            "default": false,
-            "type": "boolean"
-          },
           "source": {
+            "description": "Original photograph to import when creating a project.",
             "type": [
               "string",
               "null"
@@ -7895,14 +7888,10 @@
                   "null"
                 ]
               },
-              "locator": {
-                "type": "string"
-              },
               "metadata": true
             },
             "required": [
-              "identity",
-              "locator"
+              "identity"
             ],
             "type": "object"
           },
@@ -9126,7 +9115,7 @@
       }
     }
   },
-  "contract_version": 1,
+  "contract_version": 2,
   "error_schema": {
     "$defs": {
       "Error": {

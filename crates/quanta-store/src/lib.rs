@@ -7,24 +7,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use quanta_core::Source;
 use quanta_core::{
     Baseline, Edit, Error, Frame, Mask, MaskKind, Node, PlanStepKind, RENDERER_VERSION, Recipe,
     ResolvedPlan, Result, Revision, operation_mask_references, sha256,
 };
+pub use quanta_core::{MANIFEST_VERSION, Source};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
-pub const MANIFEST_VERSION: u32 = 1;
 const MANIFEST_FILE: &str = "manifest.json";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Manifest {
     pub version: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
+    pub project_id: String,
     pub source: Source,
     pub head: String,
     pub revisions: BTreeMap<String, Revision>,
@@ -193,10 +191,13 @@ impl Store {
         Ok(store)
     }
 
-    pub fn create(root: impl AsRef<Path>, mut source: Source, mut recipe: Recipe) -> Result<Self> {
+    pub fn create(
+        root: impl AsRef<Path>,
+        source: Source,
+        source_bytes: &[u8],
+        mut recipe: Recipe,
+    ) -> Result<Self> {
         let root = root.as_ref();
-        source.locator = canonical_source(&source.locator)?;
-        verify_source(&source, &read_source(&source.locator)?)?;
         if recipe.source != source.identity {
             return Err(Error::new(
                 "invalid_source",
@@ -204,13 +205,23 @@ impl Store {
             )
             .field("source"));
         }
+        let observed = sha256(source_bytes);
+        if observed != source.identity.digest {
+            return Err(Error::new(
+                "source_digest_mismatch",
+                "Source bytes differ from the recorded digest",
+            )
+            .field("source")
+            .detail("expected_digest", source.identity.digest.as_str())
+            .detail("observed_digest", observed));
+        }
         if recipe.renderer_available() {
             recipe.normalize()?;
         }
         let revision = Revision::new(None, recipe);
         let manifest = Manifest {
             version: MANIFEST_VERSION,
-            project_id: Some(new_project_id()?),
+            project_id: new_project_id()?,
             source,
             head: revision.id.clone(),
             revisions: BTreeMap::from([(revision.id.clone(), revision)]),
@@ -237,6 +248,7 @@ impl Store {
         }
         let blobs = store.blobs();
         fs::create_dir_all(&blobs).map_err(|error| store_io_error(error, &blobs))?;
+        store.write_blob(&observed, source_bytes)?;
         store.write_manifest(&manifest)?;
         Ok(store)
     }
@@ -265,12 +277,11 @@ impl Store {
         }
         let manifest: Manifest =
             serde_json::from_value(raw).map_err(|error| invalid_manifest(error, &path))?;
-        if manifest
-            .project_id
-            .as_deref()
-            .is_some_and(|id| !is_digest(id))
-        {
+        if !is_digest(&manifest.project_id) {
             return Err(invalid_manifest("Invalid project ID", &path));
+        }
+        if !is_digest(&manifest.source.identity.digest) {
+            return Err(invalid_manifest("Invalid source digest", &path));
         }
         if !manifest.revisions.contains_key(&manifest.head) {
             return Err(invalid_manifest("Head revision is missing", &path));
@@ -278,35 +289,18 @@ impl Store {
         Ok(manifest)
     }
 
-    /// Returns the independent document identity, assigning one to an older document if needed.
     pub fn review_link_identity(&self, revision: Option<&str>) -> Result<String> {
-        let check_revision = |manifest: &Manifest| -> Result<()> {
-            if let Some(revision) = revision {
-                if !is_digest(revision) {
-                    return Err(Error::new(
-                        "invalid_request",
-                        "Expected a full retained revision ID",
-                    )
-                    .field("revision"));
-                }
-                manifest.revision(revision)?;
-            }
-            Ok(())
-        };
         let manifest = self.read()?;
-        check_revision(&manifest)?;
-        if let Some(id) = manifest.project_id {
-            return Ok(id);
-        }
-        self.transact(|manifest| {
-            check_revision(manifest)?;
-            if let Some(id) = &manifest.project_id {
-                return Ok(id.clone());
+        if let Some(revision) = revision {
+            if !is_digest(revision) {
+                return Err(
+                    Error::new("invalid_request", "Expected a full retained revision ID")
+                        .field("revision"),
+                );
             }
-            let id = new_project_id()?;
-            manifest.project_id = Some(id.clone());
-            Ok(id)
-        })
+            manifest.revision(revision)?;
+        }
+        Ok(manifest.project_id)
     }
 
     /// Runs a transaction under the document's cross-process writer lock.
@@ -431,36 +425,19 @@ impl Store {
         })
     }
 
-    pub fn relink(&self, locator: PathBuf) -> Result<Source> {
-        let locator = canonical_source(&locator)?;
-        let bytes = read_source(&locator)?;
-        self.transact(|manifest| {
-            manifest.source.locator = locator;
-            verify_source(&manifest.source, &bytes)?;
-            Ok(manifest.source.clone())
-        })
-    }
-
-    pub fn verify_source(&self) -> Result<Source> {
-        let source = self.read()?.source;
-        verify_source(&source, &read_source(&source.locator)?)?;
-        Ok(source)
-    }
-
-    pub fn verify_source_bytes(&self, bytes: &[u8]) -> Result<Source> {
-        let source = self.read()?.source;
-        verify_source(&source, bytes)?;
-        Ok(source)
-    }
-
     /// Commits the blob before a transaction can publish any reference to it.
     pub fn put_blob(&self, bytes: &[u8]) -> Result<String> {
         let digest = sha256(bytes);
-        let path = self.blob_path(&digest)?;
-        match self.read_blob(&digest) {
+        self.write_blob(&digest, bytes)?;
+        Ok(digest)
+    }
+
+    fn write_blob(&self, digest: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.blob_path(digest)?;
+        match self.read_blob(digest) {
             Ok(_) => {
                 sync_directory(&self.blobs())?;
-                return Ok(digest);
+                return Ok(());
             }
             Err(error) if error.code == "blob_missing" => {}
             Err(error) => return Err(error),
@@ -470,12 +447,21 @@ impl Store {
         match file.persist_noclobber(&path) {
             Ok(_) => sync_directory(&blobs)?,
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
-                self.read_blob(&digest)?;
+                self.read_blob(digest)?;
                 sync_directory(&blobs)?;
             }
             Err(error) => return Err(store_io_error(error.error, &path)),
         }
-        Ok(digest)
+        Ok(())
+    }
+
+    pub fn read_source(&self, source: &Source) -> Result<Vec<u8>> {
+        self.read_blob(&source.identity.digest)
+            .map_err(|error| error.field("source"))
+    }
+
+    pub fn source_path(&self, source: &Source) -> Result<PathBuf> {
+        self.blob_path(&source.identity.digest)
     }
 
     pub fn read_blob(&self, digest: &str) -> Result<Vec<u8>> {
@@ -544,31 +530,6 @@ fn revision_not_found(id: &str) -> Error {
     .detail("revision", id)
 }
 
-fn canonical_source(locator: &Path) -> Result<PathBuf> {
-    locator
-        .canonicalize()
-        .map_err(|error| source_io_error(error, locator))
-}
-
-fn read_source(locator: &Path) -> Result<Vec<u8>> {
-    fs::read(locator).map_err(|error| source_io_error(error, locator))
-}
-
-fn verify_source(source: &Source, bytes: &[u8]) -> Result<()> {
-    let observed = sha256(bytes);
-    if observed != source.identity.digest {
-        return Err(Error::new(
-            "source_digest_mismatch",
-            "Source bytes differ from the original",
-        )
-        .field("source")
-        .detail("expected_digest", source.identity.digest.as_str())
-        .detail("observed_digest", observed)
-        .detail("locator", path_value(&source.locator)));
-    }
-    Ok(())
-}
-
 fn temporary_file(directory: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
     let mut file =
         NamedTempFile::new_in(directory).map_err(|error| store_io_error(error, directory))?;
@@ -613,12 +574,6 @@ fn invalid_manifest(error: impl std::fmt::Display, path: &Path) -> Error {
     )
     .field("document")
     .detail("path", path_value(path))
-}
-
-fn source_io_error(error: io::Error, path: &Path) -> Error {
-    Error::new("source_unavailable", format!("Cannot read source: {error}"))
-        .field("source")
-        .detail("locator", path_value(path))
 }
 
 fn store_io_error(error: io::Error, path: &Path) -> Error {

@@ -1,7 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -68,7 +65,6 @@ impl SourceIdentity {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub struct Source {
     pub identity: SourceIdentity,
-    pub locator: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interpretation_override: Option<String>,
     #[serde(default, skip_serializing_if = "Value::is_null")]

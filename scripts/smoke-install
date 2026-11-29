@@ -96,7 +96,10 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         work=Path(temp)
         doc=work/"portrait"
-        base=cli(binary,doc,"open",source=str(fixture/"portrait.dng"))["head"]
+        source = work / "original.dng"
+        shutil.copyfile(fixture / "portrait.dng", source)
+        base=cli(binary,doc,"open",source=str(source))["head"]
+        source.unlink()
         frame=cli(binary,doc,"render",revision=base)["frame"]["id"]
         prompt=json.loads((fixture/"portrait-face-reference.json").read_text())["normalized_request"]
         mask=cli(binary,doc,"segment",revision=base,frame=frame,idempotency_key="release-smoke",**prompt)["mask_ids"][0]
@@ -105,6 +108,9 @@ def main():
         cli(binary,doc,"save",expected_head=base,revision=head)
         before=cli(binary,doc,"render",revision=head)
         shutil.rmtree(doc/"cache")
+        restored = work / "restored.quanta"
+        shutil.move(doc, restored)
+        doc = restored
         os.environ["QUANTA_DISABLE_INFERENCE"]="1"
         assert cli(binary,doc,"open")["head"]==head
         replay=mcp_render(args.bindir.resolve()/"quanta-mcp", doc, head)
@@ -117,37 +123,6 @@ def main():
         assert (w,h)==(256,320) and pixels==expected
         assert receipt["digest"]==hashlib.sha256(output.read_bytes()).hexdigest()
 
-        for recording in ("v1.0.1", "main-e6830b0"):
-            archive = fixture.parent / "historical" / recording
-            case = json.loads((archive / "cases.json").read_text())
-            historical = work / recording
-            shutil.copytree(archive / case["document"], historical)
-            relinked = cli(binary, historical, "open", source=str(fixture / "portrait.dng"), relink=True)
-            assert relinked["renderer_available"] and relinked["renderer_version"] == case["renderer_version"]
-            expected = case["expected"]
-            assert relinked["head"] == expected["head"]
-            replayed = mcp_render(args.bindir.resolve() / "quanta-mcp", historical, expected["head"])
-            assert replayed["pixel_digest"] == expected["pixel_digest"]
-            branch = cli(binary, historical, "render", revision=expected["branch"])
-            assert branch["pixel_digest"] == expected["branch_pixel_digest"]
-            migrated = cli(binary, historical, "migrate", base_revision=expected["head"])
-            assert migrated["report"]["baseline_pixel_digest"] == expected["pixel_digest"]
-            assert migrated["report"]["candidate_renderer_version"] == before["settings"]["renderer_version"]
-
-        legacy=os.environ.get("QUANTA_RENDERER_0_0_1")
-        if legacy:
-            historical=work/"old.quanta"
-            old_head=cli(legacy,historical,"open",source=str(fixture/"portrait.dng"))["head"]
-            old_pixels=cli(legacy,historical,"render",revision=old_head)["pixel_digest"]
-            backup=work/"old-backup.quanta"
-            shutil.copytree(historical,backup)
-            assert cli(binary,historical,"describe")["head"]==old_head
-            assert mcp_render(args.bindir.resolve()/"quanta-mcp",historical,old_head)["pixel_digest"]==old_pixels
-            migrated=cli(binary,historical,"migrate",base_revision=old_head)["revision"]["id"]
-            cli(binary,historical,"save",expected_head=old_head,revision=migrated)
-            cli(binary,historical,"save",expected_head=migrated,revision=old_head)
-            assert cli(binary,historical,"render",revision=old_head)["pixel_digest"]==old_pixels
-            assert cli(legacy,backup,"render",revision=old_head)["pixel_digest"]==old_pixels
         print(f"Installed CLI/MCP portrait passed. Pixel SHA-256 {replay['pixel_digest']}")
 
 

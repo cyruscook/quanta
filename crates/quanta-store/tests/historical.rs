@@ -19,7 +19,17 @@ fn historical_migration_preserves_head_and_assets_on_failure() {
     let document = temporary.path().join("portrait.quanta");
     fs::create_dir_all(document.join("blobs")).unwrap();
     let manifest_path = document.join("manifest.json");
-    fs::write(&manifest_path, &archived_manifest).unwrap();
+    let mut manifest: Value = serde_json::from_slice(&archived_manifest).unwrap();
+    manifest["version"] = quanta_store::MANIFEST_VERSION.into();
+    manifest["project_id"] = "a".repeat(64).into();
+    manifest["source"]
+        .as_object_mut()
+        .unwrap()
+        .remove("locator");
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let source_digest = manifest["source"]["identity"]["digest"].as_str().unwrap();
+    let source = fixtures.join(cases["source"].as_str().unwrap());
+    fs::copy(source, document.join("blobs").join(source_digest)).unwrap();
     let blob_digest = case["mask_digest"].as_str().unwrap();
     let blob_path = document.join("blobs").join(blob_digest);
     let blob = fs::read(archive.join("blobs").join(blob_digest)).unwrap();
@@ -43,15 +53,6 @@ fn historical_migration_preserves_head_and_assets_on_failure() {
             .parent,
         before.revision(&before.head).unwrap().parent
     );
-    assert_eq!(
-        store.verify_source().unwrap_err().code,
-        "source_unavailable"
-    );
-    let relocated = temporary.path().join("relocated.dng");
-    fs::copy(fixtures.join(cases["source"].as_str().unwrap()), &relocated).unwrap();
-    let relinked = store.relink(relocated).unwrap();
-    assert_eq!(relinked.identity, before.source.identity);
-    let before = store.read().unwrap();
     let before_bytes = fs::read(&manifest_path).unwrap();
 
     fs::remove_file(&blob_path).unwrap();

@@ -3,7 +3,6 @@ mod command;
 mod compare;
 mod discover;
 mod export;
-mod legacy;
 mod migration;
 mod requests;
 mod results;
@@ -23,9 +22,8 @@ use std::{
 };
 
 use quanta_core::{
-    Frame, LEGACY_RENDERER_VERSION, MaskKind, RENDERER_VERSION, Recipe, Revision, Source,
-    SourceIdentity, available_operations_for_renderer, operation_masks,
-    operation_schema_for_renderer, sha256,
+    Frame, MaskKind, RENDERER_VERSION, Recipe, Revision, Source, SourceIdentity,
+    available_operations_for_renderer, operation_masks, operation_schema_for_renderer, sha256,
 };
 use quanta_io::DecodedImage;
 use quanta_render::{
@@ -78,40 +76,23 @@ impl Service {
                 {
                     return Err(open_interpretation_error("interpretation"));
                 }
-                match (request.relink, request.source) {
-                    (true, Some(source)) => {
-                        let locator = canonical_source(&source)?;
-                        require_source_outside_managed_paths(store.root(), &locator)?;
-                        store.relink(locator)?;
-                    }
-                    (true, None) => {
-                        return Err(Error::new(
-                            "invalid_request",
-                            "Relinking requires the source path",
-                        )
-                        .field("source"));
-                    }
-                    (false, Some(source)) => {
-                        if canonical_source(&source)? != manifest.source.locator {
-                            return Err(Error::new(
-                                "relink_required",
-                                "Set relink to true to change the stored source locator",
-                            )
-                            .field("source"));
-                        }
-                    }
-                    (false, None) => {}
+                if request.source.is_some() {
+                    return Err(Error::new(
+                        "invalid_request",
+                        "A source path is only accepted when creating a project",
+                    )
+                    .field("source"));
                 }
-                store.verify_source()?;
+                store.read_source(&manifest.source)?;
                 store
             }
-            Err(error) if error.code == "document_not_found" && !request.relink => {
+            Err(error) if error.code == "document_not_found" => {
                 let source = request.source.ok_or(error)?;
-                let locator = canonical_source(&source)?;
+                let path = canonical_source(&source)?;
                 if let Ok(document) = request.document.canonicalize() {
-                    require_source_outside_managed_paths(&document, &locator)?;
+                    require_source_outside_managed_paths(&document, &path)?;
                 }
-                let bytes = read_source(&locator)?;
+                let bytes = read_source(&path)?;
                 let decoded =
                     quanta_io::decode(&bytes, request.plane, request.interpretation.as_deref())?;
                 let identity = SourceIdentity {
@@ -125,11 +106,10 @@ impl Service {
                     .extend(source_profile_digests(&decoded.info).map(str::to_owned));
                 let source = Source {
                     identity,
-                    locator,
                     interpretation_override: request.interpretation,
                     metadata: to_json(decoded.info)?,
                 };
-                Store::create(&request.document, source, recipe)?
+                Store::create(&request.document, source, &bytes, recipe)?
             }
             Err(error) => return Err(error),
         };
@@ -154,10 +134,10 @@ impl Service {
 
     pub fn apply(&self, request: ApplyRequest) -> Result<RevisionResult> {
         let store = Store::open(&request.document)?;
-        store.verify_source()?;
         let manifest = store.read()?;
+        store.read_source(&manifest.source)?;
         let recipe = &manifest.revision(&request.base_revision)?.recipe;
-        if recipe.renderer_version != RENDERER_VERSION && legacy::available(recipe) {
+        if recipe.renderer_version != RENDERER_VERSION && recipe.renderer_available() {
             return Err(Error::new(
                 "migration_required",
                 "Create a candidate with the active renderer before editing this historical revision",
@@ -179,7 +159,7 @@ impl Service {
 
     pub fn migrate(&self, request: MigrateRequest) -> Result<MigrateResult> {
         let store = Store::open(&request.document)?;
-        store.verify_source()?;
+        store.read_source(&store.read()?.source)?;
         let (revision, report) =
             store.with_migration(&request.base_revision, |manifest, candidate| {
                 quanta_render::validate_geometry(&candidate.recipe)?;
@@ -207,7 +187,7 @@ impl Service {
     pub fn mask(&self, request: MaskRequest) -> Result<MaskResult> {
         let store = Store::open(&request.document)?;
         let document = store.root().to_path_buf();
-        store.verify_source()?;
+        store.read_source(&store.read()?.source)?;
         let mask = store.transact(|manifest| {
             let frame = manifest.frame(&request.frame)?;
             validate_mask_geometry(manifest, frame, &request.geometry)?;
@@ -222,13 +202,7 @@ impl Service {
         let store = Store::open(&request.document)?;
         let document = store.root().to_path_buf();
         let manifest = store.read()?;
-        let rendered = legacy::render_revision(
-            &store,
-            &manifest,
-            &request.revision,
-            &request.settings,
-            None,
-        )?;
+        let rendered = render_revision(&store, &manifest, &request.revision, &request.settings)?;
         let pixels = artifacts::pixels(&document, &rendered)?;
         let preview = artifacts::output_preview(
             &document,
@@ -276,15 +250,6 @@ impl Service {
         let store = Store::open(&request.document)?;
         let document = store.root().to_path_buf();
         let manifest = store.read()?;
-        if !manifest
-            .revision(&request.revision)?
-            .recipe
-            .renderer_available()
-        {
-            let result = legacy::measure(&store, &manifest, &request)?;
-            persist_frame(&store, &result.frame, &request.settings)?;
-            return Ok(result);
-        }
         let context = RenderContext::load(
             &store,
             &manifest,
@@ -308,6 +273,16 @@ impl Service {
             measurement,
         })
     }
+}
+
+fn render_revision(
+    store: &Store,
+    manifest: &Manifest,
+    revision: &str,
+    settings: &RenderSpec,
+) -> Result<Rendered> {
+    let context = RenderContext::load(store, manifest, &[revision], settings, None)?;
+    context.render(manifest, revision, settings)
 }
 
 fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
@@ -345,14 +320,14 @@ fn open_interpretation_error(field: &str) -> Error {
     .field(field)
 }
 
-fn require_source_outside_managed_paths(document: &Path, locator: &Path) -> Result<()> {
-    if is_managed_path(document, locator) {
+fn require_source_outside_managed_paths(document: &Path, path: &Path) -> Result<()> {
+    if is_managed_path(document, path) {
         return Err(Error::new(
             "invalid_source",
             "The source overlaps files managed by the document store",
         )
         .field("source")
-        .detail("locator", locator.display().to_string()));
+        .detail("path", path.display().to_string()));
     }
     Ok(())
 }
@@ -387,7 +362,7 @@ fn source_io_error(error: std::io::Error, path: &Path) -> Error {
     };
     Error::new(code, error.to_string())
         .field("source")
-        .detail("locator", path.display().to_string())
+        .detail("path", path.display().to_string())
 }
 
 fn source_profile_digests(info: &quanta_io::ImageInfo) -> impl Iterator<Item = &str> {
@@ -408,39 +383,13 @@ fn describe_store(
         .clone();
     let renderer = revision.recipe.renderer_version.as_str();
     let builtin = revision.recipe.renderer_available();
-    let catalog_renderer = if builtin {
-        renderer
+    let operations = if builtin {
+        available_operations_for_renderer(manifest.source.identity.interpretation.domain, renderer)?
     } else {
-        LEGACY_RENDERER_VERSION
+        Vec::new()
     };
-    let qualify = |mut schema: quanta_core::OperationSchema| {
-        if !builtin {
-            schema.signal_contracts.clear();
-        }
-        schema
-    };
-    let operations = available_operations_for_renderer(
-        manifest.source.identity.interpretation.domain,
-        catalog_renderer,
-    )?
-    .into_iter()
-    .filter(|schema| legacy::supports_operation(&revision.recipe, schema))
-    .map(qualify)
-    .collect();
     let operation = operation
-        .map(|(kind, version)| {
-            let schema = operation_schema_for_renderer(kind, version, catalog_renderer)?;
-            if !legacy::supports_operation(&revision.recipe, &schema) {
-                return Err(Error::new(
-                    "unsupported_operation",
-                    "Operation is unavailable in the recorded renderer",
-                )
-                .field("operation")
-                .detail("type", kind)
-                .detail("required_renderer_version", renderer));
-            }
-            Ok(qualify(schema))
-        })
+        .map(|(kind, version)| operation_schema_for_renderer(kind, version, renderer))
         .transpose()?;
     let (models, model_discovery_error) = segment::discover_models();
     let resolved_plan = revision
@@ -453,7 +402,7 @@ fn describe_store(
         manifest_version: manifest.version,
         operations,
         renderer_version: revision.recipe.renderer_version.clone(),
-        renderer_available: legacy::available(&revision.recipe),
+        renderer_available: builtin,
         resolved_plan,
         revision,
         source: manifest.source,
@@ -536,8 +485,7 @@ impl RenderContext {
         {
             dependencies.add_mask(mask)?;
         }
-        let bytes = read_source(&manifest.source.locator)?;
-        store.verify_source_bytes(&bytes)?;
+        let bytes = store.read_source(&manifest.source)?;
         let decoded = quanta_io::decode(
             &bytes,
             Some(manifest.source.identity.plane),

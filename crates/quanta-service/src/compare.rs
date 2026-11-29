@@ -6,7 +6,7 @@ use quanta_store::Store;
 
 use crate::{
     AlignedPreviews, CompareMode, CompareRequest, CompareResult, RenderContext, Service, artifacts,
-    legacy, persist_frame,
+    persist_frame,
 };
 
 impl Service {
@@ -26,26 +26,15 @@ impl Service {
             .map(|id| manifest.frame(id))
             .transpose()?;
         let revisions = [&request.revision, &request.other_revision];
-        let (left, right) = if manifest.revision(revisions[0])?.recipe.renderer_available()
-            && manifest.revision(revisions[1])?.recipe.renderer_available()
-        {
-            let context = RenderContext::load(
-                &store,
-                &manifest,
-                &[revisions[0], revisions[1]],
-                &request.settings,
-                None,
-            )?;
-            (
-                context.render(&manifest, revisions[0], &request.settings)?,
-                context.render(&manifest, revisions[1], &request.settings)?,
-            )
-        } else {
-            (
-                legacy::render_revision(&store, &manifest, revisions[0], &request.settings, None)?,
-                legacy::render_revision(&store, &manifest, revisions[1], &request.settings, None)?,
-            )
-        };
+        let context = RenderContext::load(
+            &store,
+            &manifest,
+            &[revisions[0], revisions[1]],
+            &request.settings,
+            None,
+        )?;
+        let left = context.render(&manifest, revisions[0], &request.settings)?;
+        let right = context.render(&manifest, revisions[1], &request.settings)?;
         let compare = if left.settings.renderer_version == right.settings.renderer_version {
             quanta_render::compare
         } else {

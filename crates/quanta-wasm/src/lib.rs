@@ -534,7 +534,7 @@ fn parse_json<'a, T: Deserialize<'a>>(text: &'a str, field: &str) -> QResult<T> 
 
 fn parse_manifest(text: &str) -> QResult<Manifest> {
     let manifest: Manifest = parse_json(text, "manifest")?;
-    if manifest.version != 1 {
+    if manifest.version != quanta_core::MANIFEST_VERSION {
         return Err(Error::new(
             "unsupported_manifest",
             "The manifest version is unavailable",
@@ -602,7 +602,8 @@ mod tests {
         .unwrap();
         let candidate = Revision::new(Some(base.id.clone()), base.recipe.patch(&edits).unwrap());
         let mut manifest = json!({
-            "version": 1,
+            "version": quanta_core::MANIFEST_VERSION,
+            "project_id": "a".repeat(64),
             "head": candidate.id,
             "source": { "identity": source },
             "revisions": { (base.id.clone()): base, (candidate.id.clone()): candidate }
@@ -624,7 +625,10 @@ mod tests {
         let base = Revision::new(None, Recipe::new(source.clone()));
         let manifest = parse_manifest(
             &json!({
-                "version": 1, "head": base.id, "source": { "identity": source },
+                "version": quanta_core::MANIFEST_VERSION,
+                "project_id": "a".repeat(64),
+                "head": base.id,
+                "source": { "identity": source },
                 "revisions": { (base.id.clone()): base }
             })
             .to_string(),

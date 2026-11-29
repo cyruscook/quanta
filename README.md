@@ -1,6 +1,6 @@
 # Quanta
 
-Quanta develops one photograph at a time. A document directory holds its source fingerprint, edit history, saved head, and materialized masks. The command-line client and the MCP server call the same Rust service. Each edit names its base revision, so an agent can try several edits before saving one.
+Quanta develops one photograph at a time. A document directory holds the original image bytes, their fingerprint, edit history, saved head, and materialized masks. The command-line client and the MCP server call the same Rust service. Each edit names its base revision, so an agent can try several edits before saving one.
 
 ## Build and run
 
@@ -39,14 +39,14 @@ Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tool
 
 ## Install Quanta 3.4.0
 
-Download the archive and its SHA-256 sidecar for your platform.
+Download the archive and its SHA-256 sidecar for your platform. The archive name includes the release version.
 
 | Platform | Archive |
 | --- | --- |
-| macOS on Apple Silicon | `quanta-3.4.0-macos-arm64.tar.gz` |
-| Linux x86-64 | `quanta-3.4.0-linux-x86_64.tar.gz` |
+| macOS on Apple Silicon | `quanta-VERSION-macos-arm64.tar.gz` |
+| Linux x86-64 | `quanta-VERSION-linux-x86_64.tar.gz` |
 
-Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.4.0) · [Distribution and relinking](packaging/DISTRIBUTION.md)
+Verify the archive with `shasum -a 256 -c ARCHIVE.tar.gz.sha256` before extracting it. Run `./quanta --version` from the extracted directory to check the installation. Each archive includes the CLI, the stdio MCP server, and the corresponding vendored sources for offline builds with the pinned Rust toolchain. [Release downloads](https://github.com/cyruscook/quanta/releases) · [Distribution and relinking](packaging/DISTRIBUTION.md)
 
 For releases that include the [Quanta Agent Skill](skills/quanta/SKILL.md), copy the extracted `skills/quanta` directory into your agent client's skills directory.
 
@@ -54,7 +54,7 @@ Run `quanta --schemas` to discover the versioned command contracts. Run `describ
 
 ## Review edits in a browser
 
-Open your `.quanta` project folder in desktop Chrome or Edge, or import a snapshot. If the original JPEG or PNG lives outside the folder, select it when prompted. An agent can use `review-link` to open a particular project or revision and `label` to name a revision. The first time you follow a link, choose the matching local project. Project files and pixels stay on your device. [Quanta Viewer](https://cyruscook.github.io/quanta/)
+Open your `.quanta` project folder in desktop Chrome or Edge, or import a snapshot. The Viewer reads the embedded original directly from the project. An agent can use `review-link` to open a particular project or revision and `label` to name a revision. The first time you follow a link, choose the matching local project. Project files and pixels stay on your device. [Quanta Viewer](https://cyruscook.github.io/quanta/)
 
 Browse a parent’s children or open the full tree. Compare a candidate with its parent, the saved revision, or another baseline. Switch between the two images, place them side by side, or open the current image full screen. Scroll over a preview to zoom in and out.
 
@@ -62,11 +62,11 @@ Choose **Export image** to pick any retained revision and see its full-resolutio
 
 For a revision that needs a native preview, ask your agent to render that revision with the default sRGB profile and a `long_edge` such as 1600. Keep the document’s `cache` directory in a snapshot so the viewer can verify and display the preview. [Agent review workflow](skills/quanta/SKILL.md#review-a-candidate-with-someone)
 
-To run the viewer locally, download `quanta-3.4.0-viewer.zip` and its SHA-256 sidecar. Verify and extract the archive, then open `http://localhost:8080/`. [Release downloads](https://github.com/cyruscook/quanta/releases/tag/v3.4.0)
+To run the viewer locally, download the viewer archive and its SHA-256 sidecar from a matching release. Substitute the release version in the commands below. Verify and extract the archive, then open `http://localhost:8080/`. [Release downloads](https://github.com/cyruscook/quanta/releases)
 
 ```sh
-shasum -a 256 -c quanta-3.4.0-viewer.zip.sha256
-unzip quanta-3.4.0-viewer.zip
+shasum -a 256 -c quanta-VERSION-viewer.zip.sha256
+unzip quanta-VERSION-viewer.zip
 python3 -m http.server 8080 --bind 127.0.0.1 --directory viewer
 ```
 
@@ -91,7 +91,7 @@ Run `echo '{}' | quanta discover --json -` for photographic workflows. The `warm
 
 To revise an earlier edit, call `describe` with the revision you reviewed and copy the operation ID from `revision.recipe.operations`. Send `apply` with that same `base_revision` and a `set` edit for the node. The child keeps the later operations and runs them on the revised image. Use `insert`, `move`, or `remove` to change the order or membership of the pipeline. [Editing examples](skills/quanta/SKILL.md#revise-an-earlier-step)
 
-New documents use renderer 2.0.0. The resolved plan in `describe` shows the signal, conversions, operation order, mask dependencies and pixel grid at native resolution for sRGB delivery. Exposure and channel mixing work in linear light. RAW uses a versioned highlight shoulder and gamut mapping. Existing 1.x documents retain renderer 1.0.0 until you migrate a revision. [Color and delivery](docs/color.md) · [Compatibility](docs/compatibility.md)
+New documents use renderer 2.0.0. The resolved plan in `describe` shows the signal, conversions, operation order, mask dependencies and pixel grid at native resolution for sRGB delivery. Exposure and channel mixing work in linear light. RAW uses a versioned highlight shoulder and gamut mapping. [Color and delivery](docs/color.md) · [Compatibility](docs/compatibility.md)
 
 The manual product benchmark includes the five supplied photographs, original editing briefs and reference JPEGs. Fifteen additional photographic briefs exercise selective editing and follow-up requests on different sources, including RAW captures. [Manual benchmark](benchmarks/agentic-drive/README.md) · [2.0 editing results](benchmarks/agentic-drive/runs/2.0.0/README.md) · [RAW view comparisons](benchmarks/raw-view/README.md)
 
@@ -112,10 +112,10 @@ The bundled lens calibration covers the Canon EF-S 17–55 mm at 17 mm, f/2.8 an
 
 Source eligibility depends on the recording mode and layout as well as the camera name. The camera manifest records file digests, licenses, the reference decoder and the expected unsupported cases. [Color and output controls](docs/color.md) · [Geometry and lens calibration](docs/geometry.md) · [Camera corpus](tests/fixtures/raw/manifest.json) · [Model setup and validation](crates/quanta-ml/README.md)
 
-## Reopen, migrate and recover
+## Reopen and recover
 
-Keep source bytes and the document's permanent assets together in backups. Reopen a historical revision with the matching renderer installed. Explicit migration creates a candidate and reports pixel changes for review before saving. [Compatibility and historical renderer installation](docs/compatibility.md) · [Backup and recovery](docs/RECOVERY.md)
+Back up the project directory, including `manifest.json` and `blobs/`. Quanta 4.0 opens version-2 projects. Use an earlier Quanta release for a version-1 project, or import the original into a new project in 4.0. [Compatibility](docs/compatibility.md) · [Backup and recovery](docs/RECOVERY.md)
 
 ## Qualify a release
 
-Install the checksum-verified historical renderer and set `QUANTA_RENDERER_0_0_1` to its absolute path. Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The suite exercises both transports, historical replay, the large camera corpus, mask quality, encoded exports, parser limits and resource budgets. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
+Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The suite exercises both transports, portable project replay, the large camera corpus, mask quality, encoded exports, parser limits and resource budgets. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
