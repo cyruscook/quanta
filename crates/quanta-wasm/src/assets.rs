@@ -22,6 +22,40 @@ pub(super) struct Manifest {
     frames: BTreeMap<String, Frame>,
 }
 
+impl Manifest {
+    pub fn verified_revision(&self, id: &str) -> QResult<&Revision> {
+        let revision = self.revisions.get(id).ok_or_else(|| {
+            Error::new(
+                "revision_not_found",
+                "Revision is unavailable in this document",
+            )
+            .field("revision")
+            .detail("revision", id)
+        })?;
+        let canonical = Revision::new(revision.parent.clone(), revision.recipe.clone());
+        if canonical.id != id
+            || revision.id != id
+            || canonical.recipe_digest != revision.recipe_digest
+        {
+            return Err(Error::new(
+                "revision_digest_mismatch",
+                "Revision contents differ from their recorded identity",
+            )
+            .field("revision")
+            .detail("revision", id));
+        }
+        revision.recipe.require_renderer()?;
+        if revision.recipe.source != self.source.identity {
+            return Err(
+                Error::new("source_mismatch", "Revision belongs to a different source")
+                    .field("revision")
+                    .detail("revision", id),
+            );
+        }
+        Ok(revision)
+    }
+}
+
 pub(super) struct Dependencies<'a> {
     manifest: &'a Manifest,
     fingerprint: String,
@@ -72,35 +106,7 @@ impl<'a> Dependencies<'a> {
                     .detail("revision", id),
             );
         }
-        let revision = self.manifest.revisions.get(id).ok_or_else(|| {
-            Error::new(
-                "revision_not_found",
-                "Revision is unavailable in this document",
-            )
-            .field("revision")
-            .detail("revision", id)
-        })?;
-        let recipe = &revision.recipe;
-        let canonical = Revision::new(revision.parent.clone(), recipe.clone());
-        if canonical.id != id
-            || revision.id != id
-            || canonical.recipe_digest != revision.recipe_digest
-        {
-            return Err(Error::new(
-                "revision_digest_mismatch",
-                "Revision contents differ from their recorded identity",
-            )
-            .field("revision")
-            .detail("revision", id));
-        }
-        recipe.require_renderer()?;
-        if recipe.source != self.manifest.source.identity {
-            return Err(
-                Error::new("source_mismatch", "Revision belongs to a different source")
-                    .field("revision")
-                    .detail("revision", id),
-            );
-        }
+        let recipe = &self.manifest.verified_revision(id)?.recipe;
         if let Some(profile) = self.icc_digest {
             require_pin(recipe, id, profile)?;
         }

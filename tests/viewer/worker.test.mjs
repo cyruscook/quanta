@@ -43,6 +43,10 @@ export function decodePreview(bytes, width, height) {
   if (width !== 1 || height !== 1) throw Error('Unexpected preview grid');
   return new Uint8Array([bytes[0], 10, 20, 30]);
 }
+export function exportDimensions(raw, revision) {
+  if (!raw.includes('1.0')) throw Error('Original numeric spelling is required');
+  return JSON.stringify({ width: revision === 'bad-grid' ? 0 : 6000, height: 4000 });
+}
 `;
 
 async function workerFixture(t, { wasm = true } = {}) {
@@ -120,6 +124,17 @@ test('the worker transfers encoded full-image bytes independently of preview gri
   const invalid = await worker.send('export', { requestJson: '{"revision":"empty"}' });
   assert.equal(invalid.data.error.code, 'invalid_export');
   assert.deepEqual(worker.stats, { opens: 1, manifests: 0, frees: 2 });
+});
+
+test('the worker reports native dimensions from the original manifest without opening the source', async (t) => {
+  const worker = await workerFixture(t);
+  const manifestText = '{"a":1.0}';
+  const dimensions = await worker.send('exportDimensions', { manifestText, revision: 'selected' });
+  assert.deepEqual(dimensions.data.result, { width: 6000, height: 4000 });
+  assert.deepEqual(dimensions.transfer, []);
+  const invalid = await worker.send('exportDimensions', { manifestText, revision: 'bad-grid' });
+  assert.equal(invalid.data.error.code, 'invalid_export_dimensions');
+  assert.deepEqual(worker.stats, { opens: 0, manifests: 0, frees: 0 });
 });
 
 test('worker reports a missing WASM asset and rejects an invalid indexed PNG', async (t) => {

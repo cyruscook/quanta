@@ -400,11 +400,17 @@ async function verifyCopy(page, readClipboard, project) {
   assert.equal(await readClipboard(), project.selected);
 }
 
-async function verifyExport(page, project, options, directory) {
+async function verifyExport(page, project, options, directory, initialDimensions) {
+  const { revision = project.selected, ...encoding } = options;
   const { format, profile = 'srgb', bit_depth = 8, alpha_handling = 'auto',
-    compression = 'auto', metadata = 'color_only', jpeg_quality = 90 } = options;
+    compression = 'auto', metadata = 'color_only', jpeg_quality = 90 } = encoding;
   await page.locator('#show-export').click();
-  await matches(page, '#export-revision', project.selected.slice(0, 7));
+  const selector = page.locator('#export-revision-select');
+  assert.equal(await selector.inputValue(), project.selected);
+  if (revision !== project.selected) {
+    await matches(page, '#export-dimensions', `Full resolution.*${initialDimensions.width} × ${initialDimensions.height} px`);
+    await selector.selectOption(revision);
+  }
   await page.locator('#export-format').selectOption(format);
   if (format === 'tiff') await page.locator('#export-profile').selectOption(profile);
   if (profile === 'srgb' && format !== 'jpeg') await page.locator('#export-depth').selectOption(String(bit_depth));
@@ -412,17 +418,32 @@ async function verifyExport(page, project, options, directory) {
   if (format === 'jpeg') await page.locator('#export-quality').fill(String(jpeg_quality));
   else await page.locator('#export-compression').selectOption(compression);
   await page.locator('#export-metadata').selectOption(metadata);
+  const extension = { jpeg: 'jpg', png: 'png', tiff: 'tif' }[format];
+  const destination = join(directory, `native-${revision.slice(0, 7)}.${extension}`);
+  const native = cli(binary, 'export', { document: project.document, revision, destination, ...encoding });
+  await matches(page, '#export-dimensions', `Full resolution.*${native.frame.width} × ${native.frame.height} px`);
   const download = page.waitForEvent('download', { timeout });
   await page.locator('#download-export').click();
   const output = await download;
-  const extension = { jpeg: 'jpg', png: 'png', tiff: 'tif' }[format];
-  assert.match(output.suggestedFilename(), new RegExp(`-${project.selected.slice(0, 7)}\\.${extension}$`));
-  const destination = join(directory, `native-${format}.${extension}`);
-  const native = cli(binary, 'export', { document: project.document, revision: project.selected, destination, ...options });
+  assert.match(output.suggestedFilename(), new RegExp(`-${revision.slice(0, 7)}\\.${extension}$`));
   await matches(page, '#export-status', `Download started.*${native.frame.width} × ${native.frame.height}`);
   const actual = await readFile(await output.path());
   const expected = await readFile(destination);
   assert.ok(actual.equals(expected), 'Browser and native export bytes diverged for ' + format);
+  if (format === 'jpeg' || format === 'png') {
+    const dimensions = await page.evaluate(async ({ format, bytes }) => {
+      const image = new Image();
+      image.src = `data:image/${format};base64,${bytes}`;
+      await image.decode();
+      return { width: image.naturalWidth, height: image.naturalHeight };
+    }, { format, bytes: actual.toString('base64') });
+    assert.deepEqual(dimensions, { width: native.frame.width, height: native.frame.height });
+    if (format === 'jpeg') {
+      const preview = await page.locator(mainCanvas).evaluate(canvas => ({ width: canvas.width, height: canvas.height }));
+      assert.ok(preview.width < dimensions.width && preview.height < dimensions.height,
+        'The downloaded image must have more pixels than the displayed preview');
+    }
+  }
   await page.locator('#close-export').click();
   return { format, width: native.frame.width, height: native.frame.height, bytes: actual.length };
 }
@@ -583,6 +604,7 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     await verifyCopy(page, readClipboard, project);
     await page.locator('#view-a').click();
     await frame(page, project.saved);
+    await settledFit(page);
     const encodings = project.mask
       ? [{ format: 'png', bit_depth: 16, compression: 'high' },
         { format: 'tiff', profile: 'linear_srgb', bit_depth: 16, compression: 'deflate' }]
@@ -590,6 +612,15 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     metrics.exports = [];
     for (const encoding of encodings) {
       metrics.exports.push(await verifyExport(page, project, encoding, location));
+    }
+    if (project.changedGeometry) {
+      metrics.croppedExport = await verifyExport(page, project, {
+        format: 'png', revision: project.changedGeometry,
+      }, location, metrics.exports[0]);
+      assert.deepEqual({ width: metrics.croppedExport.width, height: metrics.croppedExport.height },
+        { width: 240, height: 190 });
+      await matches(page, '#id-b', `^${project.selected.slice(0, 7)}$`);
+      await frame(page, project.saved);
     }
     await page.locator('#view-b').click();
     await frame(page, project.selected);
@@ -807,6 +838,9 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     await page.locator('#select-source').waitFor();
     await page.locator('#show-export').click();
     await matches(page, '#export-status', /Select the original photograph/);
+    const selector = page.locator('#export-revision-select');
+    assert.equal(await selector.inputValue(), project.saved);
+    await selector.selectOption(project.selected);
     assert.ok(await page.locator('#download-export').isDisabled());
     // Exercise the manual-copy path, which also keeps the full CLI request visible.
     await page.evaluate(() => {
@@ -817,9 +851,9 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     await request.waitFor();
     const [, json] = (await request.inputValue()).split('\n\n');
     assert.deepEqual(JSON.parse(json), {
-      document: basename(project.document), revision: project.saved, profile: 'srgb', format: 'png',
+      document: basename(project.document), revision: project.selected, profile: 'srgb', format: 'png',
       bit_depth: 8, alpha_handling: 'auto', compression: 'auto', metadata: 'color_only',
-      destination: 'png16-' + project.saved.slice(0, 7) + '.png',
+      destination: 'png16-' + project.selected.slice(0, 7) + '.png',
     });
     await page.locator('#close-export').click();
     await page.screenshot({ path: screenshot });

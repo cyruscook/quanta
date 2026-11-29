@@ -55,6 +55,12 @@ struct Receipt {
     pixel_digest: String,
 }
 
+#[derive(Serialize)]
+struct ExportDimensions {
+    width: u32,
+    height: u32,
+}
+
 /// Owns one verified, decoded source across sequential renders in the worker.
 #[wasm_bindgen]
 pub struct ViewerRenderer {
@@ -140,6 +146,24 @@ pub fn renderer_version() -> String {
     RENDERER_VERSION.into()
 }
 
+/// Read the revision's full output grid without opening its source or mask blobs.
+#[wasm_bindgen(js_name = exportDimensions)]
+pub fn export_dimensions(manifest_json: &str, revision: &str) -> Result<String, JsError> {
+    let dimensions = resolve_export_dimensions(manifest_json, revision).map_err(js_error)?;
+    serde_json::to_string(&dimensions)
+        .map_err(|error| js_error(Error::new("render_error", error.to_string())))
+}
+
+fn resolve_export_dimensions(manifest_json: &str, revision: &str) -> QResult<ExportDimensions> {
+    let manifest = parse_manifest(manifest_json)?;
+    let plan = manifest
+        .verified_revision(revision)?
+        .recipe
+        .resolve_plan()?;
+    let (width, height) = output_dimensions(&RenderSpec::default(), &plan.geometry)?;
+    Ok(ExportDimensions { width, height })
+}
+
 impl ViewerRenderer {
     fn open(source_json: &str, source_bytes: &[u8]) -> QResult<Self> {
         let source: ViewerSource = parse_json(source_json, "source")?;
@@ -192,18 +216,7 @@ impl ViewerRenderer {
     }
 
     fn read_manifest(&mut self, manifest_json: &str) -> QResult<()> {
-        let manifest: Manifest = parse_json(manifest_json, "manifest")?;
-        if manifest.version != 1 {
-            return Err(Error::new(
-                "unsupported_manifest",
-                "The manifest version is unavailable",
-            )
-            .field("version")
-            .detail("version", manifest.version));
-        }
-        if !manifest.revisions.contains_key(&manifest.head) {
-            return Err(Error::new("invalid_manifest", "Head revision is missing").field("head"));
-        }
+        let manifest = parse_manifest(manifest_json)?;
         if manifest.source.identity != self.source.identity
             || manifest.source.interpretation_override != self.source.interpretation_override
         {
@@ -509,10 +522,85 @@ fn parse_json<'a, T: Deserialize<'a>>(text: &'a str, field: &str) -> QResult<T> 
         .map_err(|error| Error::new("invalid_json", error.to_string()).field(field))
 }
 
+fn parse_manifest(text: &str) -> QResult<Manifest> {
+    let manifest: Manifest = parse_json(text, "manifest")?;
+    if manifest.version != 1 {
+        return Err(Error::new(
+            "unsupported_manifest",
+            "The manifest version is unavailable",
+        )
+        .field("version")
+        .detail("version", manifest.version));
+    }
+    if !manifest.revisions.contains_key(&manifest.head) {
+        return Err(Error::new("invalid_manifest", "Head revision is missing").field("head"));
+    }
+    Ok(manifest)
+}
+
 fn memory_limit(message: &str) -> Error {
     Error::new("viewer_memory_limit", message)
 }
 
 fn js_error(error: Error) -> JsError {
     JsError::new(&serde_json::to_string(&error).unwrap_or_else(|_| error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use quanta_core::{Alpha, Edit, InputDomain, Interpretation, Recipe, Revision};
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn resolves_full_export_grid_for_an_unavailable_native_source() {
+        let source = SourceIdentity {
+            digest: "01".repeat(32),
+            plane: 0,
+            interpretation: Interpretation {
+                domain: InputDomain::DisplayReferred,
+                width: 7000,
+                height: 5000,
+                orientation: 6,
+                bit_depth: 16,
+                profile: "srgb-v1".into(),
+                transfer: Transfer::Srgb,
+                alpha: Alpha::Straight,
+                decoder: "tiff".into(),
+            },
+        };
+        let base = Revision::new(None, Recipe::new(source.clone()));
+        let edits: Vec<Edit> = serde_json::from_value(json!([
+            { "action": "insert", "node": {
+                "id": "masked-exposure", "type": "exposure", "version": 1,
+                "mask": "02".repeat(32), "params": { "ev": 0.25 }
+            }},
+            { "action": "insert", "node": {
+                "id": "crop", "type": "crop", "version": 1,
+                "params": { "x": 60, "y": 20, "width": 4200, "height": 6100 }
+            }},
+            { "action": "insert", "node": {
+                "id": "turn", "type": "rotate", "version": 1,
+                "params": { "degrees": 90 }
+            }}
+        ]))
+        .unwrap();
+        let candidate = Revision::new(Some(base.id.clone()), base.recipe.patch(&edits).unwrap());
+        let mut manifest = json!({
+            "version": 1,
+            "head": candidate.id,
+            "source": { "identity": source },
+            "revisions": { (base.id.clone()): base, (candidate.id.clone()): candidate }
+        });
+        let text = manifest.to_string();
+        let base_size = resolve_export_dimensions(&text, &base.id).unwrap();
+        assert_eq!((base_size.width, base_size.height), (5000, 7000));
+        let size = resolve_export_dimensions(&text, &candidate.id).unwrap();
+        assert_eq!((size.width, size.height), (6100, 4200));
+
+        manifest["revisions"][&candidate.id]["recipe_digest"] = json!("changed");
+        let error = resolve_export_dimensions(&manifest.to_string(), &candidate.id).err();
+        assert_eq!(error.unwrap().code, "revision_digest_mismatch");
+    }
 }

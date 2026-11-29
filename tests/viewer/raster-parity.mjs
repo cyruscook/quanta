@@ -86,6 +86,10 @@ async function checkRemoval() {
   const encoding = { format: 'png' };
   const exported = cli(binary, 'export', { document, revision: revision.id, destination, ...encoding });
   const manifest = await readFile(join(document, 'manifest.json'), 'utf8');
+  assert.deepEqual(JSON.parse(browser.exportDimensions(manifest, revision.id)), {
+    width: exported.frame.width,
+    height: exported.frame.height,
+  });
   const renderer = new browser.ViewerRenderer(JSON.stringify(JSON.parse(manifest).source), original);
   try {
     renderer.setManifest(manifest);

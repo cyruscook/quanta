@@ -222,6 +222,8 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .dialog-heading { display: flex; justify-content: space-between; align-items: center; }
 dialog h3 { margin-top: 12px; font-size: 13px; }
 dialog p { color: var(--muted); margin-top: 4px; }
+.export-revision { display: grid; gap: 4px; margin-top: 14px; }
+.export-revision select { min-width: 0; }
 .export-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));

@@ -43,6 +43,9 @@ function fakeWorker(t, { failRender, needBlob = false } = {}) {
               },
             };
           }
+        } else if (type === 'exportDimensions') {
+          calls.push({ type, ...input });
+          response.result = { width: 8192, height: 600 };
         } else if (type === 'export') {
           const request = JSON.parse(input.requestJson);
           calls.push(request);
@@ -216,6 +219,46 @@ test('export uses the requested output options and dependencies without the disp
   client.setProject(projectFixture({ state: 'missing' }));
   await assert.rejects(client.exportImage(A, options), { code: 'source_missing' });
   assert.equal(worker.calls.includes('preview'), false);
+});
+
+test('export dimensions are requested for the retained revision without reading its source or dependencies', async (t) => {
+  const worker = fakeWorker(t);
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const project = projectFixture({ state: 'missing' });
+  client.setProject(project);
+
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(client.exportDimensions(A, { signal: controller.signal }), { name: 'AbortError' });
+  await assert.rejects(client.exportDimensions(MASK), { code: 'revision_not_found' });
+  assert.deepEqual(await client.exportDimensions(B), { width: 8192, height: 600 });
+  assert.deepEqual(worker.calls, [{ type: 'exportDimensions', manifestText: project.manifestText, revision: B }]);
+});
+
+test('cancelling an export awaiting a dependency releases the preview queue immediately', async (t) => {
+  const worker = fakeWorker(t, { needBlob: true });
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const started = Promise.withResolvers();
+  const dependency = Promise.withResolvers();
+  client.setProject(projectFixture({ readBlob: () => {
+    started.resolve();
+    return dependency.promise;
+  } }));
+
+  const controller = new AbortController();
+  const options = { profile: 'srgb', encoding: { format: 'png', bit_depth: 8 } };
+  const cancelled = assert.rejects(client.exportImage(B, options, { signal: controller.signal }), { name: 'AbortError' });
+  await started.promise;
+  const display = client.render(C);
+  controller.abort();
+  await cancelled;
+  assert.equal((await display).receipt.frame.revision, C);
+  dependency.resolve(new ArrayBuffer(1));
+  await client.render(D);
+  assert.deepEqual(worker.calls, ['open', 'manifest', { revision: B, ...options }, C, D]);
+  assert.equal(worker.count(), 1);
 });
 
 test('canvas presentation requests and verifies sRGB pixels', (t) => {

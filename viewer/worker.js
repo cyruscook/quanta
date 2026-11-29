@@ -105,6 +105,16 @@ async function exportImage({ requestJson }) {
   }
 }
 
+async function exportDimensions({ manifestText, revision }) {
+  const { bindings } = await loadModule();
+  const { width, height } = JSON.parse(bindings.exportDimensions(manifestText, revision));
+  if (!Number.isSafeInteger(width) || width < 1 || width > 0xffff_ffff
+      || !Number.isSafeInteger(height) || height < 1 || height > 0xffff_ffff) {
+    throw renderError('invalid_export_dimensions', 'The renderer returned invalid full-image dimensions.');
+  }
+  return { width, height };
+}
+
 async function decodePreview({ previewBytes, width, height }) {
   const bytes = bytesWithin(previewBytes, MAX_BLOB_BYTES, 'invalid_preview',
     'The indexed native preview exceeds the browser input limit.');
@@ -148,6 +158,7 @@ const handlers = {
     'dependency_size_limit', 'A render dependency exceeds the 24 MB browser input limit.')),
   render: renderFrame,
   export: exportImage,
+  exportDimensions,
   preview: decodePreview,
 };
 
