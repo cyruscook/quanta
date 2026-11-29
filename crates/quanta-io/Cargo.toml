@@ -6,7 +6,8 @@ rust-version.workspace = true
 
 [features]
 default = ["native"]
-native = ["dep:rawler", "dep:same-file", "dep:schemars", "dep:serde_json", "dep:tempfile", "dep:tiff"]
+native = ["encoding", "dep:rawler", "dep:same-file", "dep:schemars", "dep:serde_json", "dep:tempfile"]
+encoding = ["dep:tiff"]
 
 [dependencies]
 image.workspace = true

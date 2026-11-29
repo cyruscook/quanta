@@ -32,7 +32,7 @@ impl ServerHandler for Quanta {
                 .iter()
                 .map(|command| {
                     Tool::new(
-                        format!("quanta_{}", command.name()),
+                        command.mcp_name(),
                         command.description(),
                         command.input_schema(),
                     )
@@ -47,10 +47,9 @@ impl ServerHandler for Quanta {
         request: CallToolRequestParams,
         _: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let command = request
-            .name
-            .strip_prefix("quanta_")
-            .and_then(|name| name.parse::<Command>().ok())
+        let command = Command::ALL
+            .into_iter()
+            .find(|command| command.mcp_name() == request.name)
             .ok_or_else(|| {
                 ErrorData::new(
                     ErrorCode::METHOD_NOT_FOUND,

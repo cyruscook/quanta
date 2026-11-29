@@ -1,7 +1,8 @@
 import { ProjectStorage } from "./storage.js";
 import { RenderClient, drawFrame } from "./render-client.js";
+import { readReviewLink } from "./review-link.js";
 import {
-  lineageIds, maskPixels, operationLabel, recipeChanges, revisionLineage,
+  maskPixels, operationLabel, recipeChanges, revisionLineage,
   revisionPrefixes, revisionSummary, sameGeometry,
 } from "./review.js";
 
@@ -11,16 +12,36 @@ const renderer = new RenderClient();
 const compact = matchMedia("(max-width: 760px)");
 const photo = byId("photo");
 const photoInner = byId("photo-inner");
+const fullscreenDialog = byId("fullscreen");
+const fullscreenStage = byId("fullscreen-stage");
+const comparisonPanes = Object.fromEntries(["a", "b"].map((side) => [side, {
+  area: byId(`comparison-area-${side}`),
+  photo: byId(`comparison-photo-${side}`),
+  message: `comparison-message-${side}`,
+}]));
+const fullscreenPane = {
+  area: byId("fullscreen-area"),
+  photo: byId("fullscreen-photo"),
+  message: "fullscreen-message",
+};
 const list = byId("revision-list");
 const folderSupported = typeof window.showDirectoryPicker === "function";
 const state = {
   project: null,
   storageStatus: { state: "empty" },
   actionError: null,
+  reviewLink: null,
+  reviewLinkError: null,
+  linkedRevisionMissing: false,
+  selectLinkedRevision: false,
   selected: null,
   baseline: null,
   side: "b",
-  lineage: false,
+  sideBySide: false,
+  fullscreenSide: null,
+  fullscreenPreview: null,
+  fullTree: false,
+  railParent: null,
   railOpen: !compact.matches,
   inspectorOpen: !compact.matches,
   clean: false,
@@ -28,7 +49,7 @@ const state = {
   mask: null,
   prefixes: new Map(),
   firstSeen: new Map(),
-  tree: { order: [], children: new Map() },
+  tree: revisionLineage({}),
   pair: null,
   visible: null,
   maskRequest: null,
@@ -37,6 +58,16 @@ const state = {
 let resizeTimer;
 let toastTimer;
 let railGeneration;
+let nativeFullscreen = false;
+let exportSession;
+const exportFormats = {
+  png: { type: "image/png", extension: "png", compression: ["auto", "none", "fast", "balanced", "high"] },
+  jpeg: { type: "image/jpeg", extension: "jpg", compression: ["auto"] },
+  tiff: { type: "image/tiff", extension: "tif", compression: ["auto", "none", "deflate"] },
+};
+const compressionLabels = {
+  auto: "Automatic", none: "Uncompressed", fast: "Fast", balanced: "Balanced", high: "High", deflate: "Deflate",
+};
 const thumbSlots = new Map();
 let watchedThumbs;
 
@@ -82,12 +113,13 @@ function canceledPicker(error) {
 }
 
 async function fileAction(action) {
+  const hash = location.hash;
   state.actionError = null;
   renderNotice();
   try {
     return await action();
   } catch (error) {
-    if (!canceledPicker(error) && state.storageStatus.error !== error) {
+    if (hash === location.hash && !canceledPicker(error) && state.storageStatus.error !== error) {
       state.actionError = error;
       renderNotice();
     }
@@ -95,18 +127,24 @@ async function fileAction(action) {
 }
 
 function renderNotice() {
-  const { project, storageStatus, actionError } = state;
+  const { project, storageStatus, actionError, reviewLink, reviewLinkError, linkedRevisionMissing } = state;
   const needsSource = project && project.source.state !== "ready";
   const permission = storageStatus.state === "permission";
   const stale = storageStatus.state === "stale";
-  if (permission) {
+  if (reviewLinkError) {
+    write("notice-message", errorMessage(reviewLinkError));
+  } else if (reviewLink && storageStatus.error?.code === "project_mismatch") {
+    write("notice-message", `This selection does not match ${reviewLink.name}. Choose the linked folder or a snapshot of it.`);
+  } else if (permission) {
     write("notice-message", `Folder access needs to be restored. ${project ? "Showing the last readable project." : "Reconnect or import a snapshot."}`);
   } else if (actionError) {
     write("notice-message", errorMessage(actionError));
   } else if (stale || storageStatus.state === "error") {
-    write("notice-message", stale
+    write("notice-message", stale && project
       ? `Could not read a coherent update. Showing the last readable project. ${errorMessage(storageStatus.error)}`
       : errorMessage(storageStatus.error));
+  } else if (linkedRevisionMissing) {
+    write("notice-message", `This copy of ${reviewLink.name} does not contain revision ${reviewLink.revision.slice(0, 12)}. Open an updated folder or import a newer snapshot.`);
   } else if (needsSource) {
     const source = project.source;
     let message = `Select the original source${source.name ? ` (${source.name})` : ""} to render this project.`;
@@ -117,24 +155,44 @@ function renderNotice() {
     }
     write("notice-message", message);
   }
-  show("notice", permission || actionError || stale || storageStatus.state === "error" || needsSource);
-  show("reconnect", permission && folderSupported);
+  const waitingForLink = reviewLink && !project;
+  const showNotice = reviewLinkError || permission || actionError || stale || storageStatus.state === "error"
+    || needsSource || linkedRevisionMissing;
+  if (!showNotice && waitingForLink) write("notice-message", "The linked project opens from files on this device.");
+  show("notice", showNotice || waitingForLink);
+  show("reconnect", !reviewLinkError && permission && folderSupported);
   show("select-source", needsSource);
+  show("clear-review-link", reviewLinkError || (reviewLink && (waitingForLink || showNotice)));
 }
 
 function renderTop() {
   const project = state.project;
   show("project-context", project);
+  show("show-export", project && state.selected);
+  if (exportSession) {
+    if (exportSession.project.key !== project?.key) closeExport();
+    else updateExportControls();
+  }
   show("open-folder", project && folderSupported);
   show("import-snapshot", project && project.mode === "live");
-  show("refresh", project);
+  show("refresh", project || (state.linkedRevisionMissing && storage.project?.mode === "live"));
   show("welcome", !project);
   show("workspace", project);
+  show("welcome-open", !state.reviewLinkError && folderSupported);
+  show("welcome-import", !state.reviewLinkError);
   if (project) {
     write("project-name", project.name);
     byId("project-name").title = project.name;
     write("project-mode", project.mode === "live" ? "Live folder" : "Snapshot");
     write("refresh", project.mode === "live" ? "Refresh" : "Reimport");
+  } else {
+    write("refresh", "Refresh");
+    write("welcome-title", state.reviewLinkError ? "Review link unavailable"
+      : state.reviewLink ? "Open linked project" : "Review a photograph");
+    write("welcome-description", state.reviewLinkError ? "Ask your agent for a new review link."
+      : state.reviewLink ? (folderSupported ? `Choose ${state.reviewLink.name} or import its snapshot.`
+        : `Import a snapshot of ${state.reviewLink.name}.`)
+      : "Open a local .quanta project to compare the saved photograph with its retained revisions.");
   }
   renderNotice();
 }
@@ -143,10 +201,36 @@ function availableRevisions() {
   return state.project?.manifest.revisions ?? {};
 }
 
+function parentRevision(id) {
+  return availableRevisions()[id]?.parent ?? null;
+}
+
 function useProject(project, status) {
   const previous = state.project;
+  const { reviewLink, reviewLinkError } = state;
   state.storageStatus = status;
+  const matches = !reviewLink || project?.manifest.project_id === reviewLink.projectId;
+  state.linkedRevisionMissing = Boolean(matches && reviewLink?.revision
+    && !Object.hasOwn(project.manifest.revisions, reviewLink.revision));
+  if (reviewLinkError || !matches || state.linkedRevisionMissing) {
+    if (previous) {
+      state.project = null;
+      state.selected = null;
+      state.baseline = null;
+      if (state.fullscreenSide) closeFullscreen();
+      clearPair();
+      renderer.setProject(null);
+      railGeneration?.abort();
+      watchedThumbs?.disconnect();
+      write("update-status", "");
+    }
+    renderTop();
+    return;
+  }
+  const linkedSelection = project && state.selectLinkedRevision && (reviewLink.revision ?? project.manifest.head);
+  if (linkedSelection) state.selectLinkedRevision = false;
   if (!project || previous === project) {
+    if (linkedSelection) selectRevision(linkedSelection, false, true);
     renderTop();
     renderVisible();
     return;
@@ -158,7 +242,7 @@ function useProject(project, status) {
   const { revisions, head } = project.manifest;
   const identifiers = Object.keys(revisions);
   const historyChanged = manifestChanged && (identifiers.length !== Object.keys(oldRevisions).length
-    || identifiers.some((id) => !oldRevisions[id]));
+    || identifiers.some((id) => !oldRevisions[id] || oldRevisions[id].parent !== revisions[id].parent));
   const sourceChanged = previous?.source.state !== project.source.state;
 
   state.project = project;
@@ -170,14 +254,18 @@ function useProject(project, status) {
   }
   if (!sameProject || !revisions[state.selected]) {
     clearPair();
-    state.selected = head;
-    state.baseline = revisions[head].parent;
+    if (!sameProject) state.sideBySide = false;
+    state.selected = linkedSelection || head;
+    state.railParent = parentRevision(state.selected);
+    state.baseline = parentRevision(state.selected);
     state.side = "b";
     state.mask = null;
   } else if (!revisions[state.baseline]) {
     if (state.baseline) state.baseline = revisions[state.selected].parent;
     if (!state.baseline) state.side = "b";
   }
+
+  if (state.railParent && !revisions[state.railParent]) state.railParent = parentRevision(state.selected);
 
   if (sameProject && manifestChanged) {
     const added = identifiers.filter((id) => !oldRevisions[id]);
@@ -198,8 +286,9 @@ function useProject(project, status) {
     renderReviewControls();
     renderInspector();
   }
-  if (!sameProject || historyChanged || sourceChanged) buildRail();
-  else if (manifestChanged) updateRail();
+  if (!sameProject || historyChanged || sourceChanged) buildRail(!sameProject);
+  else if (manifestChanged) updateRail(true);
+  if (sameProject && linkedSelection) selectRevision(linkedSelection, false, true);
   if (!sameProject) state.longEdge = fitEdge();
   else if (sourceChanged) state.longEdge = Math.max(state.longEdge, fitEdge());
   if (sameProject && state.pair?.settled && Object.keys(state.pair.errors).length) {
@@ -210,6 +299,21 @@ function useProject(project, status) {
   renderVisible();
 }
 
+function syncReviewLink() {
+  state.reviewLinkError = null;
+  state.actionError = null;
+  try {
+    state.reviewLink = readReviewLink(location.hash);
+  } catch (error) {
+    state.reviewLink = null;
+    state.reviewLinkError = error;
+  }
+  state.selectLinkedRevision = Boolean(state.reviewLink);
+  storage.setReviewTarget(state.reviewLink);
+  useProject(storage.project, storage.status);
+  if (!state.reviewLinkError && !state.project) void fileAction(() => storage.restoreFolder());
+}
+
 function placeholder(message) {
   const node = make("span", "revision-placeholder", "—");
   node.title = message;
@@ -217,15 +321,43 @@ function placeholder(message) {
 }
 
 function railIds() {
-  if (!state.lineage) return state.tree.order;
-  const included = lineageIds(state.project.manifest, state.selected, state.tree.children);
-  if (state.baseline) included.add(state.baseline);
-  included.add(state.project.manifest.head);
-  return state.tree.order.filter(({ id }) => included.has(id));
+  return state.fullTree
+    ? state.tree.order
+    : (state.tree.children.get(state.railParent) ?? []).map((id) => ({ id, depth: 0 }));
 }
 
-function updateRail() {
+function revisionButton(id, control = ".revision-select") {
+  return list.querySelector(`[data-revision="${CSS.escape(id)}"] ${control}`);
+}
+
+function updateRailContext() {
+  const parent = state.fullTree ? null : availableRevisions()[state.railParent];
+  pressed("all-revisions", state.fullTree);
+  pressed("revision-level", !state.fullTree);
+  show("rail-navigation", parent);
+  show("revision-level-parent", parent);
+  // The Up button already returns to roots from the first level.
+  show("revision-roots", parent?.parent);
+  write("rail-level-heading", state.fullTree ? "All retained revisions" : parent ? "Children of" : "Root revisions");
+  list.setAttribute("aria-labelledby", parent ? "rail-level-heading rail-parent-name rail-parent-id" : "rail-level-heading");
+  write("revision-count", String(state.tree.order.length));
+  const count = list.children.length;
+  const level = parent ? `Level ${state.tree.depths.get(parent.id) + 2} · ` : "";
+  write("rail-level-status", `${level}${count} ${count === 1 ? "revision" : "revisions"}`);
+  if (parent) {
+    const name = revisionSummary(parent, availableRevisions());
+    const button = byId("revision-level-parent");
+    write("rail-parent-name", name);
+    write("rail-parent-id", prefix(parent.id));
+    button.title = `View ${name} (${parent.id})`;
+    button.setAttribute("aria-label", `View ${name} (${prefix(parent.id)})`);
+    button.setAttribute("aria-current", String(parent.id === state.selected));
+  }
+}
+
+function updateRail(refreshSummaries = false) {
   const head = state.project.manifest.head;
+  const revisions = availableRevisions();
   for (const card of list.children) {
     const id = card.dataset.revision;
     const saved = id === head;
@@ -233,14 +365,29 @@ function updateRail() {
     const tags = [viewed ? "Viewed" : "", saved ? "Saved" : ""].filter(Boolean).join(" · ");
     card.setAttribute("aria-current", String(viewed));
     card.querySelector(".revision-select").setAttribute("aria-current", String(viewed));
+    if (refreshSummaries) {
+      const summary = revisionSummary(revisions[id], revisions);
+      const summaryElement = card.querySelector(".revision-summary");
+      if (summaryElement.textContent !== summary) summaryElement.textContent = summary;
+      const descend = card.querySelector(".revision-descend");
+      if (descend) {
+        const count = state.tree.descendants.get(id);
+        const label = `Browse children of ${summary} (${prefix(id)}), ${count} ${count === 1 ? "descendant" : "descendants"}`;
+        descend.setAttribute("aria-label", label);
+        descend.title = label;
+      }
+    }
     card.querySelector(".revision-tags").textContent = tags;
   }
+  updateRailContext();
 }
 
-function buildRail() {
-  const focusedRevision = document.activeElement?.closest(".revision-card")?.dataset.revision;
-  const focusedCopy = document.activeElement?.classList.contains("copy");
-  const top = list.scrollTop;
+function buildRail(resetScroll = false) {
+  const active = document.activeElement;
+  const focusedRevision = active?.closest(".revision-card")?.dataset.revision;
+  const focusedControl = active?.classList.contains("copy") ? ".copy"
+    : active?.classList.contains("revision-descend") ? ".revision-descend" : ".revision-select";
+  const top = resetScroll ? 0 : list.scrollTop;
   railGeneration?.abort();
   railGeneration = new AbortController();
   watchedThumbs?.disconnect();
@@ -269,7 +416,7 @@ function buildRail() {
     const revision = revisions[id];
     const card = make("li", "revision-card");
     card.dataset.revision = id;
-    card.style.setProperty("--indent", `${Math.min(3, depth) * 4}px`);
+    card.style.setProperty("--indent", `${Math.min(6, depth) * 7}px`);
 
     const select = make("button", "revision-select");
     select.type = "button";
@@ -279,11 +426,13 @@ function buildRail() {
     thumb.setAttribute("aria-hidden", "true");
     thumb.append(placeholder("Preview"));
     const rowText = make("span", "revision-text");
-    rowText.append(make("span", "revision-summary", revisionSummary(revision, revisions)));
+    rowText.append(make("span", "revision-summary"));
     const ref = make("code", "revision-reference", prefix(id));
     ref.title = id;
     rowText.append(ref);
-    if (revision.parent) rowText.append(make("span", "revision-parent", `Parent ${prefix(revision.parent)}`));
+    if (state.fullTree && revision.parent) {
+      rowText.append(make("span", "revision-parent", `Parent ${prefix(revision.parent)}`));
+    }
     rowText.append(make("span", "revision-tags"));
     if (state.firstSeen.has(id)) {
       const firstSeen = new Date(state.firstSeen.get(id));
@@ -298,18 +447,31 @@ function buildRail() {
     copy.title = label;
     copy.append(make("span", "copy-symbol"));
     copy.addEventListener("click", () => copyRevision(id));
-    card.append(select, copy);
+    const actions = make("div", "revision-actions");
+    actions.append(copy);
+    const descendants = state.tree.descendants.get(id);
+    if (descendants) {
+      const descend = make("button", "revision-descend");
+      descend.type = "button";
+      descend.textContent = `${descendants} ›`;
+      descend.setAttribute("aria-controls", list.id);
+      descend.addEventListener("click", () => browseLevel(id));
+      actions.append(descend);
+    }
+    card.append(select, actions);
     fragment.append(card);
     thumbSlots.set(id, { id, element: thumb, done: false });
   }
   list.replaceChildren(fragment);
   list.scrollTop = top;
   for (const { element } of thumbSlots.values()) watchedThumbs.observe(element);
-  write("revision-count", String(state.tree.order.length));
-  updateRail();
-  if (focusedRevision) {
-    const card = list.querySelector(`[data-revision="${CSS.escape(focusedRevision)}"]`);
-    card?.querySelector(focusedCopy ? ".copy" : ".revision-select")?.focus({ preventScroll: true });
+  updateRail(true);
+  if (focusedRevision && !resetScroll) {
+    const focus = revisionButton(focusedRevision, focusedControl)
+      ?? revisionButton(focusedRevision) ?? byId("rail-level-heading");
+    focus.focus({ preventScroll: true });
+  } else if (active?.closest(".rail-context") && active.closest("[hidden]")) {
+    byId("rail-level-heading").focus({ preventScroll: true });
   }
 }
 
@@ -380,23 +542,40 @@ function installThumbnail(record, canvas, frame) {
   record.done = true;
 }
 
-function selectRevision(id, focus = false) {
-  if (id !== state.selected) {
+function browseLevel(parent, focusId) {
+  state.fullTree = false;
+  state.railParent = parent;
+  buildRail(true);
+  const focus = (focusId ? revisionButton(focusId) : null) ?? list.querySelector(".revision-select");
+  (focus ?? byId("rail-level-heading")).focus();
+}
+
+function goUpLevel() {
+  if (state.railParent) browseLevel(parentRevision(state.railParent), state.railParent);
+}
+
+function selectRevision(id, focus = false, reveal = false) {
+  const parent = parentRevision(id);
+  const changed = id !== state.selected;
+  const moveLevel = reveal && !state.fullTree && state.railParent !== parent;
+  const restoreFocus = moveLevel && list.contains(document.activeElement);
+  if (state.fullTree || moveLevel) state.railParent = parent;
+  if (changed) {
     state.selected = id;
-    state.baseline = availableRevisions()[id].parent;
+    state.baseline = parent;
     state.side = "b";
     hideMask();
-    if (state.lineage) buildRail();
-    else updateRail();
     renderReviewControls();
     renderInspector();
     requestPair();
-  } else {
+  } else if (!state.sideBySide) {
     switchSide("b");
   }
-  const button = list.querySelector(`[data-revision="${CSS.escape(id)}"] .revision-select`);
+  if (moveLevel) buildRail(true);
+  else if (changed) updateRail();
+  const button = revisionButton(id);
   button?.scrollIntoView({ block: "nearest" });
-  if (focus) button?.focus({ preventScroll: true });
+  if (focus || restoreFocus) button?.focus({ preventScroll: true });
 }
 
 function chooseBaseline(id) {
@@ -404,7 +583,6 @@ function chooseBaseline(id) {
   state.baseline = id || null;
   if (!state.baseline) state.side = "b";
   if (changed) {
-    if (state.lineage) buildRail();
     renderReviewControls();
     renderInspector();
     requestPair();
@@ -413,11 +591,31 @@ function chooseBaseline(id) {
 
 function switchSide(side) {
   if (side === "a" && !state.baseline) return;
-  if (side === state.side) return;
+  if (side === state.side && !state.sideBySide) return;
+  state.sideBySide = false;
   state.side = side;
   renderReviewControls();
   renderMaskControls();
   renderVisible();
+}
+
+function writeRevisionCaption(id, text, label) {
+  const labelId = `${id}-assigned`;
+  write(id, text);
+  write(labelId, label);
+  show(labelId, Boolean(label));
+  byId(labelId).title = label;
+}
+
+function renderRevisionReference(side, role, revision) {
+  const label = revision?.label?.trim() ?? "";
+  const reference = revision ? prefix(revision.id) : "—";
+  writeRevisionCaption(`name-${side}`, role, label);
+  write(`id-${side}`, reference);
+  byId(`id-${side}`).title = revision?.id ?? "";
+  byId(`view-${side}`).setAttribute("aria-label", [
+    side.toUpperCase(), role, label, revision ? `revision ${reference}` : "",
+  ].filter(Boolean).join(", "));
 }
 
 function renderReviewControls() {
@@ -429,16 +627,15 @@ function renderReviewControls() {
   const isParent = Boolean(baseline && baseline.id === selected.parent);
   const isSaved = baseline?.id === head;
   const baselineText = [isParent ? "Parent" : "", isSaved ? "Saved" : ""].filter(Boolean).join(" / ");
-  write("name-a", baselineText || (baseline ? "Baseline" : "No baseline"));
-  write("name-b", selected.id === head ? "Selected · Saved" : "Selected");
-  write("id-a", baseline ? prefix(baseline.id) : "—");
-  write("id-b", prefix(selected.id));
-  byId("id-a").title = baseline?.id ?? "";
-  byId("id-b").title = selected.id;
+  renderRevisionReference("a", baselineText || (baseline ? "Baseline" : "No baseline"), baseline);
+  renderRevisionReference("b", selected.id === head ? "Selected · Saved" : "Selected", selected);
   byId("view-a").disabled = !baseline;
   byId("copy-a").disabled = !baseline;
-  pressed("view-a", state.side === "a");
-  pressed("view-b", state.side === "b");
+  if (!baseline) state.sideBySide = false;
+  byId("side-by-side").disabled = !baseline;
+  pressed("side-by-side", state.sideBySide);
+  pressed("view-a", !state.sideBySide && state.side === "a");
+  pressed("view-b", !state.sideBySide && state.side === "b");
   byId("compare-parent").disabled = !selected.parent;
   byId("compare-saved").disabled = selected.id === head;
   pressed("compare-parent", isParent);
@@ -453,8 +650,6 @@ function renderReviewControls() {
   other.options[0].disabled = true;
   other.value = state.baseline && !isParent && !isSaved ? state.baseline : "";
   other.disabled = options.length <= 1;
-  pressed("all-revisions", !state.lineage);
-  pressed("lineage", state.lineage);
 }
 
 function formatValue(value) {
@@ -552,7 +747,8 @@ function clearMask() {
 function updateMask() {
   const current = state.visible;
   const activeId = state.side === "a" ? state.baseline : state.selected;
-  if (!state.mask || state.clean || !current || current.id !== activeId || current !== state.pair?.slots[state.side]) {
+  if (!state.mask || state.clean || state.sideBySide || state.fullscreenSide || !current
+      || current.id !== activeId || current !== state.pair?.slots[state.side]) {
     if (state.maskRequest) clearMask();
     return;
   }
@@ -580,7 +776,7 @@ function updateMask() {
 
 function paintMask() {
   const frame = state.maskRequest?.frame;
-  if (!frame || state.clean) return;
+  if (!frame || state.clean || state.sideBySide || state.fullscreenSide) return;
   const mode = byId("mask-style").value;
   const opacity = Number(byId("mask-opacity").value) / 100;
   let canvas = photo.querySelector("[data-overlay]");
@@ -606,8 +802,24 @@ function clearPair() {
   state.pair = null;
   state.visible = null;
   clearMask();
+  clearFullscreenPreview();
   photo.replaceChildren();
   photo.hidden = true;
+  for (const pane of [...Object.values(comparisonPanes), fullscreenPane]) {
+    pane.photo.replaceChildren();
+    pane.photo.hidden = true;
+  }
+}
+
+function previewSlot(id, longEdge, frame) {
+  const canvas = make("canvas");
+  canvas.dataset.preview = "";
+  canvas.dataset.revision = id;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
+  drawFrame(canvas, frame);
+  const { width, height, receipt, source, reduced, fallbackReason } = frame;
+  return { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason }, longEdge };
 }
 
 function requestPair(force = false) {
@@ -643,18 +855,12 @@ function requestPair(force = false) {
     try {
       const frame = await renderer.render(id, { long_edge: longEdge }, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      const canvas = make("canvas");
-      canvas.dataset.preview = "";
-      canvas.dataset.revision = id;
-      canvas.setAttribute("role", "img");
-      canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
-      drawFrame(canvas, frame);
-      const { width, height, receipt, source, reduced, fallbackReason } = frame;
-      pair.slots[side] = { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason }, longEdge };
+      const slot = previewSlot(id, longEdge, frame);
+      pair.slots[side] = slot;
       const thumb = thumbSlots.get(id);
       if (thumb?.active && !thumb.done) {
         try {
-          thumbnailFromPreview(thumb, canvas, frame);
+          thumbnailFromPreview(thumb, slot.canvas, frame);
           thumb.active.abort();
         } catch {
           // Keep the worker thumbnail request if the browser could not resize the display canvas.
@@ -674,72 +880,165 @@ function requestPair(force = false) {
   });
 }
 
-function fitPhoto() {
-  const frame = state.visible?.frame;
+function fitPhoto(element, area, frame) {
   if (!frame) return;
-  const fit = Math.min(photoInner.clientWidth / frame.width, photoInner.clientHeight / frame.height);
+  const fit = Math.min(area.clientWidth / frame.width, area.clientHeight / frame.height);
   if (fit <= 0) return;
-  photo.style.width = `${frame.width * fit}px`;
-  photo.style.height = `${frame.height * fit}px`;
+  element.style.width = `${frame.width * fit}px`;
+  element.style.height = `${frame.height * fit}px`;
+}
+
+function previewFailure(id, failure) {
+  if (!failure) return "";
+  const details = failure.details;
+  return [`Preview unavailable for ${prefix(id)}.`, errorMessage(failure),
+    details?.digest ? `Dependency ${details.digest.slice(0, 12)}.` : "", details?.preview_message,
+  ].filter(Boolean).join(" ");
+}
+
+function describePreview({ frame, id }) {
+  const rendererVersion = frame.receipt?.settings?.renderer_version;
+  const source = frame.source === "native" ? "Native preview" : "Browser preview";
+  return [
+    `${prefix(id)} · ${frame.width} × ${frame.height}`,
+    rendererVersion ? `Renderer ${rendererVersion}` : "",
+    source,
+    frame.reduced ? "Reduced resolution" : "",
+    frame.fallbackReason?.message ?? "",
+  ].filter(Boolean).join(" · ");
+}
+
+function renderImagePane(pane, side, slots) {
+  const id = side === "a" ? state.baseline : state.selected;
+  const candidate = slots?.[side];
+  const slot = candidate?.id === id ? candidate : null;
+  const failure = slot ? null : state.pair?.errors[side];
+  const loading = !state.pair?.settled && !failure && !slot;
+  const message = previewFailure(id, failure) || (loading ? `Rendering ${prefix(id)}…` : "");
+  if (slot) {
+    slot.canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
+    if (pane.photo.firstChild !== slot.canvas) pane.photo.replaceChildren(slot.canvas);
+    pane.photo.hidden = false;
+    fitPhoto(pane.photo, pane.area, slot.frame);
+  } else {
+    pane.photo.replaceChildren();
+    pane.photo.hidden = true;
+  }
+  write(pane.message, message);
+  show(pane.message, Boolean(message));
+  return { slot, failure, loading, message };
+}
+
+function updatePreviewStatus(text, status, revision = "") {
+  const previewStatus = byId("preview-status");
+  previewStatus.dataset.previewRevision = revision;
+  previewStatus.dataset.state = status;
+  previewStatus.title = text;
+  write("preview-status", text);
+}
+
+function renderComparison(slots, stale) {
+  const parts = [];
+  let loading = false;
+  let failure = false;
+  for (const side of Object.keys(comparisonPanes)) {
+    renderPaneCaption(`comparison-caption-${side}`, side);
+  }
+  for (const [side, pane] of Object.entries(comparisonPanes)) {
+    const key = side.toUpperCase();
+    const result = renderImagePane(pane, side, slots);
+    parts.push(`${key} · ${result.slot ? describePreview(result.slot) : result.message}`);
+    loading ||= result.loading;
+    failure ||= Boolean(result.failure);
+  }
+  updatePreviewStatus(parts.join(" / "), failure ? "error" : loading ? "loading" : stale ? "stale" : "ready");
+}
+
+function renderPaneCaption(id, side) {
+  const role = byId(`name-${side}`).textContent;
+  const reference = byId(`id-${side}`).textContent;
+  const label = byId(`name-${side}-assigned`).textContent;
+  writeRevisionCaption(id, `${side.toUpperCase()} · ${role} · ${reference}`, label);
+}
+
+function fullscreenSide() {
+  return state.fullscreenSide === "a" && state.baseline ? "a" : "b";
 }
 
 function renderVisible() {
-  const activeId = state.side === "a" ? state.baseline : state.selected;
-  if (!activeId) return;
   const { pair, side, storageStatus } = state;
+  const activeId = side === "a" ? state.baseline : state.selected;
+  if (!activeId) return;
+  const slots = pair?.refit && !pair.settled ? pair.refit : pair?.slots;
+  if (state.fullscreenSide) {
+    const viewingSide = fullscreenSide();
+    renderPaneCaption("fullscreen-caption", viewingSide);
+    const preview = state.fullscreenPreview?.slot;
+    const revision = viewingSide === "a" ? state.baseline : state.selected;
+    const fullscreenSlots = preview?.id === revision ? { [viewingSide]: preview } : slots;
+    renderImagePane(fullscreenPane, viewingSide, fullscreenSlots);
+    return;
+  }
+
+  const stale = ["permission", "stale"].includes(storageStatus.state);
+  const compare = state.sideBySide && !state.clean;
+  if (!compare && !byId("comparison-photos").hidden) {
+    for (const { photo } of Object.values(comparisonPanes)) {
+      photo.replaceChildren();
+      photo.hidden = true;
+    }
+  }
+  show("comparison-photos", compare);
+  show("photo-inner", !compare);
+  if (compare) {
+    show("preview-message", false);
+    renderComparison(slots, stale);
+    renderComparisonGeometry(pair, slots);
+    return;
+  }
   const failure = pair?.errors[side];
-  let slot = pair?.refit && !pair.settled ? pair.refit[side] : pair?.slots[side];
+  let slot = slots?.[side];
   if (pair?.settled && !slot && !state.visible) slot = pair.slots[side === "a" ? "b" : "a"];
-  if (slot && state.visible !== slot) {
+  const displayed = slot ?? state.visible;
+  if (displayed && (state.visible !== displayed || photo.firstChild !== displayed.canvas)) {
     clearMask();
-    state.visible = slot;
-    photo.replaceChildren(slot.canvas);
+    state.visible = displayed;
+    photo.replaceChildren(displayed.canvas);
     photo.hidden = false;
-    fitPhoto();
+    fitPhoto(photo, photoInner, displayed.frame);
   }
   const current = state.visible;
   const loading = !pair?.settled && !slot && !failure;
-  const stale = ["permission", "stale"].includes(storageStatus.state);
   const older = current && current.id !== activeId;
   let statusText;
   if (current) {
-    const { frame, id, canvas } = current;
-    const rendererVersion = frame.receipt?.settings?.renderer_version;
+    const { id, canvas } = current;
     const reference = prefix(id);
     canvas.setAttribute("aria-label", `Photograph preview for revision ${reference}`);
     const read = state.project?.lastRead;
     const lastRead = read ? new Date(read).toLocaleTimeString() : "unknown";
-    const source = frame.source === "native" ? "Native preview" : "Browser preview";
     const parts = [
-      `Fit · ${reference} · ${frame.width} × ${frame.height}`,
-      rendererVersion ? `Renderer ${rendererVersion}` : "",
-      source,
-      frame.reduced ? "Reduced resolution" : "",
+      `Fit · ${describePreview(current)}`,
       stale ? `Last read ${lastRead}` : "",
       older ? `Retained preview for ${reference}` : "",
-      frame.fallbackReason?.message ?? "",
     ];
     statusText = parts.filter(Boolean).join(" · ");
   } else {
     statusText = `Fit · ${prefix(activeId)}`;
   }
 
-  const errorDetails = failure?.details;
-  const missingDigest = errorDetails?.digest;
-  const errorText = failure ? [`Preview unavailable for ${prefix(activeId)}.`, errorMessage(failure),
-    missingDigest ? `Dependency ${missingDigest.slice(0, 12)}.` : "", errorDetails?.preview_message,
-  ].filter(Boolean).join(" ") : "";
+  const errorText = previewFailure(activeId, failure);
   const loadText = loading ? `Rendering ${prefix(activeId)}…` : "";
   write("preview-message", errorText || loadText);
   show("preview-message", !current && Boolean(errorText || loadText));
   if (current && (errorText || loadText)) statusText += ` · ${errorText || loadText}`;
-  const previewStatus = byId("preview-status");
-  previewStatus.dataset.previewRevision = current?.id ?? "";
-  previewStatus.dataset.state = failure ? "error" : loading ? "loading" : stale || older ? "stale" : "ready";
-  previewStatus.title = statusText;
-  write("preview-status", statusText);
+  updatePreviewStatus(statusText, failure ? "error" : loading ? "loading" : stale || older ? "stale" : "ready", current?.id);
+  renderComparisonGeometry(pair, slots);
+  updateMask();
+}
 
-  const { a, b } = pair?.slots ?? {};
+function renderComparisonGeometry(pair, slots) {
+  const { a, b } = slots ?? {};
   let comparison = "";
   if (a && b && !sameGeometry(a.frame.receipt?.frame, b.frame.receipt?.frame)) {
     comparison = "Different geometry · Independently fitted";
@@ -749,26 +1048,56 @@ function renderVisible() {
     comparison = `${failedSide} unavailable · ${errorMessage(error)}`;
   }
   write("geometry-status", comparison);
-  updateMask();
 }
 
 function fitEdge() {
-  const bounds = Math.max(photoInner.clientWidth, photoInner.clientHeight);
+  const area = state.fullscreenSide ? fullscreenPane.area : state.sideBySide && !state.clean ? comparisonPanes.b.area : photoInner;
+  const bounds = Math.max(area.clientWidth, area.clientHeight);
   if (!bounds) return state.longEdge;
   const density = Math.min(2, window.devicePixelRatio || 1);
   return Math.max(192, Math.min(1984, Math.ceil(bounds * density / 64) * 64));
 }
 
 function layoutChanged() {
-  fitPhoto();
+  if (state.fullscreenSide || (state.sideBySide && !state.clean)) renderVisible();
+  else fitPhoto(photo, photoInner, state.visible?.frame);
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     if (!state.project) return;
     const edge = fitEdge();
+    if (state.fullscreenSide) {
+      requestFullscreenPreview(edge);
+      return;
+    }
     if (state.longEdge >= edge) return;
     state.longEdge = edge;
     requestPair();
   }, 240);
+}
+
+function clearFullscreenPreview() {
+  state.fullscreenPreview?.controller.abort();
+  state.fullscreenPreview = null;
+}
+
+function requestFullscreenPreview(longEdge) {
+  const id = fullscreenSide() === "a" ? state.baseline : state.selected;
+  const previous = state.fullscreenPreview;
+  if (longEdge <= state.longEdge || (previous?.id === id && previous.longEdge >= longEdge)) return;
+  clearFullscreenPreview();
+  const controller = new AbortController();
+  const slot = previous?.id === id ? previous.slot : null;
+  const request = { controller, id, longEdge, slot };
+  state.fullscreenPreview = request;
+  renderer.render(id, { long_edge: longEdge }, { signal: controller.signal })
+    .then((frame) => {
+      if (controller.signal.aborted) return;
+      request.slot = previewSlot(id, longEdge, frame);
+      renderVisible();
+    })
+    .catch(() => {
+      // The fitted review preview remains available if the larger frame fails.
+    });
 }
 
 function renderPanels() {
@@ -805,6 +1134,48 @@ function toggleClean() {
   renderVisible();
 }
 
+function toggleComparison() {
+  if (!state.baseline) return;
+  state.sideBySide = !state.sideBySide;
+  if (state.sideBySide) clearMask();
+  renderReviewControls();
+  renderVisible();
+}
+
+function openFullscreen() {
+  if (!state.selected || fullscreenDialog.open) return;
+  state.fullscreenSide = state.sideBySide && !state.clean ? "b" : state.side;
+  clearMask();
+  renderVisible();
+  fullscreenDialog.showModal();
+  renderVisible();
+  if (document.fullscreenEnabled && fullscreenStage.requestFullscreen) {
+    void fullscreenStage.requestFullscreen().catch(() => {
+      // The full-window dialog stays open when native fullscreen is unavailable.
+    });
+  }
+}
+
+function closeFullscreen() {
+  if (document.fullscreenElement === fullscreenStage) {
+    void document.exitFullscreen().then(finishFullscreen, finishFullscreen);
+  } else {
+    finishFullscreen();
+  }
+}
+
+function finishFullscreen() {
+  if (!fullscreenDialog.open) return;
+  fullscreenDialog.close();
+  clearFullscreenPreview();
+  state.fullscreenSide = null;
+  nativeFullscreen = false;
+  fullscreenPane.photo.replaceChildren();
+  fullscreenPane.photo.hidden = true;
+  renderVisible();
+  byId("fullscreen-view").focus({ preventScroll: true });
+}
+
 function setInspectorView(tab) {
   state.tab = tab;
   renderPanels();
@@ -828,6 +1199,155 @@ function pickSnapshot() {
   byId("snapshot-input").click();
 }
 
+function browserExportIssue(project, revision) {
+  const { source, manifest } = project;
+  const { decoder, width, height } = manifest.source.identity.interpretation;
+  const version = manifest.revisions[revision]?.recipe.renderer_version;
+  if (!version) return "This revision is no longer retained in the open project.";
+  if (!["1.0.0", "2.0.0"].includes(version)) return `This revision requires Quanta renderer ${version} for export.`;
+  if (!/^image-.*\/(zune-jpeg|png)-/.test(decoder)) return "Export for this source format requires the Quanta CLI.";
+  if (width * height > 24_000_000) return "The original exceeds the browser's 24 megapixel source limit.";
+  if (source.state !== "ready") {
+    if (source.state === "mismatch") return "Select the matching original photograph to export.";
+    if (source.error?.code && source.error.code !== "source_unavailable") return source.error.message;
+    return "Select the original photograph to enable browser export.";
+  }
+  return "";
+}
+
+function updateExportControls() {
+  const { revision, controller, status, error } = exportSession;
+  const format = byId("export-format").value;
+  const profile = byId("export-profile");
+  const depth = byId("export-depth");
+  const alpha = byId("export-alpha");
+  const compression = byId("export-compression");
+  const jpeg = format === "jpeg";
+  const tiff = format === "tiff";
+  if (!tiff) profile.value = "srgb";
+  profile.disabled = !tiff;
+  if (profile.value === "linear_srgb") depth.value = "16";
+  if (jpeg) depth.value = "8";
+  depth.disabled = jpeg || profile.value === "linear_srgb";
+  if (jpeg && alpha.value === "straight") alpha.value = "auto";
+  alpha.querySelector('[value="straight"]').disabled = jpeg;
+  const choices = exportFormats[format].compression;
+  if (compression.dataset.format !== format) {
+    const previous = compression.value;
+    compression.replaceChildren(...choices.map((choice) => new Option(compressionLabels[choice], choice)));
+    if (choices.includes(previous)) compression.value = previous;
+    compression.dataset.format = format;
+  }
+  show("export-compression-label", !jpeg);
+  show("export-quality-label", jpeg);
+  byId("export-quality").disabled = !jpeg;
+  byId("export-options").disabled = Boolean(controller);
+  const reason = browserExportIssue(state.project, revision);
+  write("export-status", controller ? "Rendering and encoding the full image…" : reason || error || status);
+  write("close-export", controller ? "Cancel" : "Close");
+  byId("download-export").disabled = Boolean(controller || reason);
+  byId("copy-export").disabled = Boolean(controller);
+}
+
+function openExport() {
+  if (!state.project || !state.selected) return;
+  exportSession = { project: state.project, revision: state.selected, status: "", error: "" };
+  const revisions = availableRevisions();
+  const name = revisionSummary(revisions[state.selected], revisions);
+  write("export-revision", [name, prefix(state.selected), "Full resolution"].join(" · "));
+  write("export-copy-status", "");
+  show("export-request", false);
+  updateExportControls();
+  byId("export-dialog").showModal();
+}
+
+function closeExport() {
+  exportSession?.controller?.abort();
+  exportSession = undefined;
+  if (byId("export-dialog").open) byId("export-dialog").close();
+}
+
+function exportOptions() {
+  const format = byId("export-format").value;
+  return {
+    profile: byId("export-profile").value,
+    encoding: {
+      format,
+      bit_depth: Number(byId("export-depth").value),
+      ...(format === "jpeg" && { jpeg_quality: Number(byId("export-quality").value) }),
+      alpha_handling: byId("export-alpha").value,
+      compression: byId("export-compression").value,
+      metadata: byId("export-metadata").value,
+    },
+  };
+}
+
+function exportFilename({ project, revision }, format) {
+  const stem = project.name.replace(/\.quanta$/i, "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_");
+  return `${stem || "Quanta"}-${prefix(revision)}.${exportFormats[format].extension}`;
+}
+
+async function downloadExport(event) {
+  event.preventDefault();
+  const session = exportSession;
+  if (!session || session.controller || browserExportIssue(state.project, session.revision)) return;
+  const options = exportOptions();
+  const controller = new AbortController();
+  session.controller = controller;
+  session.error = "";
+  session.status = "";
+  updateExportControls();
+  try {
+    const { bytes, receipt } = await renderer.exportImage(session.revision, options, { signal: controller.signal });
+    if (exportSession !== session || !byId("export-dialog").open) return;
+    const format = options.encoding.format;
+    const url = URL.createObjectURL(new Blob([bytes], { type: exportFormats[format].type }));
+    const link = make("a");
+    link.href = url;
+    link.download = exportFilename(session, format);
+    document.body.append(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      // Keep the URL alive until the browser has taken ownership of the download.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+    const { width, height } = receipt.frame;
+    session.status = `Download started · ${width} × ${height}`;
+  } catch (error) {
+    if (error?.name !== "AbortError") {
+      session.error = `Browser export failed. ${error?.message || "Unable to encode the image."}`;
+    }
+  } finally {
+    session.controller = undefined;
+    if (exportSession === session) updateExportControls();
+  }
+}
+
+async function copyExport() {
+  const session = exportSession;
+  if (!session || session.controller || !byId("export-form").reportValidity()) return;
+  const { profile, encoding } = exportOptions();
+  const request = {
+    document: session.project.name, revision: session.revision,
+    profile, ...encoding, destination: exportFilename(session, encoding.format),
+  };
+  const message = "Use Quanta to export this revision at full resolution. Resolve the project and destination paths on this system.\n\n"
+    + JSON.stringify(request, null, 2);
+  try {
+    await navigator.clipboard.writeText(message);
+    if (exportSession === session) write("export-copy-status", "Agent request copied.");
+  } catch {
+    if (exportSession !== session) return;
+    const input = byId("export-request");
+    input.value = message;
+    show("export-request", true);
+    input.focus();
+    input.select();
+  }
+}
+
 const openFolder = () => fileAction(() => storage.openFolder());
 byId("open-folder").addEventListener("click", openFolder);
 byId("welcome-open").addEventListener("click", openFolder);
@@ -847,6 +1367,10 @@ byId("refresh").addEventListener("click", () => {
   }
 });
 byId("reconnect").addEventListener("click", () => fileAction(() => storage.reconnect()));
+byId("clear-review-link").addEventListener("click", () => {
+  history.replaceState(history.state, "", location.pathname + location.search);
+  syncReviewLink();
+});
 byId("select-source").addEventListener("click", () => byId("source-input").click());
 byId("snapshot-input").addEventListener("change", (event) => {
   const files = Array.from(event.currentTarget.files);
@@ -859,19 +1383,23 @@ byId("source-input").addEventListener("change", (event) => {
   if (file) void fileAction(() => storage.attachSource(file));
 });
 byId("all-revisions").addEventListener("click", () => {
-  if (!state.lineage) return;
-  state.lineage = false;
-  renderReviewControls();
-  buildRail();
+  if (state.fullTree) return;
+  state.fullTree = true;
+  buildRail(true);
+  revisionButton(state.selected)?.scrollIntoView({ block: "nearest" });
 });
-byId("lineage").addEventListener("click", () => {
-  if (state.lineage) return;
-  state.lineage = true;
-  renderReviewControls();
-  buildRail();
+byId("revision-level").addEventListener("click", () => {
+  if (!state.fullTree) return;
+  state.fullTree = false;
+  buildRail(true);
+  revisionButton(state.selected)?.scrollIntoView({ block: "nearest" });
 });
+byId("revision-up").addEventListener("click", goUpLevel);
+byId("revision-roots").addEventListener("click", () => browseLevel(null));
+byId("revision-level-parent").addEventListener("click", () => selectRevision(state.railParent));
 byId("view-a").addEventListener("click", () => switchSide("a"));
 byId("view-b").addEventListener("click", () => switchSide("b"));
+byId("side-by-side").addEventListener("click", toggleComparison);
 byId("copy-a").addEventListener("click", () => copyRevision(state.baseline));
 byId("copy-b").addEventListener("click", () => copyRevision(state.selected));
 byId("compare-parent").addEventListener("click", () => chooseBaseline(availableRevisions()[state.selected].parent));
@@ -879,11 +1407,28 @@ byId("compare-saved").addEventListener("click", () => chooseBaseline(state.proje
 byId("baseline").addEventListener("change", (event) => chooseBaseline(event.currentTarget.value));
 byId("surround").addEventListener("change", ({ currentTarget }) => {
   byId("viewport").dataset.surround = currentTarget.value;
+  byId("fullscreen-viewport").dataset.surround = currentTarget.value;
 });
 byId("alpha").addEventListener("change", ({ currentTarget }) => {
-  photo.dataset.alpha = currentTarget.value;
+  for (const element of [photo, comparisonPanes.a.photo, comparisonPanes.b.photo, fullscreenPane.photo]) {
+    element.dataset.alpha = currentTarget.value;
+  }
 });
 byId("clean-view").addEventListener("click", toggleClean);
+byId("fullscreen-view").addEventListener("click", openFullscreen);
+byId("exit-fullscreen").addEventListener("click", closeFullscreen);
+fullscreenDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeFullscreen();
+});
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement === fullscreenStage) {
+    if (fullscreenDialog.open) nativeFullscreen = true;
+    else void document.exitFullscreen().catch(() => {});
+  } else if (nativeFullscreen) {
+    finishFullscreen();
+  }
+});
 byId("toggle-history").addEventListener("click", () => {
   state.railOpen = !state.railOpen;
   if (compact.matches && state.railOpen) state.inspectorOpen = false;
@@ -911,12 +1456,27 @@ byId("mask-opacity").addEventListener("input", ({ currentTarget }) => {
 });
 byId("hide-mask").addEventListener("click", hideMask);
 byId("show-help").addEventListener("click", () => byId("help").showModal());
+byId("show-export").addEventListener("click", openExport);
+byId("export-dialog").addEventListener("close", () => {
+  if (!byId("export-dialog").open) closeExport();
+});
+byId("export-form").addEventListener("submit", downloadExport);
+byId("export-form").addEventListener("input", () => {
+  if (!exportSession) return;
+  exportSession.status = "";
+  exportSession.error = "";
+  write("export-copy-status", "");
+  show("export-request", false);
+  updateExportControls();
+});
+byId("copy-export").addEventListener("click", copyExport);
 
 document.addEventListener("keydown", (event) => {
   const origin = event.target instanceof Element ? event.target : null;
   if (!state.project || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey
       || document.querySelector("dialog[open]") || origin?.closest("select, input, textarea, [contenteditable]")) return;
   const key = event.key.toLowerCase();
+  const focusedRevision = origin?.closest(".revision-card")?.dataset.revision;
   if (key === "escape" && state.clean) {
     toggleClean();
   } else if (key === "f") {
@@ -933,10 +1493,22 @@ document.addEventListener("keydown", (event) => {
       setInspectorView("masks");
       byId("mask-select").focus();
     }
-  } else if (key === "arrowup" || key === "arrowdown") {
+  } else if (focusedRevision && key === "arrowleft") {
+    if (!state.fullTree) goUpLevel();
+    else {
+      const parent = parentRevision(focusedRevision);
+      if (parent) selectRevision(parent, true);
+    }
+  } else if (focusedRevision && key === "arrowright") {
+    if (state.tree.descendants.has(focusedRevision)) browseLevel(focusedRevision);
+  } else if (key === "arrowup" || key === "arrowdown"
+      || (origin?.closest("#history") && (key === "home" || key === "end"))) {
     const candidates = railIds();
-    const index = candidates.findIndex(({ id }) => id === state.selected);
-    const candidate = candidates[index + (key === "arrowup" ? -1 : 1)];
+    const index = candidates.findIndex(({ id }) => id === (focusedRevision ?? state.selected));
+    const last = candidates.length - 1;
+    const target = key === "home" ? 0 : key === "end" ? last
+      : key === "arrowup" ? (index === -1 ? last : index - 1) : index + 1;
+    const candidate = candidates[target];
     if (candidate) selectRevision(candidate.id, state.railOpen && !state.clean);
   } else {
     return;
@@ -951,16 +1523,18 @@ compact.addEventListener("change", ({ matches }) => {
   }
   renderPanels();
 });
-new ResizeObserver(layoutChanged).observe(photoInner);
+const previewResize = new ResizeObserver(layoutChanged);
+for (const area of [photoInner, comparisonPanes.a.area, comparisonPanes.b.area, fullscreenPane.area]) {
+  previewResize.observe(area);
+}
 storage.watch(useProject);
-show("welcome-open", folderSupported);
 if (!folderSupported) {
   write("welcome-footnote", "Import a copy of your project folder. Your photograph stays on this device.");
   byId("welcome-import").classList.add("primary");
 }
-renderTop();
 renderPanels();
-void fileAction(() => storage.restoreFolder());
+window.addEventListener("hashchange", syncReviewLink);
+syncReviewLink();
 
 fetch("./version.json")
   .then((response) => response.ok ? response.json() : null)

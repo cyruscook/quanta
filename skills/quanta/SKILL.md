@@ -7,7 +7,7 @@ description: Develop a single photograph with the Quanta CLI or MCP server. Use 
 
 Send one JSON object per command. With the CLI, pipe the object to `quanta <command> --json -` and read the JSON reply from stdout. With the stdio server `quanta-mcp`, discover tools with `tools/list`, pass the same object to the corresponding tool (for example, `quanta_apply`), and read `structuredContent`. Paths must be accessible to the process running Quanta.
 
-Use `quanta --schemas` for request and response fields. Once a document is open, use `describe` to discover its codec support, operation versions, renderer availability and installed models. Include an operation name and version to look up parameter units and limits. Read `resolved_plan` on supported revisions to see the normalized parameters, signal conversions, grids, mask references and dependencies. Send edits through `apply` using the recipe's node IDs.
+Use `quanta --schemas` for request and response fields. Once a document is open, use `describe` to discover its codec support, operation versions, renderer availability and installed models. Read `revision.recipe.operations` for editable nodes in order, including their IDs, types, versions, parameters and masks. Include an operation type and version to look up its stage, parameter units and limits. Read `resolved_plan` on supported revisions to see execution stages, signal conversions, grids and dependencies.
 
 ## Try an edit
 
@@ -39,9 +39,49 @@ The following request bodies work with either transport. Substitute actual files
 
    To inspect a before-and-after pair, call `compare` with `revision` set to `BASE`, `other_revision` set to `CANDIDATE`, and `mode` set to `aligned`. Use `measure` on a named revision when the edit calls for numerical evidence.
 
+## Revise an earlier step
+
+Call `describe` with the full ID of the retained revision whose complete pipeline you want to keep. For example, to revise exposure in a candidate that also includes contrast and sharpening, describe that candidate and find the exposure node in `revision.recipe.operations`. Use the saved `head` returned by `describe` as `expected_head` if you later save. The selected revision and saved head can differ.
+
+```json
+{"document":"/work/photo.quanta","revision":"REVIEWED","operation":"exposure","version":1}
+```
+
+If the inspected exposure node is `lift`, send this `apply` request to change its EV to 0.2. Use the inspected candidate as `base_revision` so the new revision inherits its later operations. `set` merges supplied parameters into the existing node and retains its position and attached mask. The returned child names `REVIEWED` as its `revision.parent`. The base remains available for comparison, and `save` selects the editable head.
+
+```json
+{"document":"/work/photo.quanta","base_revision":"REVIEWED","edits":[{"action":"set","node_id":"lift","params":{"ev":0.2}}]}
+```
+
+Use the following `edits` entries for structural changes. These examples assume `lift` is an exposure node in the light stage and `contrast-pass` is a new ID. For `move` and `remove`, inspect a revision where `contrast-pass` already exists or place the edit after its `insert` in the same request.
+
+| Change | Entry in `edits` |
+| --- | --- |
+| Insert directly after `lift` | `{"action":"insert","after":"lift","node":{"id":"contrast-pass","type":"contrast","version":1,"params":{"factor":1.1}}}` |
+| Append to the end of the light stage | `{"action":"insert","node":{"id":"contrast-pass","type":"contrast","version":1,"params":{"factor":1.1}}}` |
+| Move `contrast-pass` to immediately after `lift` | `{"action":"move","node_id":"contrast-pass","after":"lift"}` |
+| Move `contrast-pass` to the start of the light stage | `{"action":"move","node_id":"contrast-pass"}` |
+| Remove `contrast-pass` | `{"action":"remove","node_id":"contrast-pass"}` |
+
+Placement anchors must belong to the same stage as the inserted or moved node. To insert before the first node in a stage, send an `insert` followed by a `move` without `after` in the same request. To insert before another node in a stage, use its preceding same-stage node as the `after` anchor. An edit batch applies in order and publishes a candidate only if validation succeeds.
+
+Check `revision.recipe.operations` in the result and compare the new revision with `REVIEWED`. Later nodes run on the revised image, so inspect their effect in the new candidate. If validation reports an incompatible mask, crop or retouch dependency, inspect its frame and grid before changing the recipe. If the base reports `migration_required`, use `migrate`, review its report, and inspect the returned candidate before editing it.
+
 ## Review a candidate with someone
 
 The reviewer can open the same local document in the [Quanta viewer](https://cyruscook.github.io/quanta/). Ask them to copy a revision ID when a request refers to a particular side of a comparison. Use that full ID as `base_revision` to branch from the intended candidate. Live folders pick up edits on refresh. For a snapshot, the reviewer reimports the directory. Save only when asked, using the observed head as `expected_head`.
+
+To name a retained revision in the viewer, call `label`. Send the same request with a different label to rename it, or use an empty string to clear it. The revision ID and saved head stay the same.
+
+```json
+{"document":"/work/photo.quanta","revision":"CANDIDATE","label":"Softer exposure"}
+```
+
+To generate a viewer link for a specific revision, call `review-link` (`quanta_review_link` in MCP) and use the returned `url`. Omit `revision` for a project link. For a self-hosted viewer, append the returned `fragment` to its URL. The viewer uses a matching recent folder if access is available. The reviewer can also authorize the matching local folder or import a snapshot that includes the requested revision. For a document that predates viewer links, create the link before making the snapshot so the copy includes the project ID.
+
+```json
+{"document":"/work/photo.quanta","revision":"CANDIDATE"}
+```
 
 To make a preview available when the browser cannot render a candidate, run the native `render` command on that revision with a suitable `long_edge` such as 1600 and the default sRGB profile. Quanta records the clean full-image preview in the document’s cache with its revision and renderer version. Keep the cache in a snapshot if the reviewer needs these previews.
 

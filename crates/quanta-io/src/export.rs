@@ -1,28 +1,38 @@
 use std::{
     borrow::Cow,
-    fs,
     io::{self, Cursor, Seek, Write},
+};
+#[cfg(feature = "native")]
+use std::{
+    fs,
     path::{Path, PathBuf},
 };
 
 use image::{ExtendedColorType, ImageEncoder, codecs::jpeg::JpegEncoder};
-use quanta_core::{Alpha, Error, QResult, Transfer, sha256};
+#[cfg(feature = "native")]
+use quanta_core::{Alpha, sha256};
+use quanta_core::{Error, QResult, Transfer};
+#[cfg(feature = "native")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "native")]
 use tempfile::NamedTempFile;
 use tiff::{
     encoder::{self, DeflateLevel, TiffEncoder, colortype},
     tags::{ExtraSamples, Tag, Type},
 };
 
+#[cfg(feature = "native")]
+use crate::{DecodedPixels, decode};
 use crate::{
-    DecodedPixels, ExportColor, check_dimensions,
+    ExportColor, check_dimensions,
     color::output_icc,
-    decode, quantize_sample,
+    quantize_sample,
     raster::{from_srgb, to_srgb},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ExportFormat {
     Jpeg,
@@ -31,7 +41,8 @@ pub enum ExportFormat {
     Tiff,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsonSchema))]
 #[serde(default)]
 pub struct ExportOptions {
     pub format: ExportFormat,
@@ -44,7 +55,8 @@ pub struct ExportOptions {
     pub metadata: MetadataPolicy,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AlphaHandling {
     #[default]
@@ -53,7 +65,8 @@ pub enum AlphaHandling {
     CompositeWhite,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ExportCompression {
     #[default]
@@ -65,7 +78,8 @@ pub enum ExportCompression {
     High,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum MetadataPolicy {
     #[default]
@@ -87,6 +101,7 @@ impl Default for ExportOptions {
     }
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ExportReceipt {
     pub destination: PathBuf,
@@ -114,6 +129,7 @@ pub fn encoder_version(format: ExportFormat) -> &'static str {
     }
 }
 
+#[cfg(feature = "native")]
 pub(crate) const DISPLAY_LINEAR_TIFF_ENCODER: &str =
     "tiff-0.11.3/rgb-strip-v2/display-linear-srgb-v1";
 
@@ -124,7 +140,18 @@ pub fn encode(
     rgba: &[[f32; 4]],
     options: &ExportOptions,
 ) -> QResult<Vec<u8>> {
-    validate_options(width, height, rgba, options, Transfer::Srgb)?;
+    encode_with_color(width, height, rgba, options, ExportColor::Srgb)
+}
+
+/// Encode rendered pixels in memory using the selected color intent.
+pub fn encode_with_color(
+    width: u32,
+    height: u32,
+    rgba: &[[f32; 4]],
+    options: &ExportOptions,
+    color: ExportColor,
+) -> QResult<Vec<u8>> {
+    validate_options(width, height, rgba, options, color.transfer())?;
     let mut output = Vec::new();
     encode_into(
         Cursor::new(&mut output),
@@ -132,12 +159,13 @@ pub fn encode(
         height,
         rgba,
         options,
-        ExportColor::Srgb,
+        color,
     )?;
     Ok(output)
 }
 
 /// Write to a temporary sibling, reopen it, and atomically publish the validated file.
+#[cfg(feature = "native")]
 pub fn export(
     source: &Path,
     destination: &Path,
@@ -158,6 +186,7 @@ pub fn export(
 }
 
 /// Encode rendered pixels using the historical profile associated with this transfer.
+#[cfg(feature = "native")]
 pub fn export_with_transfer(
     source: &Path,
     destination: &Path,
@@ -175,6 +204,7 @@ pub fn export_with_transfer(
 }
 
 /// Encode the rendered color intent and transfer and atomically publish the verified file.
+#[cfg(feature = "native")]
 pub fn export_with_color(
     source: &Path,
     destination: &Path,
@@ -517,6 +547,7 @@ impl encoder::TiffValue for IccBytes<'_> {
     }
 }
 
+#[cfg(feature = "native")]
 fn compression_name(options: &ExportOptions) -> &'static str {
     match (options.format, options.compression) {
         (ExportFormat::Jpeg, _) => "baseline_jpeg_4_4_4",
@@ -529,6 +560,7 @@ fn compression_name(options: &ExportOptions) -> &'static str {
     }
 }
 
+#[cfg(feature = "native")]
 fn validate_encoded(
     bytes: &[u8],
     width: u32,
@@ -606,6 +638,7 @@ fn validate_encoded(
     Ok(info)
 }
 
+#[cfg(feature = "native")]
 fn check_destination(source: &Path, destination: &Path, replace: bool) -> QResult<()> {
     let protected = || {
         Error::new(
@@ -642,10 +675,12 @@ fn check_destination(source: &Path, destination: &Path, replace: bool) -> QResul
     Ok(())
 }
 
+#[cfg(feature = "native")]
 fn collision() -> Error {
     Error::new("destination_conflict", "Export destination already exists").field("destination")
 }
 
+#[cfg(feature = "native")]
 fn export_io(error: io::Error) -> Error {
     writer_io_error(&error)
 }

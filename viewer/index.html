@@ -21,6 +21,7 @@
       <button id="open-folder" type="button" hidden>Open folder</button>
       <button id="import-snapshot" type="button" hidden>Import snapshot</button>
       <button id="refresh" type="button" hidden>Refresh</button>
+      <button id="show-export" type="button" hidden>Export image</button>
       <button id="show-help" type="button" aria-label="Viewer help" class="icon-button">?</button>
     </div>
   </header>
@@ -33,6 +34,7 @@
     <div class="notice-actions">
       <button id="reconnect" type="button" hidden>Reconnect folder</button>
       <button id="select-source" type="button" hidden>Select source</button>
+      <button id="clear-review-link" type="button" hidden>Leave linked review</button>
     </div>
   </div>
 
@@ -40,7 +42,7 @@
     <section class="welcome-card" aria-labelledby="welcome-title">
       <div class="welcome-art" aria-hidden="true"><span></span></div>
       <h1 id="welcome-title">Review a photograph</h1>
-      <p>Open a local <code>.quanta</code> project to compare the saved photograph with its retained revisions.</p>
+      <p id="welcome-description">Open a local .quanta project to compare the saved photograph with its retained revisions.</p>
       <div class="welcome-actions">
         <button id="welcome-open" class="primary" type="button">Open folder</button>
         <button id="welcome-import" type="button">Import snapshot</button>
@@ -55,11 +57,22 @@
       <div class="panel-heading">
         <h2 id="history-heading">Revisions</h2><span class="muted" id="revision-count"></span>
       </div>
-      <div class="segmented rail-tabs" role="group" aria-label="Revision filter">
-        <button id="all-revisions" type="button" aria-pressed="true">All revisions</button>
-        <button id="lineage" type="button" aria-pressed="false">Lineage</button>
+      <div class="segmented rail-tabs" role="group" aria-label="Revision view">
+        <button id="revision-level" type="button" aria-pressed="true" aria-controls="revision-list">By level</button>
+        <button id="all-revisions" type="button" aria-pressed="false" aria-controls="revision-list">Full tree</button>
       </div>
-      <ul class="revision-list" id="revision-list" aria-label="Retained revisions"></ul>
+      <div class="rail-context">
+        <div class="rail-navigation" id="rail-navigation" role="group" aria-label="Navigate revision levels" hidden>
+          <button id="revision-up" type="button" aria-controls="revision-list">↑ Up one level</button>
+          <button id="revision-roots" type="button" aria-controls="revision-list">Roots</button>
+        </div>
+        <h3 id="rail-level-heading" tabindex="-1">Root revisions</h3>
+        <button id="revision-level-parent" class="rail-parent" type="button" hidden>
+          <span id="rail-parent-name"></span><code id="rail-parent-id"></code>
+        </button>
+        <p class="muted" id="rail-level-status" aria-live="polite" aria-atomic="true"></p>
+      </div>
+      <ul class="revision-list" id="revision-list" role="list" aria-labelledby="rail-level-heading"></ul>
     </aside>
 
     <section class="review" aria-label="Photograph review">
@@ -67,16 +80,19 @@
         <div class="reference-group" role="group" aria-label="A/B comparison">
           <div class="reference" id="reference-a">
             <button id="view-a" class="reference-view" type="button" aria-label="A, view baseline" aria-pressed="false">
-              <span class="side-key" aria-hidden="true">A</span><span class="reference-text"><span id="name-a">Baseline</span><code id="id-a"></code></span>
+              <span class="side-key" aria-hidden="true">A</span>
+              <span class="reference-text"><span id="name-a">Baseline</span><span class="assigned-name" id="name-a-assigned" hidden></span><code id="id-a"></code></span>
             </button>
             <button id="copy-a" class="icon-button copy" type="button" aria-label="Copy A revision ID" title="Copy A revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
           </div>
           <div class="reference" id="reference-b">
             <button id="view-b" class="reference-view" type="button" aria-label="B, view selected revision" aria-pressed="true">
-              <span class="side-key" aria-hidden="true">B</span><span class="reference-text"><span id="name-b">Candidate</span><code id="id-b"></code></span>
+              <span class="side-key" aria-hidden="true">B</span>
+              <span class="reference-text"><span id="name-b">Candidate</span><span class="assigned-name" id="name-b-assigned" hidden></span><code id="id-b"></code></span>
             </button>
             <button id="copy-b" class="icon-button copy" type="button" aria-label="Copy B revision ID" title="Copy B revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
           </div>
+          <button id="side-by-side" type="button" aria-controls="comparison-photos" aria-pressed="false" disabled>Side by side</button>
         </div>
         <div class="baseline-controls" role="group" aria-label="Select comparison baseline">
           <button id="compare-parent" type="button" aria-pressed="false">Compare with Parent</button>
@@ -89,6 +105,28 @@
       <div class="viewport" id="viewport" data-surround="neutral">
         <div class="photo-inner" id="photo-inner">
           <div id="photo" class="photo" data-alpha="neutral" hidden></div>
+        </div>
+        <div class="comparison-photos" id="comparison-photos" aria-label="Side-by-side revision previews" role="group" hidden>
+          <section class="comparison-pane" aria-labelledby="comparison-label-a">
+            <h2 id="comparison-label-a" class="pane-label">
+              <span id="comparison-caption-a"></span>
+              <span class="assigned-name" id="comparison-caption-a-assigned" hidden></span>
+            </h2>
+            <div class="image-area" id="comparison-area-a">
+              <div id="comparison-photo-a" class="photo" data-alpha="neutral" hidden></div>
+              <p id="comparison-message-a" class="preview-message" role="status" hidden></p>
+            </div>
+          </section>
+          <section class="comparison-pane" aria-labelledby="comparison-label-b">
+            <h2 id="comparison-label-b" class="pane-label">
+              <span id="comparison-caption-b"></span>
+              <span class="assigned-name" id="comparison-caption-b-assigned" hidden></span>
+            </h2>
+            <div class="image-area" id="comparison-area-b">
+              <div id="comparison-photo-b" class="photo" data-alpha="neutral" hidden></div>
+              <p id="comparison-message-b" class="preview-message" role="status" hidden></p>
+            </div>
+          </section>
         </div>
         <div id="preview-message" class="preview-message" role="status" hidden></div>
       </div>
@@ -107,6 +145,7 @@
           </select>
         </label>
         <button id="clean-view" type="button">Clean view <kbd aria-hidden="true">F</kbd></button>
+        <button id="fullscreen-view" type="button" aria-haspopup="dialog">Fullscreen</button>
         <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
         <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
       </div>
@@ -143,11 +182,29 @@
     </aside>
   </main>
 
+  <dialog id="fullscreen" class="fullscreen-dialog" aria-labelledby="fullscreen-heading">
+    <div class="fullscreen-stage" id="fullscreen-stage">
+      <header class="fullscreen-header">
+        <h2 id="fullscreen-heading" class="pane-label">
+          <span id="fullscreen-caption"></span>
+          <span class="assigned-name" id="fullscreen-caption-assigned" hidden></span>
+        </h2>
+        <button id="exit-fullscreen" type="button" autofocus>Exit fullscreen</button>
+      </header>
+      <div class="viewport" id="fullscreen-viewport" data-surround="neutral">
+        <div class="photo-inner image-area" id="fullscreen-area">
+          <div class="photo" id="fullscreen-photo" data-alpha="neutral" hidden></div>
+          <p id="fullscreen-message" class="preview-message" role="status" hidden></p>
+        </div>
+      </div>
+    </div>
+  </dialog>
   <dialog id="help" aria-labelledby="help-heading">
     <header class="dialog-heading"><h2 id="help-heading">Viewer help</h2><form method="dialog"><button type="submit" aria-label="Close help">Close</button></form></header>
     <h3>Keyboard</h3>
     <dl class="key-list">
-      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Browse revisions</dd></div>
+      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Select a revision in the current view</dd></div>
+      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Go up a level or browse children from a revision row</dd></div>
       <div><dt><kbd>A</kbd> <kbd>B</kbd> <kbd>Space</kbd></dt><dd>View either side or switch between them</dd></div>
       <div><dt><kbd>F</kbd> <kbd>Esc</kbd></dt><dd>Enter or exit clean view</dd></div>
       <div><dt><kbd>M</kbd></dt><dd>Open Masks or hide the visible mask</dd></div>
@@ -161,6 +218,45 @@
     <header class="dialog-heading"><h2 id="copy-heading">Copy revision ID</h2><form method="dialog"><button type="submit">Close</button></form></header>
     <label class="visually-hidden" for="copy-value">Full revision ID</label>
     <input id="copy-value" type="text" readonly>
+  </dialog>
+  <dialog id="export-dialog" aria-labelledby="export-heading" aria-describedby="export-revision">
+    <header class="dialog-heading">
+      <h2 id="export-heading">Export image</h2>
+      <form method="dialog"><button id="close-export" type="submit">Close</button></form>
+    </header>
+    <p id="export-revision"></p>
+    <form id="export-form">
+      <fieldset class="export-options" id="export-options" aria-label="Export settings">
+        <label>Format <select id="export-format" autofocus>
+          <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="tiff">TIFF</option>
+        </select></label>
+        <label>Color profile <select id="export-profile">
+          <option value="srgb">sRGB</option><option value="linear_srgb">Linear sRGB</option>
+        </select></label>
+        <label>Bit depth <select id="export-depth">
+          <option value="8">8-bit</option><option value="16">16-bit</option>
+        </select></label>
+        <label>Alpha <select id="export-alpha">
+          <option value="auto">Automatic</option><option value="straight">Preserve transparency</option>
+          <option value="composite_white">Composite over white</option>
+        </select></label>
+        <label id="export-compression-label">Compression <select id="export-compression"></select></label>
+        <label id="export-quality-label" hidden>JPEG quality
+          <input id="export-quality" type="number" min="1" max="100" value="90" required>
+        </label>
+        <label>Metadata <select id="export-metadata">
+          <option value="color_only">Output color only</option><option value="strip">Strip metadata</option>
+        </select></label>
+      </fieldset>
+      <p id="export-status" role="status"></p>
+      <div class="export-actions">
+        <button id="download-export" type="submit" class="primary">Download image</button>
+        <button id="copy-export" type="button">Copy agent request</button>
+      </div>
+      <p id="export-copy-status" role="status"></p>
+      <label class="visually-hidden" for="export-request">Agent export request</label>
+      <textarea id="export-request" rows="6" readonly hidden></textarea>
+    </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>

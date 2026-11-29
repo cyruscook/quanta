@@ -125,6 +125,7 @@ pub(crate) fn unavailable_renderer(renderer_version: &str) -> Error {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
+    /// Stable operation ID within this recipe. Use it to target or anchor edits.
     pub id: String,
     #[serde(rename = "type")]
     pub kind: String,
@@ -138,23 +139,28 @@ pub struct Node {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    /// Add a new operation with an ID unique in the current recipe.
     Insert {
         node: Node,
+        /// Insert after this node in the same stage. Omit to append within the stage.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
     },
+    /// Update parameters on an existing operation in place.
     Set {
         node_id: String,
+        /// Supply changed parameters. Other parameters and the attached mask are retained.
         params: Parameters,
     },
+    /// Reorder an existing operation within its stage.
     Move {
         node_id: String,
+        /// Move after this node in the same stage. Omit to move to the start of the stage.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<String>,
     },
-    Remove {
-        node_id: String,
-    },
+    /// Remove the operation with this ID from the candidate recipe.
+    Remove { node_id: String },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -162,6 +168,7 @@ pub struct Recipe {
     pub source: SourceIdentity,
     pub baseline: Baseline,
     pub renderer_version: String,
+    /// Editable operation nodes in recipe order.
     pub operations: Vec<Node>,
     #[serde(default)]
     pub dependencies: BTreeSet<String>,
@@ -331,6 +338,9 @@ pub struct Revision {
     pub parent: Option<String>,
     pub recipe: Recipe,
     pub recipe_digest: String,
+    /// User-visible name stored independently of the revision identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl Revision {
@@ -343,6 +353,7 @@ impl Revision {
             parent,
             recipe,
             recipe_digest,
+            label: None,
         }
     }
 }

@@ -2,9 +2,9 @@
 
 #[cfg(feature = "native")]
 mod camera_dng;
-#[cfg(feature = "native")]
+#[cfg(feature = "encoding")]
 mod color;
-#[cfg(feature = "native")]
+#[cfg(feature = "encoding")]
 mod export;
 #[cfg(feature = "native")]
 mod linear_tiff;
@@ -17,13 +17,15 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "native")]
 use serde_json::{Value, json};
 
-#[cfg(feature = "native")]
+#[cfg(feature = "encoding")]
 pub use color::ExportColor;
-#[cfg(feature = "native")]
+#[cfg(feature = "encoding")]
 pub use export::{
-    AlphaHandling, ExportCompression, ExportFormat, ExportOptions, ExportReceipt, MetadataPolicy,
-    encode, encoder_version, export, export_with_color, export_with_transfer, validate_encoding,
+    AlphaHandling, ExportCompression, ExportFormat, ExportOptions, MetadataPolicy, encode,
+    encode_with_color, encoder_version, validate_encoding,
 };
+#[cfg(feature = "native")]
+pub use export::{ExportReceipt, export, export_with_color, export_with_transfer};
 
 const MAX_PIXELS: u64 = 64_000_000;
 pub(crate) const SRGB: &str = "srgb-v1";
@@ -171,7 +173,7 @@ pub fn codec_support() -> Value {
     })
 }
 
-#[cfg(feature = "native")]
+#[cfg(feature = "encoding")]
 fn check_dimensions(width: u32, height: u32) -> QResult<usize> {
     check_raster_dimensions(width, height, MAX_PIXELS)
 }

@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+percent-encoding = "2.3"
 quanta-core = { path = "../quanta-core" }
 quanta-io = { path = "../quanta-io" }
 quanta-ml = { path = "../quanta-ml" }

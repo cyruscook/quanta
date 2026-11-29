@@ -12,6 +12,8 @@ Run `quanta --schemas` to print the public API catalog. The release snapshot is 
 
 The CLI writes the reply or error envelope as JSON. MCP advertises the same command schemas through `tools/list` and returns the same application payload in `structuredContent`. For a failed command, MCP sets `isError`. A render or comparison tool can also include inline preview images. Use `describe` to inspect the resolved execution plan and supported operations of a particular revision. Call `discover` to find intent recipes, optionally filtered by a retained revision's renderer.
 
+To change an earlier operation, select the revision in `describe` and read its `revision.recipe.operations`. Send its ID as `base_revision` in `apply` and use the operation's `id` as `node_id` in a `set`, `move`, or `remove` edit. An `insert` takes a new node ID and optionally a same-stage `after` anchor. With `after` omitted, `insert` appends within its stage and `move` repositions a node at the start of its stage. [Editing examples](../skills/quanta/SKILL.md#revise-an-earlier-step)
+
 The snapshot conformance test compares both transports against the checked-in contract. After an intentional, reviewed API change, refresh the snapshot from the updated source under the locked toolchain.
 
 ```sh

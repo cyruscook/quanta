@@ -11,6 +11,18 @@ use serde_json::Value;
 
 use crate::{CompareMode, PhotographicIntent};
 
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+pub struct ReviewLinkResult {
+    /// Link to the deployed review viewer.
+    pub url: String,
+    /// Append this URL fragment (including its #) to a locally served viewer URL.
+    pub fragment: String,
+    pub project_name: String,
+    pub project_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+}
+
 #[derive(Debug, JsonSchema, Serialize)]
 pub struct ErrorEnvelope {
     pub error: Error,
@@ -21,7 +33,9 @@ pub struct DescribeResult {
     pub document: PathBuf,
     pub manifest_version: u32,
     pub source: Source,
+    /// Saved head, which may differ from the selected revision.
     pub head: String,
+    /// Selected revision and its recipe, including ordered editable operation nodes.
     pub revision: Revision,
     pub revisions: BTreeMap<String, Revision>,
     pub masks: BTreeMap<String, Mask>,

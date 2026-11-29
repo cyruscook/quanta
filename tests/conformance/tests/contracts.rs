@@ -134,6 +134,125 @@ async fn shared_fixture_across_service_cli_and_mcp() {
 }
 
 #[tokio::test]
+async fn review_links_use_a_stable_local_project_identity_across_transports() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("Art & é.quanta");
+    let config = ProcessEnvironment::default();
+    let opened = open_chart(Transport::Service, &document, &config).await;
+    let revision = opened["head"].as_str().unwrap();
+    let path = document.join("manifest.json");
+
+    // Simulate a manifest written before the project ID was introduced.
+    let mut legacy: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("project_id")
+            .is_some()
+    );
+    let before = serde_json::to_vec(&legacy).unwrap();
+    fs::write(&path, &before).unwrap();
+    let missing = Transport::Service
+        .call(
+            Command::ReviewLink,
+            json!({"document": document, "revision": "0".repeat(64)}),
+            &config,
+        )
+        .await;
+    assert!(missing.error);
+    assert_eq!(missing.body["error"]["code"], "revision_not_found");
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    let request = json!({"document": document, "revision": revision});
+    let link = Transport::Cli
+        .call(Command::ReviewLink, request.clone(), &config)
+        .await
+        .success();
+    let stored = fs::read(&path).unwrap();
+    let project_id = link["project_id"].as_str().unwrap();
+    assert_eq!(project_id.len(), 64);
+    let fragment = format!(
+        "#review?project={project_id}&name=Art%20%26%20%C3%A9%2Equanta&revision={revision}"
+    );
+    assert_eq!(link["fragment"], fragment);
+    assert_eq!(
+        link["url"],
+        format!("https://cyruscook.github.io/quanta/{fragment}")
+    );
+    assert_eq!(link["project_name"], "Art & é.quanta");
+    assert_eq!(link["revision"], revision);
+    for transport in [Transport::Service, Transport::Mcp] {
+        assert_eq!(
+            transport
+                .call(Command::ReviewLink, request.clone(), &config)
+                .await
+                .success(),
+            link,
+        );
+    }
+    let project_link = Transport::Mcp
+        .call(Command::ReviewLink, json!({"document": document}), &config)
+        .await
+        .success();
+    assert_eq!(project_link["project_id"], project_id);
+    assert!(project_link.get("revision").is_none());
+    assert_eq!(fs::read(&path).unwrap(), stored);
+}
+
+#[tokio::test]
+async fn revision_labels_can_be_set_renamed_and_cleared_across_transports() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("labelled.quanta");
+    let config = ProcessEnvironment::default();
+    let opened = open_chart(Transport::Service, &document, &config).await;
+    let head = &opened["head"];
+    let candidate = Transport::Service
+        .call(
+            Command::Apply,
+            json!({"document": document, "base_revision": head, "edits": []}),
+            &config,
+        )
+        .await
+        .success();
+    let id = candidate["revision"]["id"].as_str().unwrap();
+    let describe_request = json!({"document": document, "revision": id});
+
+    for (transport, input, label) in [
+        (Transport::Cli, "  Cálida  ", Some("Cálida")),
+        (Transport::Mcp, "Warmer shadows", Some("Warmer shadows")),
+        (Transport::Service, "", None),
+    ] {
+        let mut expected = candidate["revision"].clone();
+        if let Some(label) = label {
+            expected["label"] = json!(label);
+        }
+        let labelled = transport
+            .call(
+                Command::Label,
+                json!({"document": document, "revision": id, "label": input}),
+                &config,
+            )
+            .await
+            .success();
+        assert_eq!(labelled["revision"], expected);
+        let described = Transport::Service
+            .call(Command::Describe, describe_request.clone(), &config)
+            .await
+            .success();
+        assert_eq!(&described["head"], head);
+        assert_eq!(described["revision"], expected);
+        assert_eq!(described["revisions"][id], expected);
+    }
+
+    let missing_label = Transport::Service
+        .call(Command::Label, describe_request, &config)
+        .await;
+    assert!(missing_label.error);
+    assert_eq!(missing_label.body["error"]["field"], "label");
+}
+
+#[tokio::test]
 async fn discovered_highlight_recipe_replays_and_revises_across_transports() {
     let temp = tempfile::tempdir().unwrap();
     let document = temp.path().join("gray-ramp.quanta");

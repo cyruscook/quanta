@@ -12,44 +12,32 @@ export function revisionPrefixes(revisions) {
 
 export function revisionLineage(revisions) {
   const children = new Map();
-  const roots = [];
   for (const id of Object.keys(revisions).sort()) {
-    const parent = revisions[id].parent;
-    if (!parent || !revisions[parent]) {
-      roots.push(id);
-    } else {
-      if (!children.has(parent)) children.set(parent, []);
-      children.get(parent).push(id);
-    }
+    const candidate = revisions[id].parent;
+    const parent = candidate && revisions[candidate] ? candidate : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(id);
   }
 
   const order = [];
-  const visited = new Set();
-  const remaining = roots.reverse().map((id) => ({ id, depth: 0 }));
+  const depths = new Map();
+  const remaining = (children.get(null) ?? []).slice().reverse().map((id) => ({ id, depth: 0 }));
   while (remaining.length) {
     const entry = remaining.pop();
-    if (visited.has(entry.id)) continue;
-    visited.add(entry.id);
+    depths.set(entry.id, entry.depth);
     order.push(entry);
     for (const child of (children.get(entry.id) ?? []).slice().reverse()) {
       remaining.push({ id: child, depth: entry.depth + 1 });
     }
   }
-  return { order, children };
-}
 
-export function lineageIds(manifest, viewedId, children) {
-  const visible = new Set(children.get(viewedId) ?? []);
-  let id = viewedId;
-  while (id && !visible.has(id)) {
-    visible.add(id);
-    const parent = manifest.revisions[id]?.parent;
-    for (const alternative of children.get(parent) ?? []) {
-      if (alternative !== id) visible.add(alternative);
-    }
-    id = parent;
+  const descendants = new Map();
+  for (let index = order.length - 1; index >= 0; index -= 1) {
+    const { id } = order[index];
+    const parent = revisions[id].parent;
+    if (parent) descendants.set(parent, (descendants.get(parent) ?? 0) + (descendants.get(id) ?? 0) + 1);
   }
-  return visible;
+  return { order, children, depths, descendants };
 }
 
 function canonical(value) {
@@ -127,6 +115,7 @@ export function recipeChanges(baseline, candidate) {
 }
 
 export function revisionSummary(revision, revisions) {
+  if (typeof revision.label === "string" && revision.label.trim()) return revision.label;
   if (!revision.parent && revision.recipe.operations.length === 0) return "Original";
   const changes = recipeChanges(revisions[revision.parent]?.recipe, revision.recipe);
   if (changes.length === 0) return "Same treatment";

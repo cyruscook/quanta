@@ -30,6 +30,14 @@ export class ViewerRenderer {
       free() { stats.frees += 1; },
     };
   }
+  exportImage(request) {
+    const { revision } = JSON.parse(request);
+    return {
+      receipt: JSON.stringify({ frame: { revision, width: 6000, height: 4000 } }),
+      takeBytes: () => new Uint8Array(revision === 'empty' ? [] : [137, 80, 78, 71]),
+      free() { stats.frees += 1; },
+    };
+  }
 }
 export function decodePreview(bytes, width, height) {
   if (width !== 1 || height !== 1) throw Error('Unexpected preview grid');
@@ -100,6 +108,18 @@ test('native fallback decode validates the grid and transfers straight alpha sam
   assert.deepEqual([...preview.data.result.pixels], [1, 10, 20, 30]);
   assert.strictEqual(preview.transfer[0], preview.data.result.pixels.buffer);
   assert.equal(worker.stats.opens, 0);
+});
+
+test('the worker transfers encoded full-image bytes independently of preview grid limits', async (t) => {
+  const worker = await workerFixture(t);
+  await worker.send('open', { sourceJson: '{"identity":{}}', sourceBytes: new Uint8Array([1]).buffer });
+  const exported = await worker.send('export', { requestJson: '{"revision":"selected"}' });
+  assert.deepEqual(exported.data.result.receipt.frame, { revision: 'selected', width: 6000, height: 4000 });
+  assert.deepEqual([...exported.data.result.bytes], [137, 80, 78, 71]);
+  assert.strictEqual(exported.transfer[0], exported.data.result.bytes.buffer);
+  const invalid = await worker.send('export', { requestJson: '{"revision":"empty"}' });
+  assert.equal(invalid.data.error.code, 'invalid_export');
+  assert.deepEqual(worker.stats, { opens: 1, manifests: 0, frees: 2 });
 });
 
 test('worker reports a missing WASM asset and rejects an invalid indexed PNG', async (t) => {

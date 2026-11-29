@@ -100,6 +100,7 @@ export async function stageProject(binary, repository, directory, format) {
       }
       return followup.id;
     },
+    labelRevision: (revision, label) => call('label', { revision, label }).revision,
     saveFollowup: revision => save(revision, darker.id),
     hasSaved: () => call('describe', {}).head,
   };

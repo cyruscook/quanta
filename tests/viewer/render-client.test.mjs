@@ -43,6 +43,21 @@ function fakeWorker(t, { failRender, needBlob = false } = {}) {
               },
             };
           }
+        } else if (type === 'export') {
+          const request = JSON.parse(input.requestJson);
+          calls.push(request);
+          if (needBlob && request.revision === B && !this.#hasBlob) {
+            response.error = { code: 'missing_dependency', message: 'Requires mask', details: { digest: BLOB } };
+          } else {
+            response.result = {
+              bytes: new Uint8Array([1, 2, 3]), wasmMemoryBytes: 600 * 1024 * 1024,
+              receipt: {
+                frame: { revision: request.revision, width: 8192, height: 600 },
+                settings: { renderer_version: RENDERER, profile: request.profile, overlay: null, coverage: null,
+                  full_width: 8192, full_height: 600, region: { x: 0, y: 0 } },
+              },
+            };
+          }
         } else {
           calls.push(type);
           if (type === 'blob') this.#hasBlob = true;
@@ -116,6 +131,26 @@ test('display jobs overtake queued thumbnails and render dependencies on demand'
   assert.equal(worker.count(), 1);
 });
 
+test('editing a revision label keeps compatible WASM frames', async (t) => {
+  const worker = fakeWorker(t);
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const project = projectFixture();
+  client.setProject(project);
+  const first = await client.render(A);
+
+  const manifest = {
+    ...project.manifest,
+    revisions: {
+      ...project.manifest.revisions,
+      [A]: { ...project.manifest.revisions[A], label: 'Warm highlights' },
+    },
+  };
+  client.setProject({ ...project, manifest, manifestText: JSON.stringify(manifest) });
+  assert.strictEqual(await client.render(A), first);
+  assert.equal(worker.count(), 1);
+});
+
 test('a late source read from a closed project cannot replace the new worker source', async (t) => {
   const worker = fakeWorker(t);
   const client = new RenderClient();
@@ -157,6 +192,30 @@ test('an unusable native preview leaves the original capability error visible', 
     code: 'renderer_unavailable', message: 'Renderer 1.2.3 is required',
     details: { preview_code: 'preview_digest_mismatch', preview_message: 'Digest mismatch' },
   });
+});
+
+test('export uses the requested output options and dependencies without the display cache', async (t) => {
+  const worker = fakeWorker(t, { needBlob: true });
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const project = projectFixture();
+  client.setProject(project);
+  const preview = await client.render(B, { width: 1000 });
+  const options = { profile: 'linear_srgb', encoding: { format: 'tiff', bit_depth: 16 } };
+  const output = await client.exportImage(B, options);
+  assert.equal(output.receipt.frame.width, 8192);
+  assert.deepEqual([...output.bytes], [1, 2, 3]);
+  assert.deepEqual(worker.calls.at(-1), { revision: B, ...options });
+  assert.strictEqual(await client.render(B, { width: 1000 }), preview);
+
+  // Reclaim large WASM memory and retry the dependency flow on the next worker.
+  await client.exportImage(B, options);
+  assert.equal(worker.count(), 2);
+  assert.deepEqual(worker.calls.slice(-5), ['open', 'manifest', { revision: B, ...options }, 'blob', { revision: B, ...options }]);
+
+  client.setProject(projectFixture({ state: 'missing' }));
+  await assert.rejects(client.exportImage(A, options), { code: 'source_missing' });
+  assert.equal(worker.calls.includes('preview'), false);
 });
 
 test('canvas presentation requests and verifies sRGB pixels', (t) => {

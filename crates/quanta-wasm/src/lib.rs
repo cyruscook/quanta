@@ -1,12 +1,17 @@
-//! Read-only browser boundary for verified, fit-sized Quanta previews.
+//! Browser boundary for rendering verified Quanta revisions.
 
 mod assets;
 
 use std::{collections::BTreeMap, io::Cursor};
 
-use quanta_core::{Error, Frame, QResult, RENDERER_VERSION, SourceIdentity, sha256};
-use quanta_io::{DecodedImage, quantize_sample};
-use quanta_render::{MaskResources, OutputProfile, RenderSettings, RenderSpec, output_dimensions};
+use quanta_core::{
+    Error, Frame, LEGACY_RENDERER_VERSION, QResult, RENDERER_VERSION, SourceIdentity, Transfer,
+    sha256,
+};
+use quanta_io::{DecodedImage, ExportColor, ExportFormat, ExportOptions, quantize_sample};
+use quanta_render::{
+    MaskResources, OutputProfile, RenderSettings, RenderSpec, Rendered, output_dimensions,
+};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -17,6 +22,7 @@ const MAX_SOURCE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
 const MAX_OUTPUT_PIXELS: u64 = 4_000_000;
 const MAX_OUTPUT_DIMENSION: u32 = 4096;
+const MAX_EXPORT_PIXELS: u64 = 24_000_000;
 const MAX_RENDER_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_RASTER_BYTES: u64 = 192 * 1024 * 1024;
 
@@ -32,6 +38,14 @@ struct ViewerSource {
 struct Request {
     revision: String,
     settings: RenderSpec,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportRequest {
+    revision: String,
+    profile: OutputProfile,
+    encoding: ExportOptions,
 }
 
 #[derive(Serialize)]
@@ -73,6 +87,12 @@ impl ViewerRenderer {
         let request = parse_json(request_json, "request").map_err(js_error)?;
         self.render_frame(request).map_err(js_error)
     }
+
+    #[wasm_bindgen(js_name = exportImage)]
+    pub fn export_image(&mut self, request_json: &str) -> Result<ViewerExport, JsError> {
+        let request = parse_json(request_json, "request").map_err(js_error)?;
+        self.encode_image(request).map_err(js_error)
+    }
 }
 
 #[wasm_bindgen]
@@ -88,10 +108,29 @@ impl ViewerFrame {
         self.receipt.clone()
     }
 
-    /// Full-size, row-major SDR sRGB bytes with straight alpha.
+    /// Row-major SDR sRGB preview bytes with straight alpha.
     #[wasm_bindgen(js_name = takePixels)]
     pub fn take_pixels(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.pixels)
+    }
+}
+
+#[wasm_bindgen]
+pub struct ViewerExport {
+    receipt: String,
+    bytes: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl ViewerExport {
+    #[wasm_bindgen(getter)]
+    pub fn receipt(&self) -> String {
+        self.receipt.clone()
+    }
+
+    #[wasm_bindgen(js_name = takeBytes)]
+    pub fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
     }
 }
 
@@ -211,10 +250,83 @@ impl ViewerRenderer {
     }
 
     fn render_frame(&mut self, request: Request) -> QResult<ViewerFrame> {
+        if request.settings.profile != OutputProfile::Srgb || request.settings.region.is_some() {
+            return Err(Error::new(
+                "invalid_parameter",
+                "Viewer previews require a full sRGB grid",
+            )
+            .field("settings"));
+        }
+        if request.settings.coverage.is_some() && request.settings.overlay.is_some() {
+            return Err(
+                Error::new("invalid_parameter", "Select a single mask visualization")
+                    .field("coverage"),
+            );
+        }
+
+        let rendered = self.render_image(request, None)?;
+        let pixels = rendered
+            .pixels
+            .iter()
+            .flatten()
+            .map(|&sample| quantize_sample(sample, 255) as u8)
+            .collect();
+        let receipt = render_receipt(rendered)?;
+        Ok(ViewerFrame { receipt, pixels })
+    }
+
+    fn encode_image(&mut self, request: ExportRequest) -> QResult<ViewerExport> {
+        let ExportRequest {
+            revision,
+            profile,
+            encoding,
+        } = request;
+        let transfer = match profile {
+            OutputProfile::Srgb => Transfer::Srgb,
+            OutputProfile::LinearSrgb => Transfer::Linear,
+            OutputProfile::Working => {
+                return Err(
+                    Error::new("unsupported_profile", "Export requires an output profile")
+                        .field("profile"),
+                );
+            }
+        };
+        quanta_io::validate_encoding(&encoding, transfer)?;
+        let rendered = self.render_image(
+            Request {
+                revision,
+                settings: RenderSpec {
+                    profile,
+                    ..RenderSpec::default()
+                },
+            },
+            Some(encoding.format),
+        )?;
+        let color = match (transfer, rendered.settings.renderer_version.as_str()) {
+            (Transfer::Srgb, _) => ExportColor::Srgb,
+            (Transfer::Linear, "0.0.1" | LEGACY_RENDERER_VERSION) => ExportColor::SceneLinearSrgb,
+            (Transfer::Linear, _) => ExportColor::DisplayLinearSrgb,
+        };
+        let bytes = quanta_io::encode_with_color(
+            rendered.frame.width,
+            rendered.frame.height,
+            &rendered.pixels,
+            &encoding,
+            color,
+        )?;
+        let receipt = render_receipt(rendered)?;
+        Ok(ViewerExport { receipt, bytes })
+    }
+
+    fn render_image(
+        &mut self,
+        request: Request,
+        export_format: Option<ExportFormat>,
+    ) -> QResult<Rendered> {
         let manifest = self.manifest.as_ref().ok_or_else(|| {
             Error::new(
                 "invalid_manifest",
-                "Load a manifest before requesting a preview",
+                "Load a manifest before requesting an image",
             )
             .field("manifest")
         })?;
@@ -222,19 +334,6 @@ impl ViewerRenderer {
             revision,
             mut settings,
         } = request;
-        if settings.profile != OutputProfile::Srgb || settings.region.is_some() {
-            return Err(Error::new(
-                "invalid_parameter",
-                "Viewer previews require a full sRGB grid",
-            )
-            .field("settings"));
-        }
-        if settings.coverage.is_some() && settings.overlay.is_some() {
-            return Err(
-                Error::new("invalid_parameter", "Select a single mask visualization")
-                    .field("coverage"),
-            );
-        }
         let mut dependencies = Dependencies::new(manifest, self.decoded.info.icc_digest.as_deref());
         dependencies.add_revision(&revision, 0)?;
         if let Some(mask) = settings.overlay.as_ref().or(settings.coverage.as_ref()) {
@@ -243,11 +342,18 @@ impl ViewerRenderer {
         let recipe = &dependencies.recipes[&revision];
         let plan = recipe.resolve_plan()?;
         let geometry = &plan.geometry;
-        if settings.long_edge.is_none() && settings.width.is_none() && settings.height.is_none() {
+        if export_format.is_none()
+            && settings.long_edge.is_none()
+            && settings.width.is_none()
+            && settings.height.is_none()
+        {
             settings.long_edge = Some(geometry.width.max(geometry.height).min(1600));
         }
         let (width, height) = output_dimensions(&settings, geometry)?;
-        let output_pixels = check_output_size(width, height)?;
+        let output_pixels = match export_format {
+            Some(format) => check_export_size(width, height, format)?,
+            None => check_output_size(width, height)?,
+        };
         dependencies.check_memory(&plan, output_pixels, settings.coverage.is_some())?;
 
         // Discard coverage outside the requested dependency graph before asking for any more.
@@ -257,7 +363,7 @@ impl ViewerRenderer {
             let values = self.rasters.get(digest).ok_or_else(|| {
                 Error::new(
                     "missing_dependency",
-                    "The preview needs a raster coverage blob",
+                    "This revision needs a raster coverage blob",
                 )
                 .field("mask")
                 .detail("digest", digest.as_str())
@@ -272,7 +378,7 @@ impl ViewerRenderer {
                 .detail("digest", digest.as_str()));
             }
         }
-        let rendered = quanta_render::render(
+        quanta_render::render(
             &self.decoded,
             recipe,
             &revision,
@@ -282,22 +388,40 @@ impl ViewerRenderer {
                 rasters: &self.rasters,
                 recipes: &dependencies.recipes,
             },
-        )?;
-
-        let pixels = rendered
-            .pixels
-            .iter()
-            .flatten()
-            .map(|&sample| quantize_sample(sample, 255) as u8)
-            .collect();
-        let receipt = serde_json::to_string(&Receipt {
-            frame: rendered.frame,
-            settings: rendered.settings,
-            pixel_digest: rendered.pixel_digest,
-        })
-        .map_err(|error| Error::new("render_error", error.to_string()))?;
-        Ok(ViewerFrame { receipt, pixels })
+        )
     }
+}
+
+fn render_receipt(rendered: Rendered) -> QResult<String> {
+    serde_json::to_string(&Receipt {
+        frame: rendered.frame,
+        settings: rendered.settings,
+        pixel_digest: rendered.pixel_digest,
+    })
+    .map_err(|error| Error::new("render_error", error.to_string()))
+}
+
+fn check_export_size(width: u32, height: u32, format: ExportFormat) -> QResult<u64> {
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels == 0 || pixels > MAX_EXPORT_PIXELS {
+        return Err(memory_limit(
+            "The full-resolution image exceeds the browser export pixel limit",
+        )
+        .field("resolution")
+        .detail("width", width)
+        .detail("height", height)
+        .detail("max_pixels", MAX_EXPORT_PIXELS));
+    }
+    if format == ExportFormat::Jpeg && width.max(height) > u16::MAX as u32 {
+        return Err(Error::new(
+            "unsupported_dimensions",
+            "JPEG dimensions must fit in 16 bits",
+        )
+        .field("resolution")
+        .detail("width", width)
+        .detail("height", height));
+    }
+    Ok(pixels)
 }
 
 /// Decode the RGB(A)8 PNG of a verified native preview, preserving its straight sRGB samples.

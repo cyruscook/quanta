@@ -23,6 +23,8 @@ const MANIFEST_FILE: &str = "manifest.json";
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Manifest {
     pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub source: Source,
     pub head: String,
     pub revisions: BTreeMap<String, Revision>,
@@ -38,14 +40,7 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn revision(&self, id: &str) -> Result<&Revision> {
-        self.revisions.get(id).ok_or_else(|| {
-            Error::new(
-                "revision_not_found",
-                "Revision is unavailable in this document",
-            )
-            .field("revision")
-            .detail("revision", id)
-        })
+        self.revisions.get(id).ok_or_else(|| revision_not_found(id))
     }
 
     pub fn mask(&self, id: &str) -> Result<&Mask> {
@@ -215,6 +210,7 @@ impl Store {
         let revision = Revision::new(None, recipe);
         let manifest = Manifest {
             version: MANIFEST_VERSION,
+            project_id: Some(new_project_id()?),
             source,
             head: revision.id.clone(),
             revisions: BTreeMap::from([(revision.id.clone(), revision)]),
@@ -269,10 +265,48 @@ impl Store {
         }
         let manifest: Manifest =
             serde_json::from_value(raw).map_err(|error| invalid_manifest(error, &path))?;
+        if manifest
+            .project_id
+            .as_deref()
+            .is_some_and(|id| !is_digest(id))
+        {
+            return Err(invalid_manifest("Invalid project ID", &path));
+        }
         if !manifest.revisions.contains_key(&manifest.head) {
             return Err(invalid_manifest("Head revision is missing", &path));
         }
         Ok(manifest)
+    }
+
+    /// Returns the independent document identity, assigning one to an older document if needed.
+    pub fn review_link_identity(&self, revision: Option<&str>) -> Result<String> {
+        let check_revision = |manifest: &Manifest| -> Result<()> {
+            if let Some(revision) = revision {
+                if !is_digest(revision) {
+                    return Err(Error::new(
+                        "invalid_request",
+                        "Expected a full retained revision ID",
+                    )
+                    .field("revision"));
+                }
+                manifest.revision(revision)?;
+            }
+            Ok(())
+        };
+        let manifest = self.read()?;
+        check_revision(&manifest)?;
+        if let Some(id) = manifest.project_id {
+            return Ok(id);
+        }
+        self.transact(|manifest| {
+            check_revision(manifest)?;
+            if let Some(id) = &manifest.project_id {
+                return Ok(id.clone());
+            }
+            let id = new_project_id()?;
+            manifest.project_id = Some(id.clone());
+            Ok(id)
+        })
     }
 
     /// Runs a transaction under the document's cross-process writer lock.
@@ -312,10 +346,11 @@ impl Store {
                 .extend(manifest.operation_dependencies(&recipe)?);
             validate(&recipe)?;
             let revision = Revision::new(Some(base.id.clone()), recipe);
-            manifest
+            Ok(manifest
                 .revisions
-                .insert(revision.id.clone(), revision.clone());
-            Ok(revision)
+                .entry(revision.id.clone())
+                .or_insert(revision)
+                .clone())
         })
     }
 
@@ -330,6 +365,18 @@ impl Store {
             let revision = manifest.revision(revision)?.clone();
             manifest.head = revision.id.clone();
             Ok(revision)
+        })
+    }
+
+    pub fn set_revision_label(&self, revision: &str, label: &str) -> Result<Revision> {
+        self.transact(|manifest| {
+            let revision = manifest
+                .revisions
+                .get_mut(revision)
+                .ok_or_else(|| revision_not_found(revision))?;
+            let label = label.trim();
+            revision.label = (!label.is_empty()).then(|| label.to_owned());
+            Ok(revision.clone())
         })
     }
 
@@ -373,10 +420,12 @@ impl Store {
                 }
             }
             recipe.dependencies.extend(masks);
-            let revision = Revision::new(Some(base.id.clone()), recipe);
-            manifest
+            let candidate = Revision::new(Some(base.id.clone()), recipe);
+            let revision = manifest
                 .revisions
-                .insert(revision.id.clone(), revision.clone());
+                .entry(candidate.id.clone())
+                .or_insert(candidate)
+                .clone();
             let report = inspect(manifest, &revision)?;
             Ok((revision, report))
         })
@@ -454,11 +503,7 @@ impl Store {
     }
 
     fn blob_path(&self, digest: &str) -> Result<PathBuf> {
-        if digest.len() != 64
-            || !digest
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        {
+        if !is_digest(digest) {
             return Err(
                 Error::new("invalid_digest", "Expected a lowercase SHA-256 digest").field("digest"),
             );
@@ -488,6 +533,15 @@ impl Store {
             .map_err(|error| store_io_error(error.error, &path))?;
         sync_directory(&self.root)
     }
+}
+
+fn revision_not_found(id: &str) -> Error {
+    Error::new(
+        "revision_not_found",
+        "Revision is unavailable in this document",
+    )
+    .field("revision")
+    .detail("revision", id)
 }
 
 fn canonical_source(locator: &Path) -> Result<PathBuf> {
@@ -575,4 +629,19 @@ fn store_io_error(error: io::Error, path: &Path) -> Error {
     Error::new("store_io", format!("Document store I/O failed: {error}"))
         .detail("path", path_value(path))
         .retryable(retryable)
+}
+
+fn new_project_id() -> Result<String> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|error| {
+        Error::new("store_io", format!("Cannot generate a project ID: {error}")).field("document")
+    })?;
+    Ok(hex::encode(bytes))
+}
+
+fn is_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }

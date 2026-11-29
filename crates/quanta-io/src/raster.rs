@@ -309,7 +309,7 @@ pub(crate) fn apply_icc(pixels: &mut [[f32; 4]], grayscale: bool, icc: &[u8]) ->
     Ok(())
 }
 
-#[cfg(feature = "native")]
+#[cfg(feature = "encoding")]
 pub(crate) fn from_srgb(value: f32) -> f32 {
     if value <= 0.04045 {
         value / 12.92
