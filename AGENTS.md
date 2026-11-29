@@ -1,0 +1,50 @@
+# Quanta
+
+Quanta is a deterministic, incremental image compiler, designed to be used by agents to perform photography editing workflows on behalf of a user.
+
+Agents interact with Quanta via the CLI or MCP server. Users open the `.quanta` project directory in [Quanta Viewer](./viewer/) to render revisions and provide feedback to the agent.
+
+## Build and run
+
+Install the Rust toolchain in `rust-toolchain.toml`, then build from the checkout.
+
+```sh
+cargo build --workspace --locked
+cargo test --workspace --locked
+target/debug/quanta --help
+```
+
+The CLI reads one request on stdin and writes one JSON result on stdout. This example uses the included EXIF chart, applies an exposure adjustment, exports the result, and saves the editable head. It requires Bash and jq.
+
+```sh
+set -e
+q=target/debug/quanta
+doc=$(mktemp -d)/example.quanta
+source_image=tests/fixtures/orientation/portrait-6.jpg
+opened=$(jq -n --arg document "$doc" --arg source "$source_image" \
+  '{document:$document,source:$source}' | "$q" open --json -)
+head=$(jq -r .head <<<"$opened")
+
+candidate=$(jq -n --arg document "$doc" --arg base "$head" \
+  '{document:$document,base_revision:$base,edits:[{action:"insert",
+    node:{id:"lift",type:"exposure",version:1,params:{ev:0.35}}}]}' \
+  | "$q" apply --json - | jq -r .revision.id)
+jq -n --arg document "$doc" --arg revision "$candidate" \
+  --arg destination "$(dirname "$doc")/developed.png" \
+  '{document:$document,revision:$revision,destination:$destination,format:"png"}' \
+  | "$q" export --json -
+jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
+  '{document:$document,revision:$revision,expected_head:$prior}' | "$q" save --json -
+```
+
+Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
+
+## Qualify a release
+
+Install the checksum-verified historical renderer and set `QUANTA_RENDERER_0_0_1` to its absolute path. Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The suite exercises both transports, historical replay, the large camera corpus, mask quality, encoded exports, parser limits and resource budgets. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
+
+## Documentation
+
+Avoid documenting what can already be inferred from the source code. Comments should only be written in order to explain "why" the code is written in some way in the case there is a reason that is tricky / non-obvious.
+
+The README for this project is human-written and you must not edit it. If it requires updating, inform the user.
