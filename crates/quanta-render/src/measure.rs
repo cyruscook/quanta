@@ -1,5 +1,5 @@
 use quanta_core::{Affine, Error, Frame, QResult, Rect};
-use quanta_io::{DecodedImage, DecodedPixels, RawLayout};
+use quanta_io::{DecodedImage, DecodedPixels, RawLayout, quantize_sample};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +30,9 @@ pub struct MeasureSpec {
     pub point: Option<[f64; 2]>,
     /// Threshold in normalized output values, inclusive.
     pub threshold: f64,
+    /// Inclusive joint RGB black threshold in 8-bit sRGB codes. Requires sRGB output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub black_threshold_srgb8: Option<u8>,
     pub bins: u32,
     /// Requested quantiles on the interval 0–1.
     pub percentiles: Vec<f64>,
@@ -43,6 +46,7 @@ impl Default for MeasureSpec {
             region: None,
             point: None,
             threshold: 1.0,
+            black_threshold_srgb8: None,
             bins: 32,
             percentiles: vec![0.01, 0.5, 0.99],
         }
@@ -61,6 +65,42 @@ pub struct Measurement {
     pub sample_count: u64,
     pub weight: f64,
     pub channels: [ChannelMeasurement; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub black: Option<BlackMeasurement>,
+}
+
+/// Joint RGB coverage measured on quantized straight sRGB samples.
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
+pub struct BlackMeasurement {
+    pub threshold_srgb8: u8,
+    pub exact_weight: f64,
+    pub exact_fraction: Option<f64>,
+    pub near_weight: f64,
+    pub near_fraction: Option<f64>,
+}
+
+impl BlackMeasurement {
+    fn record(&mut self, pixel: [f32; 4], weight: f32) {
+        if weight <= 0.0 {
+            return;
+        }
+        let brightest = pixel[0].max(pixel[1]).max(pixel[2]);
+        let code = quantize_sample(brightest, 255);
+        if code == 0 {
+            self.exact_weight += f64::from(weight);
+        }
+        if code <= u16::from(self.threshold_srgb8) {
+            self.near_weight += f64::from(weight);
+        }
+    }
+
+    fn with_fractions(mut self, weight: f64) -> Self {
+        if weight > 0.0 {
+            self.exact_fraction = Some(self.exact_weight / weight);
+            self.near_fraction = Some(self.near_weight / weight);
+        }
+        self
+    }
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
@@ -210,6 +250,14 @@ pub fn measure(
             "Output threshold must lie between zero and one",
         ));
     }
+    if spec.black_threshold_srgb8.is_some()
+        && (spec.stage != MeasureStage::Output || rendered.settings.profile != OutputProfile::Srgb)
+    {
+        return Err(invalid(
+            "measurement.black_threshold_srgb8",
+            "Joint RGB black measurements require the output stage and sRGB profile",
+        ));
+    }
     match (spec.stage, rendered.settings.profile) {
         (MeasureStage::Working, OutputProfile::Working) | (MeasureStage::Capture, _) => {}
         (MeasureStage::Working, _) | (MeasureStage::Output, OutputProfile::Working) => {
@@ -265,6 +313,15 @@ pub fn measure(
     let mut samples = [Samples::default(), Samples::default(), Samples::default()];
     let mut count = 0;
     let mut weight = 0.0;
+    let mut black = spec
+        .black_threshold_srgb8
+        .map(|threshold_srgb8| BlackMeasurement {
+            threshold_srgb8,
+            exact_weight: 0.0,
+            exact_fraction: None,
+            near_weight: 0.0,
+            near_fraction: None,
+        });
     let units = match spec.stage {
         MeasureStage::Capture => {
             let DecodedPixels::Raw(plane) = &decoded.pixels else {
@@ -346,6 +403,9 @@ pub fn measure(
                     for (channel, samples) in samples.iter_mut().enumerate() {
                         samples.record(pixel[channel], local_weight, threshold);
                     }
+                    if let Some(black) = &mut black {
+                        black.record(pixel, local_weight);
+                    }
                     count += 1;
                     weight += f64::from(local_weight);
                 }
@@ -373,6 +433,7 @@ pub fn measure(
         sample_count: count,
         weight,
         channels,
+        black: black.map(|black| black.with_fractions(weight)),
     })
 }
 

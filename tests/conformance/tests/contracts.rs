@@ -350,6 +350,117 @@ async fn discovered_foliage_recipe_revises_strength_on_the_same_hue_range() {
     assert_eq!(reopened["head"], bindings["half_revision"]);
 }
 
+#[tokio::test]
+async fn discovered_silhouette_covers_bright_openings_and_preserves_the_neighbor() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("ridge.quanta");
+    let source = temp.path().join("ridge.png");
+    let strip = [120, 235, 75, 155, 220, 202, 190, 215];
+    image::RgbImage::from_fn(8, 4, |x, _| image::Rgb([strip[x as usize]; 3]))
+        .save(&source)
+        .unwrap();
+    let config = ProcessEnvironment::default();
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({"document": document, "source": source}),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let request = json!({"document": document, "revision": base, "intent": "make_silhouette"});
+    let discovered = Transport::Mcp
+        .call(Command::Discover, request.clone(), &config)
+        .await
+        .success();
+    assert_eq!(
+        Transport::Cli
+            .call(Command::Discover, request, &config)
+            .await
+            .success(),
+        discovered,
+    );
+    let recipe = &discovered["recipes"][0];
+    assert_eq!(recipe["operation"]["type"], "rgb_matrix");
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+        ("expected_head".into(), base.clone()),
+        (
+            "subject_geometry".into(),
+            json!({"type":"polygon", "points":[[0,0],[450,0],[450,399],[0,399]], "feather":75}),
+        ),
+        (
+            "edge_region".into(),
+            json!({"x":3,"y":1,"width":3,"height":2}),
+        ),
+        (
+            "interior_region".into(),
+            json!({"x":1,"y":1,"width":3,"height":2}),
+        ),
+        (
+            "protected_region".into(),
+            json!({"x":6,"y":1,"width":2,"height":2}),
+        ),
+    ]);
+    for step in recipe["steps"].as_array().unwrap() {
+        run_discovered_step(Transport::Cli, step, &mut bindings, &config).await;
+    }
+    for step in recipe["texture_preserving"].as_array().unwrap() {
+        run_discovered_step(Transport::Mcp, step, &mut bindings, &config).await;
+    }
+    let solid = &bindings["silhouette_interior"]["black"];
+    assert_eq!(solid["exact_fraction"], 1.0);
+    assert_eq!(solid["near_fraction"], 1.0);
+    let textured = &bindings["textured_interior"];
+    assert_eq!(textured["black"]["exact_fraction"], 1.0 / 3.0);
+    assert!(textured["channels"][0]["maximum"].as_f64().unwrap() > 0.0);
+    for result in ["protected_after", "protected_textured"] {
+        for field in ["channels", "black", "sample_count", "weight"] {
+            assert_eq!(bindings[result][field], bindings["protected_before"][field]);
+        }
+    }
+
+    let edge = Transport::Mcp
+        .call(
+            Command::Render,
+            json!({
+                "document": document, "revision": bindings["silhouette_revision"],
+                "region": bindings["edge_region"], "profile": "working"
+            }),
+            &config,
+        )
+        .await
+        .success();
+    let bytes = fs::read(edge["pixels"]["path"].as_str().unwrap()).unwrap();
+    let samples: Vec<f32> = bytes
+        .chunks_exact(4)
+        .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+        .collect();
+    assert_eq!(
+        (
+            edge["frame"]["width"].as_u64(),
+            edge["frame"]["full_width"].as_u64()
+        ),
+        (Some(3), Some(8))
+    );
+    assert_eq!(samples[..4], [0.0, 0.0, 0.0, 1.0]);
+    assert!(samples[4] > 0.0 && samples[4] < samples[8]);
+    assert_eq!(samples[7], 1.0);
+
+    bindings.insert(
+        "selected_revision".into(),
+        bindings["silhouette_revision"].clone(),
+    );
+    run_discovered_step(Transport::Mcp, &recipe["save"], &mut bindings, &config).await;
+    let reopened = Transport::Cli
+        .call(Command::Open, json!({"document": document}), &config)
+        .await
+        .success();
+    assert_eq!(reopened["head"], bindings["silhouette_revision"]);
+}
+
 async fn run_discovered_step(
     transport: Transport,
     step: &Value,

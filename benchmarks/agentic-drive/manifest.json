@@ -38,6 +38,11 @@
       "follow_up": "cases/photo-03/follow-up.md",
       "reference": "cases/photo-03/photo-03-out.jpg",
       "reconstruction_notes": "cases/photo-03/photo-03-edits.md",
+      "black_point_regions": {
+        "lower_foreground": [0, 1553, 2739, 1826],
+        "ridge_transition": [0, 1050, 2739, 1553],
+        "right_midground_ridge": [1935, 1115, 1965, 1145]
+      },
       "sha256": {
         "photo-03-source.jpg": "41f283470dba6290febb531c4d65a347843695ec7a8226e9a451634c86e36539",
         "photo-03-out.jpg": "7e2f02f283dcb517a1e106ba529f9aac2c22c01dca494d64d5bfbc04bb531775",
@@ -51,6 +56,12 @@
       "follow_up": "cases/photo-04/follow-up.md",
       "reference": "cases/photo-04/photo-04-out.jpg",
       "reconstruction_notes": "cases/photo-04/photo-04-edits.md",
+      "black_point_regions": {
+        "left_underside": [0, 800, 1000, 1620],
+        "lower_crossbeam": [800, 1430, 2150, 1827],
+        "right_wall": [2130, 200, 2436, 1400],
+        "shaded_right_wall_patch": [2210, 550, 2270, 610]
+      },
       "sha256": {
         "photo-04-source.jpg": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
         "photo-04-out.jpg": "528a881d51d9ff69665aead9e331d4fbc1ebe77a3563d8960a5ef6c97ab1d31d",

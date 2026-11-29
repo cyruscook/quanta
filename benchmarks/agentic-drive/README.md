@@ -18,7 +18,7 @@ The conversational briefs and follow-ups were authored for the qualitative track
 
 The [extended suite](extended/briefs.json) adds 15 reference-free cases, including RAWs with verified digests. Prepare it with `python3 benchmarks/agentic-drive/extended/prepare.py /tmp/quanta-extended --raw-cache target/raw-corpus`, then pass `--suite /tmp/quanta-extended/manifest.json` to `prepare`. The two manifests together cover 20 photographs.
 
-A supplementary manifest uses version 1 with a `cases` array. Each entry supplies a unique `id`, and paths in `source`, `brief` and `follow_up` relative to the manifest. `sha256` is an optional mapping from original filenames to digests. Reconstruction cases also supply `reference` and `reconstruction_notes`. Invoke the runner with `--suite /absolute/path/to/suite.json`. A RAW case should use a supported camera and capture mode. Document source provenance, permissions, and any required interpretation in its brief or companion manifest.
+A supplementary manifest uses version 1 with a `cases` array. Each entry supplies a unique `id`, and paths in `source`, `brief` and `follow_up` relative to the manifest. `sha256` is an optional mapping from original filenames to digests. Reconstruction cases also supply `reference` and `reconstruction_notes`. They can optionally supply `black_point_regions`, a mapping from region names to zero-based `[left, top, right, bottom]` bounds in the reference frame, with right and bottom exclusive. Invoke the runner with `--suite /absolute/path/to/suite.json`. A RAW case should use a supported camera and capture mode. Document source provenance, permissions, and any required interpretation in its brief or companion manifest.
 
 ## Comparison
 
@@ -90,6 +90,11 @@ Pass `--track reconstruction` during `prepare` to stage the unmodified supplied 
 "$qbench" reconstruct /tmp/quanta-reconstruction photo-01
 ```
 
-Report dimensions and note alignment before interpreting the mean absolute 8-bit RGB error. The scorer declines to calculate it for different dimensions. Confirm equal-sized images align at native scale before interpreting the error as an appearance metric. Use the matched reference and 100% detail inspection for specific residuals, including cleanup quality. Keep these numbers and any target-fitted experiments separate from the brief-only human preference and follow-up results.
+Report dimensions and confirm native-scale alignment before interpreting the mean absolute RGB error and `black_point` diagnostics. Both values are `null` for different dimensions. The scorer compares decoded sRGB8 pixels at the same coordinates. Black means exactly RGB `(0, 0, 0)`. A pixel qualifies as detail when its brightest channel exceeds 3. Code values 1–3 are treated as near-black to tolerate small residuals from JPEG export. The report includes the exact black counts for both images and two directional errors.
+
+- `missed_black_pixels` counts exact black reference pixels where any candidate channel exceeds 3. `missed_black_fraction` divides by the number of exact black reference pixels.
+- `lost_detail_pixels` counts exact black candidate pixels where any reference channel exceeds 3. `lost_detail_fraction` divides by the number of reference pixels above that threshold.
+
+A fraction is `null` when its corresponding reference population is empty. The mountain regions cover the lower foreground, ridge transition and a right-ridge patch. The bridge regions cover the left underside, lower crossbeam, right wall and a shaded wall patch. The same counts and fractions are reported for each region. Regions can overlap and their totals should be read individually. Use the matched reference and 100% detail inspection to assess ridge separation, rail edges, texture and other residuals. Keep these measurements and any target-fitted experiments separate from the brief-only human preference and follow-up results.
 
 The [beach reconstruction](../beach-reconstruction/) preserves the historical target-fitted reference comparison as a third source of evidence.

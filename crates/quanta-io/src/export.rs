@@ -383,7 +383,7 @@ fn encoded_samples(
         samples
             .into_iter()
             .take(channels)
-            .map(move |sample| quantize(sample, maximum))
+            .map(move |sample| quantize_sample(sample, maximum))
     })
 }
 
@@ -529,7 +529,8 @@ fn compression_name(options: &ExportOptions) -> &'static str {
     }
 }
 
-fn quantize(sample: f32, max_value: u16) -> u16 {
+/// Clamp and round a normalized sample to the integer range used by raster exports.
+pub fn quantize_sample(sample: f32, max_value: u16) -> u16 {
     (sample.clamp(0.0, 1.0) * f32::from(max_value)).round() as u16
 }
 
@@ -601,7 +602,7 @@ fn validate_encoded(
         let quantized = actual.iter().flat_map(|pixel| {
             pixel[..channels]
                 .iter()
-                .map(|&sample| quantize(sample, maximum))
+                .map(|&sample| quantize_sample(sample, maximum))
         });
         if !quantized.eq(encoded_samples(rgba, transfer, straight, maximum)) {
             return Err(failure());

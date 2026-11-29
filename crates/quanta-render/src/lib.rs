@@ -30,8 +30,8 @@ use view::{apply_view, encode_srgb};
 pub use geometry::{point_from_source, point_to_source};
 pub use masks::{MaskResources, create_mask};
 pub use measure::{
-    ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage, Measurement,
-    compare, compare_display_outputs, measure,
+    BlackMeasurement, ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage,
+    Measurement, compare, compare_display_outputs, measure,
 };
 
 pub const PIXEL_FORMAT: &str = "rgba-f32-le";

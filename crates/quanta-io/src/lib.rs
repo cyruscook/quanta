@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 pub use color::ExportColor;
 pub use export::{
     AlphaHandling, ExportCompression, ExportFormat, ExportOptions, ExportReceipt, MetadataPolicy,
-    encode, encoder_version, export, export_with_color, export_with_transfer, validate_encoding,
+    encode, encoder_version, export, export_with_color, export_with_transfer, quantize_sample,
+    validate_encoding,
 };
 
 const MAX_PIXELS: u64 = 64_000_000;

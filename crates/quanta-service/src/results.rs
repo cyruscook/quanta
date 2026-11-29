@@ -63,6 +63,9 @@ pub struct IntentRecipe {
     pub steps: Vec<IntentStep>,
     /// Optional steps that halve the adjustment while keeping the same selection.
     pub half_strength: Vec<IntentStep>,
+    /// Optional alternative that branches from the base using the same selection.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texture_preserving: Vec<IntentStep>,
     /// Use after selecting a candidate. Supply that ID as `selected_revision`.
     pub save: IntentStep,
 }

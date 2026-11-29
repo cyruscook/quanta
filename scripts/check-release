@@ -16,6 +16,7 @@ cargo run -p quanta-ml --release --locked --example cpu_point_release \
   | tee target/qualification/segmentation.jsonl
 scripts/check-parser-limits target/release/quanta
 "${QUANTA_READER_PYTHON:-python3}" scripts/check-delivery target/release/quanta --raw-cache "$QUANTA_RAW_CACHE"
+"${QUANTA_READER_PYTHON:-python3}" benchmarks/agentic-drive/test_reconstruction.py
 scripts/smoke-install target/release .
 scripts/benchmark --binary target/release/quanta --raw-cache "$QUANTA_RAW_CACHE" \
   --budgets packaging/qualification/budgets.json > target/qualification/benchmark.json
