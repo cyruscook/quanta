@@ -10,7 +10,28 @@ The optional SAM 3.1 worker uses a separately installed inference environment. O
 
 The rawspeed.rs decoder entry point at `c3ff3a9af8777a61294585dcf6f6dcf8d7b5bedc` selects its headerless-data demuxer. Quanta uses rawler 0.8.0 at `ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7` for container inspection and packed samples. The Canon reference compares the sample plane against LibRaw and its calibration tags against ExifTool. [RAW fixture references](../tests/fixtures/raw/manifest.json)
 
-For a GitHub release, create a draft for the version, then push its matching `v` tag. The tag workflow runs the optimized acceptance suite and builds the vendored archive from that tag. It attaches the source and Linux archives with their checksums to the draft. The Apple Silicon runner builds from the same source download and attaches the macOS archive and checksum. Clean runners on both platforms download their draft assets, test the installed CLI and MCP server, rebuild offline and exercise library replacement. Publish after all tag workflow jobs succeed.
+## Publish a GitHub release
+
+After merging the release changes, fetch `main` and select the merged commit. Use the workspace version in that commit to create the draft and push an annotated tag. Set `release_notes` to the path of the release notes before running the commands.
+
+```sh
+git fetch origin main
+commit=$(git rev-parse origin/main)
+version=$(git show "$commit:Cargo.toml" | sed -n 's/^version = "\([^"]*\)"$/\1/p')
+tag="v$version"
+gh release create "$tag" --draft --target "$commit" --title "Quanta $version" --notes-file "$release_notes"
+git tag -a "$tag" "$commit" -m "Quanta $version"
+git push origin "refs/tags/$tag"
+```
+
+The tag workflow runs the optimized acceptance suite and builds the vendored archive from that commit. It attaches the source and Linux archives with their checksums to the draft. The Apple Silicon runner builds from the same source download and attaches the macOS archive and checksum. Clean runners on both platforms download their draft assets, test the installed CLI and MCP server, rebuild offline and exercise library replacement.
+
+Find the workflow run for the exact tag and commit, then watch it with `gh run watch RUN_ID --exit-status`. Once it succeeds, verify that the draft includes the source and both platform archives with their SHA-256 sidecars. Publish the draft with `gh release edit "$tag" --verify-tag --draft=false --latest`.
+
+```sh
+gh run list --workflow check.yml --branch "$tag" --commit "$commit" --event push
+gh release view "$tag" --json assets --jq '.assets[].name'
+```
 
 ## Native binary distributions
 

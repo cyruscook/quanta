@@ -1189,7 +1189,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "quanta-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "quanta-core",
  "quanta-service",
@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-conformance"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64",
  "hex",
@@ -1215,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "hex",
  "libm",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-io"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "image",
  "moxcms",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-mcp"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64",
  "quanta-service",
@@ -1257,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-ml"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "hex",
  "image",
@@ -1271,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-render"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "hex",
  "libm",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-service"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "quanta-core",
  "quanta-io",
@@ -1301,7 +1301,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-store"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "quanta-core",
  "schemars",
