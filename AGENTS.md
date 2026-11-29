@@ -4,6 +4,9 @@ Quanta is a deterministic, incremental image compiler, designed to be used by ag
 
 Agents interact with Quanta via the CLI or MCP server. Users open the `.quanta` project directory in [Quanta Viewer](./viewer/) to render revisions and provide feedback to the agent.
 
+The README for this project is human-written and you must not edit it. If it requires updating, inform the user.
+Other than that, you own this project, including this file. None of it is human-reviewed or human-edited.
+
 ## Build and run
 
 Install the Rust toolchain in `rust-toolchain.toml`, then build from the checkout.
@@ -46,5 +49,3 @@ Install the checksum-verified historical renderer and set `QUANTA_RENDERER_0_0_1
 ## Documentation
 
 Avoid documenting what can already be inferred from the source code. Comments should only be written in order to explain "why" the code is written in some way in the case there is a reason that is tricky / non-obvious.
-
-The README for this project is human-written and you must not edit it. If it requires updating, inform the user.
