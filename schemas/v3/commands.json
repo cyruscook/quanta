@@ -9067,6 +9067,143 @@
         "type": "object"
       }
     },
+    "review-create": {
+      "description": "Create a review of candidate revisions, each paired with its baseline, and return its viewer link.",
+      "input_schema": {
+        "$defs": {
+          "ReviewItemRequest": {
+            "additionalProperties": false,
+            "properties": {
+              "baseline_revision": {
+                "description": "Full ID of a retained revision to compare against the candidate.",
+                "type": "string"
+              },
+              "candidate_revision": {
+                "description": "Full ID of the retained revision for the viewer to review.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "candidate_revision",
+              "baseline_revision"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "items": {
+            "description": "Comparisons in the order the viewer should show them.",
+            "items": {
+              "$ref": "#/$defs/ReviewItemRequest"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "items"
+        ],
+        "title": "ReviewCreateRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_review_create",
+      "output_schema": {
+        "$defs": {
+          "Review": {
+            "additionalProperties": false,
+            "properties": {
+              "created_at_ms": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/ReviewItem"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "created_at_ms",
+              "title",
+              "items"
+            ],
+            "type": "object"
+          },
+          "ReviewItem": {
+            "additionalProperties": false,
+            "properties": {
+              "baseline_revision": {
+                "type": "string"
+              },
+              "candidate_revision": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "candidate_revision",
+              "baseline_revision"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "fragment": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "project_name": {
+            "type": "string"
+          },
+          "review": {
+            "$ref": "#/$defs/Review"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "review",
+          "url",
+          "fragment",
+          "project_name",
+          "project_id"
+        ],
+        "title": "ReviewCreateResult",
+        "type": "object"
+      }
+    },
     "review-link": {
       "description": "Generate a local-project viewer link for a project or an exact retained revision.",
       "input_schema": {
@@ -9122,6 +9259,349 @@
           "project_id"
         ],
         "title": "ReviewLinkResult",
+        "type": "object"
+      }
+    },
+    "review-read": {
+      "description": "Retrieve a review and its submitted feedback, or list all reviews in a document.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "review_id": {
+            "description": "Full review ID. Omit to read the project's review history.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "ReviewReadRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_review_read",
+      "output_schema": {
+        "$defs": {
+          "Review": {
+            "additionalProperties": false,
+            "properties": {
+              "created_at_ms": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/ReviewItem"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "created_at_ms",
+              "title",
+              "items"
+            ],
+            "type": "object"
+          },
+          "ReviewComment": {
+            "additionalProperties": false,
+            "properties": {
+              "comment": {
+                "type": "string"
+              },
+              "item_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "comment"
+            ],
+            "type": "object"
+          },
+          "ReviewItem": {
+            "additionalProperties": false,
+            "properties": {
+              "baseline_revision": {
+                "type": "string"
+              },
+              "candidate_revision": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "candidate_revision",
+              "baseline_revision"
+            ],
+            "type": "object"
+          },
+          "ReviewRecord": {
+            "properties": {
+              "review": {
+                "$ref": "#/$defs/Review"
+              },
+              "submission": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReviewSubmission"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "review",
+              "submission"
+            ],
+            "type": "object"
+          },
+          "ReviewSubmission": {
+            "additionalProperties": false,
+            "properties": {
+              "comments": {
+                "items": {
+                  "$ref": "#/$defs/ReviewComment"
+                },
+                "type": "array"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "review_id": {
+                "type": "string"
+              },
+              "submitted_at_ms": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "project_id",
+              "review_id",
+              "comments"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/$defs/ReviewRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "reviews"
+        ],
+        "title": "ReviewReadResult",
+        "type": "object"
+      }
+    },
+    "review-wait": {
+      "description": "Wait for a review submission and return its feedback. On timeout, submission is null.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "review_id": {
+            "description": "Full ID returned by review-create or review-read.",
+            "type": "string"
+          },
+          "timeout_ms": {
+            "description": "Maximum time to wait, in milliseconds. Defaults to 30000. Use 0 for one immediate check.",
+            "format": "uint64",
+            "maximum": 3600000,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "review_id"
+        ],
+        "title": "ReviewWaitRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_review_wait",
+      "output_schema": {
+        "$defs": {
+          "Review": {
+            "additionalProperties": false,
+            "properties": {
+              "created_at_ms": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/ReviewItem"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "created_at_ms",
+              "title",
+              "items"
+            ],
+            "type": "object"
+          },
+          "ReviewComment": {
+            "additionalProperties": false,
+            "properties": {
+              "comment": {
+                "type": "string"
+              },
+              "item_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "comment"
+            ],
+            "type": "object"
+          },
+          "ReviewItem": {
+            "additionalProperties": false,
+            "properties": {
+              "baseline_revision": {
+                "type": "string"
+              },
+              "candidate_revision": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "candidate_revision",
+              "baseline_revision"
+            ],
+            "type": "object"
+          },
+          "ReviewSubmission": {
+            "additionalProperties": false,
+            "properties": {
+              "comments": {
+                "items": {
+                  "$ref": "#/$defs/ReviewComment"
+                },
+                "type": "array"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "review_id": {
+                "type": "string"
+              },
+              "submitted_at_ms": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "project_id",
+              "review_id",
+              "comments"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "review": {
+            "$ref": "#/$defs/Review"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ReviewSubmission"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The submitted feedback, or null if the time elapsed before submission."
+          }
+        },
+        "required": [
+          "project_id",
+          "review",
+          "submission"
+        ],
+        "title": "ReviewWaitResult",
         "type": "object"
       }
     },

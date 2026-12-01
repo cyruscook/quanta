@@ -6,8 +6,8 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
-        Implementation, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
-        Tool,
+        Implementation, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam,
+        ServerCapabilities, ServerConfig, Tool,
     },
     service::{QuitReason, RequestContext},
     transport::stdio,
@@ -15,10 +15,12 @@ use rmcp::{
 use serde_json::{Value, json};
 
 const MAX_ACTIVE_REQUESTS: usize = 20;
+const MAX_REVIEW_WAITS: usize = 8;
 
 struct Quanta {
     service: Arc<Service>,
     requests: Arc<tokio::sync::Semaphore>,
+    review_waits: Arc<tokio::sync::Semaphore>,
 }
 
 impl ServerHandler for Quanta {
@@ -63,12 +65,16 @@ impl ServerHandler for Quanta {
                 )
             })?;
         let arguments = Value::Object(request.arguments.unwrap_or_default());
-        let Ok(request_slot) = Arc::clone(&self.requests).try_acquire_owned() else {
+        let slots = match command {
+            Command::ReviewWait => &self.review_waits,
+            _ => &self.requests,
+        };
+        let Ok(request_slot) = Arc::clone(slots).try_acquire_owned() else {
             let error = quanta_core::Error::new("resource_limit", "The request queue is full")
                 .retryable(true);
             return Ok(CallToolResult::structured_error(json!(ErrorEnvelope { error })).into());
         };
-        let cancellation = context.ct;
+        let cancellation = context.ct.clone();
         let service = self
             .service
             .with_request_cancellation(move || cancellation.is_cancelled());
@@ -98,6 +104,24 @@ impl ServerHandler for Quanta {
         .map_err(|error| {
             ErrorData::internal_error(format!("Quanta worker failed: {error}"), None)
         })?;
+        if command == Command::ReviewWait
+            && !context.ct.is_cancelled()
+            && result
+                .structured_content
+                .as_ref()
+                .and_then(|body| body.get("submission"))
+                .is_some_and(|submission| !submission.is_null())
+            && let Some(token) = context.meta.get_progress_token()
+        {
+            let _ = context
+                .peer
+                .notify_progress(
+                    ProgressNotificationParam::new(token, 1.0)
+                        .with_total(1.0)
+                        .with_message("Review submitted"),
+                )
+                .await;
+        }
         Ok(result.into())
     }
 }
@@ -129,6 +153,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = Quanta {
         service: Arc::new(Service::new()),
         requests: Arc::new(tokio::sync::Semaphore::new(MAX_ACTIVE_REQUESTS)),
+        review_waits: Arc::new(tokio::sync::Semaphore::new(MAX_REVIEW_WAITS)),
     }
     .serve(stdio())
     .await?;

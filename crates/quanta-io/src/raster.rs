@@ -66,6 +66,15 @@ pub(crate) fn decode_png(
     png.set_ignore_text_chunk(true);
     let header = png.read_header_info().map_err(decode_error)?;
     check_raster_dimensions(header.width, header.height, max_pixels)?;
+    // The decoder charges a scanline to its allocation limit alongside ancillary chunks.
+    let row_bytes = if cfg!(target_arch = "wasm32") {
+        0
+    } else {
+        u64::from(header.width) * 8
+    };
+    let mut header_limits = png::Limits::default();
+    header_limits.bytes += row_bytes as usize;
+    png.set_limits(header_limits);
     let reader = png.read_info().map_err(decode_error)?;
     let info = reader.info();
     if info.animation_control.is_some() {
@@ -98,8 +107,9 @@ pub(crate) fn decode_png(
             .chrm_chunk
             .is_some_and(|chroma| chroma != srgb_chromaticities),
     };
-    let decoder =
-        PngDecoder::with_limits(Cursor::new(bytes), Limits::default()).map_err(decode_error)?;
+    let mut limits = Limits::default();
+    limits.max_alloc = limits.max_alloc.map(|budget| budget + row_bytes);
+    let decoder = PngDecoder::with_limits(Cursor::new(bytes), limits).map_err(decode_error)?;
     decode_raster(
         decoder,
         "png",

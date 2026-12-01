@@ -20,7 +20,7 @@ def cli(exe, document, command, **kw):
     return json.loads(proc.stdout)
 
 
-def mcp_render(exe, doc, revision):
+def mcp_checks(exe, doc, revision, review):
     with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
         def rpc(method, params, identifier=None):
             msg = dict(jsonrpc="2.0", method=method, params=params)
@@ -37,10 +37,18 @@ def mcp_render(exe, doc, revision):
                        "clientInfo":{"name":"quanta-release-check","version":"1"}}, 1)
             assert info["serverInfo"]["name"] == "quanta-mcp"
             rpc("notifications/initialized", {})
-            assert "quanta_render" in {t["name"] for t in rpc("tools/list",{},2)["tools"]}
+            tools = {tool["name"] for tool in rpc("tools/list", {}, 2)["tools"]}
+            assert {"quanta_render", "quanta_review_read"} <= tools, tools
             result = rpc("tools/call", {"name":"quanta_render","arguments":{
                 "document":str(doc),"revision":revision}},3)
             assert not result.get("isError",False), result
+            pending = rpc("tools/call", {"name": "quanta_review_read", "arguments": {
+                "document": str(doc), "review_id": review["review"]["id"]}}, 4)
+            assert not pending.get("isError", False), pending
+            assert pending["structuredContent"] == {
+                "project_id": review["project_id"],
+                "reviews": [{"review": review["review"], "submission": None}],
+            }, pending
             return result["structuredContent"]
         finally:
             server.stdin.close()
@@ -107,13 +115,16 @@ def main():
         head=cli(binary,doc,"apply",base_revision=base,edits=[{"action":"insert","node":node}])["revision"]["id"]
         cli(binary,doc,"save",expected_head=base,revision=head)
         before=cli(binary,doc,"render",revision=head)
+        review = cli(binary, doc, "review-create", items=[{
+            "candidate_revision": head, "baseline_revision": base,
+        }])
         shutil.rmtree(doc/"cache")
         restored = work / "restored.quanta"
         shutil.move(doc, restored)
         doc = restored
         os.environ["QUANTA_DISABLE_INFERENCE"]="1"
         assert cli(binary,doc,"open")["head"]==head
-        replay=mcp_render(args.bindir.resolve()/"quanta-mcp", doc, head)
+        replay=mcp_checks(args.bindir.resolve()/"quanta-mcp", doc, head, review)
         assert replay["pixel_digest"]==before["pixel_digest"]
         output=work/"published.png"
         receipt=cli(binary,doc,"export",revision=head,destination=str(output),format="png")
@@ -123,7 +134,7 @@ def main():
         assert (w,h)==(256,320) and pixels==expected
         assert receipt["digest"]==hashlib.sha256(output.read_bytes()).hexdigest()
 
-        print(f"Installed CLI/MCP portrait passed. Pixel SHA-256 {replay['pixel_digest']}")
+        print(f"Installed CLI/MCP review and portrait passed. Pixel SHA-256 {replay['pixel_digest']}")
 
 
 if __name__=="__main__":

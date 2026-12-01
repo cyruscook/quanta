@@ -144,7 +144,10 @@ def run():
         assert state["mode"] == "Snapshot" and previous.startswith(state["b"]) and state["b"]
         manifest["head"] = final
         import_snapshot(portable_files(manifest, photo, project_id, 2))
-        evaluate("document.querySelector('#all-revisions').click()")
+        evaluate("""
+          document.querySelector('#toggle-history').click();
+          document.querySelector('#all-revisions').click();
+        """)
         until(lambda: evaluate("""
           const id = arguments[0].slice(0, 7);
           return Array.from(document.querySelectorAll('#revision-list li')).some(row =>

@@ -8,7 +8,7 @@ use std::{
 
 use quanta_core::{
     Error, Frame, InputDomain, MAX_IMAGE_PIXELS, Mask, MaskKind, Recipe, Result, digest_json,
-    operation_masks,
+    operation_masks, pixel_count,
 };
 use quanta_io::{DecodedImage, DecodedPixels, PreparedExport};
 use quanta_render::output_working_bytes;
@@ -526,7 +526,7 @@ impl Dependencies<'_> {
     ) -> Result<u64> {
         let source = &self.manifest.source;
         let interpretation = &source.identity.interpretation;
-        let source_pixels = checked_grid(interpretation.width, interpretation.height)?;
+        let source_pixels = pixel_count(interpretation.width, interpretation.height)? as u64;
         let raw = interpretation.domain == InputDomain::Raw;
         let sensor_pixels = if raw {
             let raw_shape = &source.metadata["raw"];
@@ -540,7 +540,7 @@ impl Dependencies<'_> {
         };
         let decoded = sensor_pixels * if raw { 6 } else { 16 };
         let decode_peak = sensor_pixels * if raw { 24 } else { 40 };
-        let retained = source_pixels * 16 * self.retained.len() as u64;
+        let retained = (source_pixels * 16).saturating_mul(self.retained.len() as u64);
         let scratch = self
             .recipes
             .values()
@@ -557,18 +557,20 @@ impl Dependencies<'_> {
             .max()
             .unwrap_or(0);
         let develop = if settings.coverage.is_none() || !self.retained.is_empty() {
-            source_pixels * 16 + retained + scratch
+            (source_pixels * 16)
+                .saturating_add(retained)
+                .saturating_add(scratch)
         } else {
             0
         };
-        let mut output_bytes = 0;
+        let mut output_bytes = 0_u64;
         let mut largest_output = 0;
         let mut render_peak = 0;
         for id in revisions {
             let recipe = &self.manifest.revision(id)?.recipe;
             let plan = recipe.resolve_plan()?;
             let (width, height) = output_dimensions(settings, &plan.geometry)?;
-            let full = checked_grid(width, height)?;
+            let full = pixel_count(width, height)? as u64;
             let output = if let Some(region) = settings.region {
                 if !region.fits(width, height) {
                     return Err(Error::new(
@@ -582,8 +584,12 @@ impl Dependencies<'_> {
                 full
             };
             let grid_scratch = output_working_bytes(&plan, settings, mode == Mode::Reference)?;
-            render_peak = render_peak.max(output_bytes + develop + grid_scratch);
-            output_bytes += output * 16;
+            render_peak = render_peak.max(
+                output_bytes
+                    .saturating_add(develop)
+                    .saturating_add(grid_scratch),
+            );
+            output_bytes = output_bytes.saturating_add(output * 16);
             largest_output = largest_output.max(output);
         }
         let preview = if settings.profile == OutputProfile::LinearSrgb {
@@ -600,7 +606,7 @@ impl Dependencies<'_> {
             Work::Export => largest_output * 40,
             Work::Compare { frame, mode } => {
                 let common = frame
-                    .map(|frame| checked_grid(frame.width, frame.height))
+                    .map(|frame| pixel_count(frame.width, frame.height).map(|count| count as u64))
                     .transpose()?
                     .unwrap_or(largest_output);
                 common
@@ -625,7 +631,7 @@ impl Dependencies<'_> {
                     _ => available,
                 };
                 // Three growable weighted-sample arrays, plus optional retained mask work.
-                selected * 48 + if spec.mask.is_some() { develop } else { 0 }
+                (selected * 48).saturating_add(if spec.mask.is_some() { develop } else { 0 })
             }
         };
         let masks = self
@@ -637,9 +643,9 @@ impl Dependencies<'_> {
         Ok((256 * 1024_u64)
             .saturating_add(encoded_size.saturating_mul(2))
             .saturating_add(masks.saturating_mul(2))
-            .saturating_add(
-                decode_peak.max(decoded + render_peak.max(output_bytes + after_render)),
-            ))
+            .saturating_add(decode_peak.max(
+                decoded.saturating_add(render_peak.max(output_bytes.saturating_add(after_render))),
+            )))
     }
 
     fn add_revision(&mut self, id: &str, depth: usize) -> Result<()> {
@@ -718,17 +724,4 @@ fn check_dependency_depth(depth: usize) -> Result<()> {
         .field("revision"));
     }
     Ok(())
-}
-
-fn checked_grid(width: u32, height: u32) -> Result<u64> {
-    let count = u64::from(width) * u64::from(height);
-    if !(1..=MAX_IMAGE_PIXELS.min(isize::MAX as u64 / 32)).contains(&count) {
-        return Err(Error::new(
-            "unsupported_dimensions",
-            "Pixel grid lies outside the supported dimensions",
-        )
-        .field("resolution")
-        .detail("max_pixels", MAX_IMAGE_PIXELS));
-    }
-    Ok(count)
 }

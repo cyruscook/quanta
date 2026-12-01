@@ -12,7 +12,8 @@ use crate::{
     retouch_sample_revision,
 };
 
-pub const MAX_IMAGE_PIXELS: u64 = 64_000_000;
+// Working buffers can use up to 32 bytes per pixel in a single allocation.
+pub const MAX_IMAGE_PIXELS: u64 = isize::MAX as u64 / 32;
 
 /// Intent survives a change of transfer function. Display-linear RGB remains display-referred.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -231,7 +232,7 @@ pub(crate) fn validate(
         )
         .field("source.interpretation.transfer"));
     }
-    validate_grid(width, height)?;
+    pixel_count(width, height)?;
     let mut geometry = CanvasGeometry::oriented(width, height, interpretation.orientation)?;
     let mut operations = Vec::with_capacity(recipe.operations.len());
     let mut ids = BTreeSet::new();
@@ -277,7 +278,7 @@ pub(crate) fn validate(
         let previous_geometry_steps = geometry.map.steps.len();
         operation::validate_retouch_coordinates(node, width, height)?;
         geometry.apply(node)?;
-        validate_grid(geometry.width, geometry.height).map_err(|error| error.node(&node.id))?;
+        pixel_count(geometry.width, geometry.height).map_err(|error| error.node(&node.id))?;
         operations.push(ValidatedOperation {
             stage,
             contract,
@@ -306,9 +307,9 @@ pub(crate) fn validate(
     Ok((geometry, operations))
 }
 
-fn validate_grid(width: u32, height: u32) -> Result<()> {
+pub fn pixel_count(width: u32, height: u32) -> Result<usize> {
     let count = u64::from(width) * u64::from(height);
-    if count > MAX_IMAGE_PIXELS || count > isize::MAX as u64 / 32 {
+    if !(1..=MAX_IMAGE_PIXELS).contains(&count) {
         return Err(Error::new(
             "unsupported_dimensions",
             "Pixel grid lies outside the supported dimensions",
@@ -316,7 +317,7 @@ fn validate_grid(width: u32, height: u32) -> Result<()> {
         .field("resolution")
         .detail("max_pixels", MAX_IMAGE_PIXELS));
     }
-    Ok(())
+    Ok(count as usize)
 }
 
 fn resolve(

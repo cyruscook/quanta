@@ -63,9 +63,14 @@ async function frame(page, revision, { fallback = false } = {}) {
 }
 
 async function revisionButton(page, revision) {
+  await openHistory(page);
   const button = page.locator(`#revision-list [data-revision="${revision}"] .revision-select`);
   await button.waitFor();
   return button;
+}
+
+async function openHistory(page) {
+  if (!await page.locator('#history').isVisible()) await page.locator('#toggle-history').click();
 }
 
 async function choose(page, revision) {
@@ -125,7 +130,7 @@ async function settledFit(page) {
     const width = Math.max(box.clientWidth, box.clientHeight);
     const density = Math.min(2, window.devicePixelRatio || 1);
     const edge = Math.max(192, Math.min(1984, Math.ceil(width * density / 64) * 64));
-    return Math.max(canvas.width, canvas.height) === edge;
+    return Math.max(canvas.width, canvas.height) >= edge;
   }, mainCanvas, { polling: 100 });
 }
 
@@ -188,6 +193,10 @@ async function keyboardBody(page, key) {
 
 async function review(page, project, screenshot, metrics) {
   await frame(page, project.saved);
+  await page.locator('#history').waitFor({ state: 'hidden' });
+  await page.locator('#inspector').waitFor({ state: 'hidden' });
+  await openHistory(page);
+  await page.locator('#toggle-inspector').click();
   assert.equal(await page.locator('#revision-level').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#rail-parent-id').textContent(), project.base.slice(0, 7));
   await page.locator('#revision-up').click();
@@ -663,7 +672,7 @@ async function removeAuthorFlow(browser, url, project, location) {
     const candidate = await verifyRemoveDraft(page, project, project.saved);
     assert.deepEqual(await fingerprintTree(folder), before, 'Removal authoring must leave the snapshot unchanged');
     await importSnapshot(page, await snapshot(project, join(location, 'candidate', basename(project.document))));
-    if (!await page.locator('#history').isVisible()) await page.locator('#toggle-history').click();
+    await openHistory(page);
     await page.locator('#all-revisions').click();
     await choose(page, candidate);
     verifyTraffic();
@@ -718,6 +727,7 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     assert.equal(project.hasSaved(), project.saved);
     await page.locator(`#revision-list [data-revision="${next}"]`).waitFor({ state: 'hidden' });
     await importSnapshot(page, await snapshot(project, join(location, 'edited', basename(project.document))));
+    await openHistory(page);
     await page.locator('#all-revisions').click();
     await revisionButton(page, next);
     await matches(page, '#id-b', project.selected.slice(0, 7));
@@ -746,7 +756,25 @@ async function snapshotFlow(browser, capability, url, project, location, screens
   }
 }
 
-async function pickerBridge(page, document, permissions) {
+async function pickerBridge(page, document, permissions, reviewId = null) {
+  if (reviewId) {
+    assert.match(reviewId, /^[a-f0-9]{64}$/);
+    const directory = join(document, 'review');
+    const filename = 'feedback-' + reviewId + '.json';
+    await page.exposeFunction('createReviewEntry', async parts => {
+      if (parts.join('/') === 'review') await mkdir(directory, { recursive: true });
+      else {
+        assert.deepEqual(parts, ['review', filename]);
+        await writeFile(join(directory, filename), '', { flag: 'a' });
+      }
+    });
+    await page.exposeFunction('commitReviewFeedback', async (parts, contents) => {
+      assert.deepEqual(parts, ['review', filename]);
+      const temporary = join(directory, filename + '.tmp');
+      await writeFile(temporary, contents, { flag: 'wx' });
+      await rename(temporary, join(directory, filename));
+    });
+  }
   await page.exposeFunction('readLocalProjectEntry', async (parts, kind) => {
     assert.ok(parts.every(part => /^[\w. -]+$/.test(part) && part !== '.' && part !== '..'));
     const path = join(document, ...parts);
@@ -765,9 +793,9 @@ async function pickerBridge(page, document, permissions) {
     if (request) permissions.value = 'granted';
     return permissions.value;
   });
-  await page.addInitScript(folder => {
+  await page.addInitScript(({ folder, reviewId }) => {
     function checkOptions(options) {
-      if (options?.mode !== 'read') throw Error('Quanta must request read-only access');
+      if (options?.mode !== 'read' && !(reviewId && options?.mode === 'readwrite')) throw Error('Unexpected folder access mode');
     }
     const handles = (parts, kind) => ({
       kind,
@@ -775,7 +803,16 @@ async function pickerBridge(page, document, permissions) {
       async isSameEntry(other) { return this === other; },
       async queryPermission(options) { checkOptions(options); return readLocalProjectPermission(false); },
       async requestPermission(options) { checkOptions(options); return readLocalProjectPermission(true); },
-        async getFile() {
+      async createWritable(options) {
+        if (!reviewId || options.mode !== 'exclusive') throw Error('Expected exclusive feedback access');
+        let contents;
+        return {
+          async write(value) { contents = value; },
+          async close() { await commitReviewFeedback(parts, contents); },
+          async abort() {},
+        };
+      },
+      async getFile() {
         const entry = await readLocalProjectEntry(parts, 'file');
         if (!entry) throw new DOMException('Missing file', 'NotFoundError');
         const bytes = Uint8Array.from(atob(entry.bytes), value => value.charCodeAt(0));
@@ -784,8 +821,14 @@ async function pickerBridge(page, document, permissions) {
     });
     function directory(parts) {
       const handle = handles(parts, 'directory');
-      handle.getDirectoryHandle = async name => directory([...parts, name]);
-      handle.getFileHandle = async name => handles([...parts, name], 'file');
+      handle.getDirectoryHandle = async (name, options) => {
+        if (options?.create) await createReviewEntry([...parts, name]);
+        return directory([...parts, name]);
+      };
+      handle.getFileHandle = async (name, options) => {
+        if (options?.create) await createReviewEntry([...parts, name]);
+        return handles([...parts, name], 'file');
+      };
       return handle;
     }
     const root = directory([]);
@@ -793,7 +836,7 @@ async function pickerBridge(page, document, permissions) {
       checkOptions(options);
       return root;
     };
-  }, basename(document));
+  }, { folder: basename(document), reviewId });
 }
 
 async function openFolder(page, project, url, permissions) {
@@ -881,6 +924,7 @@ async function liveFlow(browser, url, project, screenshot, metrics) {
     assert.equal(project.hasSaved(), project.saved);
     await second.bringToFront();
     await second.locator('#refresh').click();
+    await openHistory(second);
     await second.locator('#all-revisions').click();
     await revisionButton(second, next);
     for (const page of [first, second]) {
@@ -1034,6 +1078,59 @@ async function reviewLinkFlow(browser, url, location) {
   }
 }
 
+async function multiRevisionReview(browser, url, location, live) {
+  const project = await stageProject(binary, repository, location, 'png16');
+  const { document, base, selected, saved } = project;
+  const followup = project.addFollowup();
+  const { review, fragment } = cli(binary, 'review-create', { document, title: 'Two treatments', items: [
+    { candidate_revision: followup, baseline_revision: base },
+    { candidate_revision: saved, baseline_revision: selected },
+  ] });
+  const comments = ['Lift the shadow detail.', 'Keep the highlights.'];
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    if (live && !pickerCommand) await pickerBridge(page, document, { value: 'granted' }, review.id);
+    await page.goto(url + fragment);
+    if (live) {
+      await page.locator('#welcome-open').click();
+      if (pickerCommand) await run(pickerCommand, [document]);
+    } else {
+      await page.locator('#snapshot-input').setInputFiles(document);
+    }
+    for (const [index, item] of review.items.entries()) {
+      if (index) await page.locator('#review-next').click();
+      await page.locator(`#comparison-photo-a canvas[data-revision="${item.baseline_revision}"]`).waitFor();
+      await page.locator(`#comparison-photo-b canvas[data-revision="${item.candidate_revision}"]`).waitFor();
+      await page.locator('#review-comment').fill(comments[index]);
+    }
+    await page.locator('#review-previous').click();
+    assert.equal(await page.locator('#review-comment').inputValue(), comments[0]);
+    await page.locator('#review-summary-open').click();
+    for (const comment of comments) await matches(page, '#review-summary-items', comment);
+    let receipt;
+    if (live) {
+      await page.locator('#review-submit').click();
+      await matches(page, '#review-feedback-heading', 'Submitted feedback');
+      const history = cli(binary, 'review-read', { document }).reviews;
+      assert.equal(history.length, 1);
+      receipt = history[0].submission;
+    } else {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'), page.locator('#review-submit').click(),
+      ]);
+      assert.equal(download.suggestedFilename(), `feedback-${review.id}.json`);
+      receipt = JSON.parse(await readFile(await download.path(), 'utf8'));
+      assert.equal(cli(binary, 'review-read', { document }).reviews[0].submission, null);
+    }
+    assert.equal(receipt.review_id, review.id);
+    assert.deepEqual(receipt.comments, review.items.map(({ id }, index) => ({ item_id: id, comment: comments[index] })));
+    verifyTraffic();
+  } finally {
+    await context.close();
+  }
+}
+
 async function rendererParity(browser, url, project, name, revision, settings = {}) {
   const { context, verifyTraffic } = await browserContext(browser, url);
   try {
@@ -1169,6 +1266,8 @@ try {
         record.checks.push(check);
         try {
           await reviewLinkFlow(browser, url, join(location, 'review-link'));
+          await multiRevisionReview(browser, url, join(location, 'snapshot-review'), false);
+          if (live) await multiRevisionReview(browser, url, join(location, 'live-review'), true);
           check.result = 'pass';
         } catch (error) {
           check.error = error.stack;

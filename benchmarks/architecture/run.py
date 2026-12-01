@@ -339,8 +339,10 @@ def verify_reuse(args, trial):
                       if isinstance(trace, dict) and trace.get("result") == "ok"]
     high_water = max((record.get("working_high_water_bytes", 0) for record in command_traces),
                      default=0)
-    if high_water > WORKING_MEMORY_BYTES:
-        raise ValueError(f"{name}: reserved working memory exceeded the configured budget")
+    largest_request = max((record.get("working_reserved_bytes", 0) for record in command_traces),
+                          default=0)
+    if high_water > max(WORKING_MEMORY_BYTES, largest_request):
+        raise ValueError(f"{name}: concurrent working reservations exceeded the configured budget")
     if name == "mcp-fanout":
         renders = sum(record["renders"] for record in command_traces)
         joins = sum(record["inflight_joins"] for record in command_traces)

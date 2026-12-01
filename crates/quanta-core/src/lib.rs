@@ -22,7 +22,7 @@ pub use operations_geometry::{
 };
 pub use plan::{
     GridSpace, MAX_IMAGE_PIXELS, PlanGrid, PlanStep, PlanStepKind, Primaries, ResolvedPlan,
-    SignalConversion, SignalIntent, SignalState, ViewTransform, WhitePoint,
+    SignalConversion, SignalIntent, SignalState, ViewTransform, WhitePoint, pixel_count,
 };
 pub use recipe::{
     Alpha, Baseline, Edit, InputDomain, Interpretation, Node, Parameters, RENDERER_VERSION, Recipe,

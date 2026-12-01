@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use quanta_core::{Edit, MaskKind};
 use quanta_io::ExportOptions;
 use quanta_render::{MeasureSpec, RenderSpec};
+pub use quanta_store::ReviewItemRequest;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,24 @@ pub struct ReviewLinkRequest {
     pub document: PathBuf,
     /// When supplied, the viewer requires this full retained revision ID.
     pub revision: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewCreateRequest {
+    pub document: PathBuf,
+    pub title: Option<String>,
+    /// Comparisons in the order the viewer should show them.
+    #[schemars(length(min = 1, max = 100))]
+    pub items: Vec<ReviewItemRequest>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewReadRequest {
+    pub document: PathBuf,
+    /// Full review ID. Omit to read the project's review history.
+    pub review_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

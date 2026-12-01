@@ -7,6 +7,10 @@ import { readReviewLink } from '../../viewer/review-link.js';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const ROOT = '1'.repeat(64);
 const CANDIDATE = '2'.repeat(64);
+const REVIEW = 'a'.repeat(64);
+const ITEM = 'b'.repeat(64);
+const SECOND = 'c'.repeat(64);
+const FEEDBACK = `review/feedback-${REVIEW}.json`;
 const PHOTO = 'original photo bytes';
 const objectPath = id => `objects/sha256/${id.slice(0, 2)}/${id.slice(2, 4)}/${id}`;
 const SOURCE_PATH = objectPath(sha256(PHOTO));
@@ -51,8 +55,10 @@ function portableFiles(manifest, storage = { mode: 'managed', byte_length: PHOTO
     .map(([id, mask]) => [id, put('mask', mask)]));
   const frame_index = Object.fromEntries(Object.entries(manifest.frames ?? {})
     .map(([id, frame]) => [id, put('frame', { frame, settings: manifest.frame_settings?.[id] })]));
+  const review_index = Object.fromEntries(Object.entries(manifest.reviews ?? {})
+    .map(([id, review]) => [id, put('review', review)]));
   const root = put('catalog', { source, head: manifest.head, revision_index, mask_index, frame_index,
-    idempotency_index: {}, labels });
+    idempotency_index: {}, labels, review_index });
   files['manifest.json'] = JSON.stringify({ version: manifest.version, project_id: manifest.project_id,
     root, generation: 1, store_format: 1 });
   return files;
@@ -104,10 +110,83 @@ test('review links require exact identities and decode the folder name as a hint
   assert.deepEqual(readReviewLink(`${fragment}&revision=${ROOT}`), {
     projectId, name: 'Portrait & #.quanta', revision: ROOT,
   });
+  assert.deepEqual(readReviewLink(`${fragment}&review=${REVIEW}`), {
+    projectId, name: 'Portrait & #.quanta', reviewId: REVIEW,
+  });
   assert.equal(readReviewLink('#help'), null);
-  for (const hash of ['#review', `${fragment}&project=${CANDIDATE}`, `${fragment}&revision=1234567`]) {
+  for (const hash of ['#review', `${fragment}&project=${CANDIDATE}`, `${fragment}&revision=1234567`,
+    `${fragment}&review=1234567`, `${fragment}&review=${REVIEW}&revision=${ROOT}`,
+    `${fragment}&review=${REVIEW}&review=${REVIEW}`]) {
     assert.throws(() => readReviewLink(hash), /invalid/);
   }
+});
+
+function projectWithReview() {
+  const manifest = nativeManifest({ withCandidate: true });
+  const review = { id: REVIEW, title: 'Portrait review', created_at_ms: 1000, items: [
+    { id: ITEM, candidate_revision: CANDIDATE, baseline_revision: ROOT },
+    { id: SECOND, candidate_revision: ROOT, baseline_revision: CANDIDATE },
+  ] };
+  manifest.reviews = { [REVIEW]: review };
+  const feedback = { version: 1, review_id: REVIEW, project_id: manifest.project_id, submitted_at_ms: 3000,
+    comments: [{ item_id: ITEM, comment: 'Keep this tone.' }, { item_id: SECOND, comment: '' }] };
+  return { manifest, review, feedback };
+}
+
+test('a portable snapshot exposes its ordered review items and existing feedback', async () => {
+  const { manifest, review, feedback } = projectWithReview();
+  const store = new ProjectStorage();
+  const project = await store.importSnapshot(imported(manifest, { [FEEDBACK]: JSON.stringify(feedback) }));
+  assert.deepEqual(project.manifest.reviews[REVIEW], review);
+  assert.deepEqual(await project.reader.readReviewFeedback(REVIEW), feedback);
+  const invalid = { ...feedback, comments: feedback.comments.toReversed() };
+  const broken = await store.importSnapshot(imported(manifest, { [FEEDBACK]: JSON.stringify(invalid) }));
+  await assert.rejects(broken.reader.readReviewFeedback(REVIEW), { code: 'invalid_feedback' });
+});
+
+test('live review submission requests write only at submission and preserves the existing final receipt', async () => {
+  const { manifest, feedback } = projectWithReview();
+  const { handle, files } = liveFolder(portableFiles(manifest));
+  const permissions = [];
+  handle.requestPermission = async (options) => {
+    permissions.push(options.mode);
+    return 'granted';
+  };
+  const directory = handle.getDirectoryHandle;
+  handle.getDirectoryHandle = async (part, options) => {
+    if (part !== 'review' || !options?.create) return directory(part);
+    return {
+      async getFileHandle(name, fileOptions) {
+        assert.deepEqual(fileOptions, { create: true });
+        const path = `review/${name}`;
+        if (!files.has(path)) files.set(path, '');
+        const target = await handle.getFileHandle(path);
+        target.createWritable = async (writeOptions) => {
+          assert.deepEqual(writeOptions, { mode: 'exclusive' });
+          let pending;
+          return {
+            async write(value) { pending = value; },
+            async close() { files.set(path, pending); },
+            async abort() { pending = undefined; },
+          };
+        };
+        return target;
+      },
+    };
+  };
+  const store = new ProjectStorage({ pickDirectory: async () => handle });
+  const project = await store.openFolder();
+  assert.deepEqual(permissions, []);
+  assert.equal(await project.reader.readReviewFeedback(REVIEW), null);
+  const oversized = { ...feedback, comments: [{ item_id: ITEM, comment: 'é'.repeat(2049) }, feedback.comments[1]] };
+  await assert.rejects(store.submitReviewFeedback(project, oversized), { code: 'invalid_feedback' });
+  assert.deepEqual(permissions, []);
+  assert.deepEqual(await store.submitReviewFeedback(project, feedback), feedback);
+  assert.deepEqual(permissions, ['readwrite']);
+  const final = files.get(FEEDBACK);
+  assert.deepEqual(await project.reader.readReviewFeedback(REVIEW), feedback);
+  await assert.rejects(store.submitReviewFeedback(project, { ...feedback, submitted_at_ms: 5000 }), { code: 'feedback_exists' });
+  assert.equal(files.get(FEEDBACK), final);
 });
 
 test('linked folders verify manifest identity before any source access and allow snapshot recovery', async () => {

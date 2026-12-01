@@ -1,13 +1,15 @@
 # Quanta compatibility
 
-Linux x86-64 with the pinned Rust toolchain is the reference target for exact pixel digests. Quanta 5 uses project format 3 and renderer 2.0.0.
+Quanta supports projects, renderers, operation versions, CLI and MCP contracts, and Viewer workflows within the current major release. Projects and interfaces from earlier major releases are unsupported. Use the original major release to reopen, review, restore, or export its projects. To edit an original photograph in a newer major release, import it into a new project. Quanta provides no cross-major migration tooling.
+
+Linux x86-64 with the pinned Rust toolchain is the reference target for exact pixel digests. Quanta 6 uses project format 3 and renderer 2.0.0.
 
 | Surface | Version rule |
 | --- | --- |
-| Project | `manifest.json` names a format-1 object catalog and generation. Originals, masks, history and inference receipts use content-addressed objects. Unsupported project versions return `unsupported_manifest`. |
+| Project | `manifest.json` names a format-1 object catalog and generation. Originals, masks, history, inference receipts and review definitions use content-addressed objects. Unsupported project versions return `unsupported_manifest`. Native versions before Quanta 6 reject catalogs containing reviews. |
 | Operation | The `type` and integer `version` define parameters, defaults, units, signal contracts and legal placement. Changes to those semantics require a new operation version. |
 | Renderer | Every recipe pins `recipe.renderer_version`. The active `2.0.0` renderer preserves the linear-light signal and photographic settings. |
-| Commands | Contract version 3 adds verification, snapshots, render targets, linked sources and graph inspection. `quanta --schemas` and the MCP tool list publish the current request and response schemas. |
+| Commands | Contract version 3 includes verification, snapshots, render targets, linked sources, graph inspection, and review commands. `quanta --schemas` and the MCP tool list publish the current request and response schemas. |
 
 The same JSON request works through CLI and MCP. CLI produces one JSON reply on stdout. MCP returns the same reply in `structuredContent` and may include an inline preview image. [Command schemas](../schemas/README.md)
 

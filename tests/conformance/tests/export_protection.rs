@@ -5,6 +5,38 @@ use std::{fs, path::Path};
 use quanta_service::{Command, Service};
 use serde_json::json;
 
+#[tokio::test]
+async fn cli_exports_a_region_of_a_grid_above_the_old_pixel_limit() {
+    let scratch = tempfile::tempdir().unwrap();
+    let document = scratch.path().join("large-grid.quanta");
+    let destination = scratch.path().join("region.png");
+    let transport = common::Transport::Cli;
+    let environment = common::ProcessEnvironment {
+        values: vec![("QUANTA_WORKING_MEMORY_BYTES", "1".into())],
+        ..Default::default()
+    };
+    let opened = common::open_chart(transport, &document, &environment).await;
+    let mut request = json!({
+        "document": document, "revision": opened["head"], "targets": ["receipt"],
+        "width": 8001, "height": 8000,
+        "region": {"x": 7997, "y": 7996, "width": 4, "height": 4},
+    });
+    let rendered = transport
+        .call(Command::Render, request.clone(), &environment)
+        .await
+        .success();
+    request.as_object_mut().unwrap().remove("targets");
+    request["destination"] = json!(destination);
+    let exported = transport
+        .call(Command::Export, request, &environment)
+        .await
+        .success();
+    assert_eq!(exported["frame"], rendered["frame"]);
+    assert_eq!(exported["frame"]["full_width"], 8001);
+    assert_eq!(exported["frame"]["full_height"], 8000);
+    assert_eq!(image::image_dimensions(destination).unwrap(), (4, 4));
+}
+
 #[test]
 fn export_replacement_preserves_internal_document_files() {
     let tmp = tempfile::tempdir().unwrap();

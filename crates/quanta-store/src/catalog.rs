@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::{Manifest, Source, Store, files, invalid_manifest, is_digest, store_io_error};
+use crate::{Manifest, Source, Store, files, invalid_manifest, is_digest, review, store_io_error};
 
 pub use quanta_core::MANIFEST_VERSION as CAS_MANIFEST_VERSION;
 const STORE_FORMAT: u32 = 1;
@@ -92,6 +92,8 @@ struct Catalog {
     frame_index: BTreeMap<String, String>,
     idempotency_index: BTreeMap<String, String>,
     labels: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    review_index: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -148,6 +150,7 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
         + catalog.frame_index.len()
         + catalog.idempotency_index.len()
         + catalog.labels.len()
+        + catalog.review_index.len()
         > MAX_ENTRIES
     {
         return Err(invalid_manifest("Catalog has too many entries", path));
@@ -203,6 +206,7 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
     }
     let masks = read_index(store, catalog.mask_index, "mask", &mut budget)?;
     let inferences = read_index(store, catalog.idempotency_index, "inference", &mut budget)?;
+    let reviews = read_index(store, catalog.review_index, "review", &mut budget)?;
     let manifest = Manifest {
         version: CAS_MANIFEST_VERSION,
         project_id: root.project_id,
@@ -214,6 +218,7 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
         frames,
         frame_settings,
         inferences,
+        reviews,
     };
     validate(&manifest, path)?;
     Ok((
@@ -255,6 +260,7 @@ pub(crate) fn write(
         frame_index: BTreeMap::new(),
         idempotency_index: BTreeMap::new(),
         labels: BTreeMap::new(),
+        review_index: BTreeMap::new(),
     };
     for (id, revision) in &manifest.revisions {
         let (recipe_digest, recipe_bytes) =
@@ -314,6 +320,16 @@ pub(crate) fn write(
             &mut budget,
         )?;
         catalog.idempotency_index.insert(key.clone(), digest);
+    }
+    for (id, definition) in &manifest.reviews {
+        let digest = put(
+            store,
+            "review",
+            definition,
+            files::MAX_DESCRIPTOR,
+            &mut budget,
+        )?;
+        catalog.review_index.insert(id.clone(), digest);
     }
     Ok(Root {
         version: CAS_MANIFEST_VERSION,
@@ -415,6 +431,7 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
         + manifest.masks.len()
         + manifest.frames.len()
         + manifest.inferences.len()
+        + manifest.reviews.len()
         + manifest
             .revisions
             .values()
@@ -523,6 +540,8 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
             ));
         }
     }
+    review::validate_definitions(manifest)
+        .map_err(|error| invalid_manifest(error.message, path))?;
     validate_edges(manifest, path)
 }
 

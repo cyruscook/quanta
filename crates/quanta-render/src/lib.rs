@@ -17,9 +17,10 @@ use std::{
     sync::Arc,
 };
 
+pub(crate) use quanta_core::pixel_count;
 use quanta_core::{
-    Affine, CanvasGeometry, Error, Frame, MAX_IMAGE_PIXELS, PlanStepKind, QResult, Recipe, Rect,
-    ResolvedPlan, Stage, operation_masks,
+    Affine, CanvasGeometry, Error, Frame, PlanStepKind, QResult, Recipe, Rect, ResolvedPlan, Stage,
+    operation_masks,
 };
 use quanta_io::DecodedImage;
 use schemars::JsonSchema;
@@ -739,19 +740,6 @@ pub(crate) fn number(node: &quanta_core::Node, parameter: &str) -> QResult<f64> 
             .field(format!("params.{parameter}"))
             .node(&node.id)
         })
-}
-
-pub(crate) fn pixel_count(width: u32, height: u32) -> QResult<usize> {
-    let count = u64::from(width) * u64::from(height);
-    if !(1..=MAX_IMAGE_PIXELS).contains(&count) || count > isize::MAX as u64 / 32 {
-        return Err(Error::new(
-            "unsupported_dimensions",
-            "Pixel grid lies outside the supported dimensions",
-        )
-        .field("resolution")
-        .detail("max_pixels", MAX_IMAGE_PIXELS));
-    }
-    Ok(count as usize)
 }
 
 pub(crate) fn pixel_center(index: usize, width: u32) -> [f64; 2] {
