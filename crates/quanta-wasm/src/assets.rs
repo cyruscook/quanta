@@ -4,7 +4,9 @@ use quanta_core::{
     Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe, ResolvedPlan, Revision,
     operation_masks, retouch_sample_revision,
 };
-use quanta_render::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
+use quanta_render::{
+    REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, blur_scratch_bytes,
+};
 
 use crate::{
     MAX_EXPORT_RENDER_BYTES, MAX_RASTER_BYTES, MAX_RENDER_BYTES, MAX_SOURCE_PIXELS, ViewerSource,
@@ -73,6 +75,7 @@ pub(super) struct Dependencies<'a> {
     retouch: BTreeSet<(String, String)>,
     scratch_bytes_per_pixel: u64,
     fixed_scratch_bytes: u64,
+    blur_scratch_bytes: u64,
 }
 
 struct MaskPins {
@@ -95,6 +98,7 @@ impl<'a> Dependencies<'a> {
             retouch: BTreeSet::new(),
             scratch_bytes_per_pixel: 0,
             fixed_scratch_bytes: 0,
+            blur_scratch_bytes: 0,
         }
     }
 
@@ -135,6 +139,15 @@ impl<'a> Dependencies<'a> {
             }
             let scratch = match node.kind.as_str() {
                 "denoise" => 32,
+                "blur" => {
+                    let source = &recipe.source.interpretation;
+                    self.blur_scratch_bytes = self.blur_scratch_bytes.max(blur_scratch_bytes(
+                        node,
+                        source.width,
+                        source.height,
+                    ));
+                    0
+                }
                 "clone" | "heal" | "lens_chromatic_aberration" => 16,
                 "remove" => {
                     self.fixed_scratch_bytes = REMOVE_FIXED_SCRATCH_BYTES as u64;
@@ -299,8 +312,8 @@ impl<'a> Dependencies<'a> {
             0
         } else {
             let working_planes = 1 + u64::from(!self.luminance.is_empty() && !coverage_only);
-            source_pixels * (16 * working_planes + self.scratch_bytes_per_pixel)
-                + self.fixed_scratch_bytes
+            let scratch = source_pixels * self.scratch_bytes_per_pixel + self.fixed_scratch_bytes;
+            source_pixels * 16 * working_planes + scratch.max(self.blur_scratch_bytes)
         };
         let output_peak = (source_pixels * 16 + output_pixels * 16).max(output_pixels * 48);
         let render_peak = geometry_peak.max(develop_peak);

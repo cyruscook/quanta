@@ -1257,6 +1257,86 @@ fn box_denoise_excludes_transparency_and_truncates_at_source_edges() {
 }
 
 #[test]
+fn gaussian_blur_matches_masked_alpha_weighted_convolution_at_edges_and_interior() {
+    let (width, height) = (5, 11);
+    let source: Vec<_> = (0..width * height)
+        .map(|i| {
+            let alpha = [1.0, 0.0, 0.5][i % 3];
+            [i as f32 / 16.0 - 1.0, 0.75, 2.0 - i as f32 / 32.0, alpha]
+        })
+        .collect();
+    let image = raster(width as u32, height as u32, 1, source.clone());
+    let base = baseline(&image);
+    let masks = BTreeMap::new();
+    let resources = MaskResources {
+        masks: &masks,
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let initial = render(&image, &base, "base", &working(), resources).unwrap();
+    let gradient = create_mask(
+        &initial.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [4.5, 0.5],
+        },
+    )
+    .unwrap();
+    let recipe = base
+        .patch(&[insert(
+            "soften",
+            "blur",
+            json!({"sigma": 1}),
+            Some(gradient.id.clone()),
+        )])
+        .unwrap();
+    let masks = BTreeMap::from([(gradient.id.clone(), gradient)]);
+    let resources = MaskResources {
+        masks: &masks,
+        ..resources
+    };
+    let actual = render(&image, &recipe, "blurred", &working(), resources).unwrap();
+
+    for (index, (&out, &original)) in actual.pixels.iter().zip(&source).enumerate() {
+        let (x, y) = (index % width, index / width);
+        assert_eq!(out[3], original[3]);
+        if x == 0 || original[3] == 0.0 {
+            assert_eq!(out, original);
+            continue;
+        }
+        let mut total = 0.0;
+        let mut rgb = [0.0; 3];
+        for (sample_index, sample) in source.iter().enumerate() {
+            let dx = x.abs_diff(sample_index % width);
+            let dy = y.abs_diff(sample_index / width);
+            if dx <= 3 && dy <= 3 {
+                let weight = (-0.5 * (dx * dx + dy * dy) as f64).exp() * f64::from(sample[3]);
+                total += weight;
+                for (channel, sample) in rgb.iter_mut().zip(sample) {
+                    *channel += weight * f64::from(*sample);
+                }
+            }
+        }
+        let coverage = x as f64 / (width - 1) as f64;
+        for channel in 0..3 {
+            let base = f64::from(original[channel]);
+            let expected = base + coverage * (rgb[channel] / total - base);
+            assert!((f64::from(out[channel]) - expected).abs() < 2e-7);
+        }
+    }
+
+    let zero = base
+        .patch(&[insert("identity", "blur", json!({"sigma": 0}), None)])
+        .unwrap();
+    let unchanged = render(&image, &zero, "zero", &working(), resources).unwrap();
+    assert_eq!(unchanged.pixels, initial.pixels);
+    assert!(
+        base.patch(&[insert("invalid", "blur", json!({"sigma": 33}), None)])
+            .is_err()
+    );
+}
+
+#[test]
 fn raw_highlight_reconstruction_uses_unclipped_channels_and_preserves_full_clipping() {
     let mut image = raster(3, 1, 1, vec![]);
     image.info.interpretation.domain = InputDomain::Raw;

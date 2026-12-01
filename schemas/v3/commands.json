@@ -11185,6 +11185,86 @@
       "version": 1
     },
     {
+      "description": "Soften linear working RGB with a separable Gaussian truncated at ceil(3 \u00d7 sigma). Renormalize over in-bounds samples weighted by alpha, preserve destination alpha, and blend by mask coverage.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "square neighborhood in full-resolution source pixels; zero sigma is an identity",
+      "parameters": [
+        {
+          "default": 2,
+          "maximum": 32.0,
+          "minimum": 0.0,
+          "name": "sigma",
+          "required": false,
+          "type": "number",
+          "units": "Gaussian standard deviation in full-resolution source pixels"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "blur",
+      "version": 1
+    },
+    {
       "description": "Copy same-image working RGB using translated bilinear sampling and preserve destination alpha.",
       "domains": [
         "display_referred",

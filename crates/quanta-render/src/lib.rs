@@ -34,6 +34,7 @@ use masks::MaskEvaluator;
 use pixels::{build_working_pixels, resize, sharpen};
 use view::{apply_view, encode_srgb};
 
+pub use adjust::blur_scratch_bytes;
 pub use checkpoint::{CheckpointCache, CheckpointStats};
 pub use geometry::{point_from_source, point_to_source};
 pub use graph::{ExecutionGraph, GraphInput, GraphNode, KernelClass};

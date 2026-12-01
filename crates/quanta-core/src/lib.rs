@@ -12,8 +12,8 @@ pub use error::{Error, QResult, Result};
 pub use frame::{Frame, Mask, MaskKind, MaskOperation, Rect};
 pub use geometry::{Affine, CanvasGeometry, GeometryMap, GeometryStep, GeometryTransform};
 pub use operation::{
-    MAX_REMOVE_DONOR_REGIONS, OperationSchema, OperationSignalContract, ParameterSchema,
-    ParameterType, RemoveDonorRegion, Stage, available_operations,
+    MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, OperationSchema, OperationSignalContract,
+    ParameterSchema, ParameterType, RemoveDonorRegion, Stage, available_operations,
     available_operations_for_renderer, normalize_remove_guides, operation_mask_references,
     operation_masks, operation_schema, operation_schema_for_renderer, retouch_sample_revision,
 };

@@ -48,6 +48,14 @@ Support the current major release. Quanta provides no backward compatibility or 
 
 Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables, and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
 
+## Operations and intents
+
+An operation is a reusable, deterministic edit stored in the recipe. Add an operation when the renderer needs a distinct pixel or geometry transform, such as Gaussian blur. Give it a versioned schema with explicit units, ranges, defaults, stage, mask support, and signal contracts. Keep existing operation versions reproducible when adding capabilities. Include any neighborhood dependencies and scratch memory in render planning.
+
+An intent is a photographic goal exposed by `discover`. Add an intent when a repeatable workflow helps an agent choose or combine existing operations, build selections, and check the result. Use descriptive photographic goals and provide executable steps, named inputs and captures, and concrete review checks. Keep the starting values adjustable for each photograph and make saving a separate step after review.
+
+Use `describe` to expose operation details and `discover` to expose intent workflows. Teach the agent skill how to use those commands so their implementations stay the source of truth.
+
 ## Documentation
 
 Avoid documenting what can already be inferred from the source code. Comments should only be written in order to explain "why" the code is written in some way in the case there is a reason that is tricky / non-obvious.
