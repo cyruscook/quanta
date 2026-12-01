@@ -2,9 +2,11 @@
 
 ## Pool scan
 
-GPT-6.2 reran the original pool brief with the packaged Quanta 6.2.0 CLI before choosing a repair method. The first edit cropped to 2440 × 1830 at the native scale, increased contrast, shifted the pool toward greener cyan and traced 21 local marks with native-scale brush masks. The first clone pass left visible residues. Reviewing the coverage exposed missed ends on the right cloud curl and around the surf and pool. Some pixels inside the large loop mask also received parts of the same scratch through the translated clone donor. The second round adjusted six brush traces. [Original brief](../../cases/photo-02/brief.md) · [Marked coordinates](pool-marks.json)
+GPT-6.2 reran the original pool brief with the packaged Quanta 6.2.0 CLI before choosing a repair method. The first edit cropped to 2440 × 1830 at the native scale, increased contrast, shifted the pool toward greener cyan and traced 21 local marks with native-scale brush masks. The first clone pass left visible residues. Reviewing the coverage exposed missed ends on the right cloud curl and around the surf and pool. Some pixels inside the large loop mask also received parts of the same scratch through the translated clone donor. Subsequent native-scale review refined seven brush traces. [Original brief](../../cases/photo-02/brief.md) · [Marked coordinates](pool-marks.json)
 
-The replay applies both sets of marks to the existing Clone and the new Repair. The location evidence comes from the scan and its edit notes. The scan has no clean original for independent repair error measurements. [Pool replay](pool.py)
+The replay applies both sets of marks to Clone and Repair. The reviewed Repair cleared the strongest cloud strands and pool speck. The surf strand was removed, with a small texture discontinuity in the foam, and a faint fleck remains below the cloud loop. The Repair PNG changed 11,938 pixels and matched the graded input on every pixel outside the revised brush marks. The eight tone and color patches are within three rounded RGB code values per channel of the supplied edited reference. The final JPEG follow-up held the left pool patch at `162, 182, 185` and changed the right pool patch from `96, 143, 161` to `96, 143, 165`. The location evidence comes from the scan and its edit notes. The scan has no clean original for independent repair error measurements. [Pool replay](pool.py) · [Export digests](pool.json)
+
+![Native-scale crops of the cloud loop, right curl, surf strand and pool speck across the 6.2.0 Clone and 6.4.0 Repair passes.](pool-crops.png)
 
 ## Measured repairs
 
