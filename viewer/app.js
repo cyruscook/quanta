@@ -47,8 +47,8 @@ const state = {
   fullscreenPreview: null,
   fullTree: false,
   railParent: null,
-  railOpen: !compact.matches,
-  inspectorOpen: !compact.matches,
+  railOpen: false,
+  inspectorOpen: false,
   clean: false,
   tab: "changes",
   mask: null,
@@ -166,7 +166,7 @@ function renderNotice() {
   } else if (needsSource) {
     write("notice-message", errorMessage(project.source.error));
   }
-  const waitingForLink = reviewLink && !project;
+  const waitingForLink = reviewLink && !reviewLink.reviewId && !project;
   const showNotice = reviewLinkError || permission || actionError || stale || storageStatus.state === "error"
     || needsSource || linkedTargetMissing;
   if (!showNotice && waitingForLink) write("notice-message", "The linked project opens from files on this device.");
@@ -180,19 +180,22 @@ function renderTop() {
   const project = state.project;
   removeAuthor.checkProject(project);
   show("project-context", project);
-  show("leave-review", state.review);
+  show("leave-review", state.reviewLink?.reviewId);
+  show("show-help", !state.reviewLink?.reviewId);
   show("show-export", project && state.selected && !state.review);
   if (exportSession) {
     if (exportSession.project.key !== project?.key || exportSession.project.mode !== project?.mode) closeExport();
     else refreshExportProject(project);
   }
-  show("open-folder", project && folderSupported);
+  show("open-folder", project && folderSupported && !state.review);
   show("import-snapshot", project && project.mode === "live" && !state.review);
-  show("refresh", project || (state.linkedTargetMissing && storage.project?.mode === "live"));
+  show("refresh", (project && (!state.review || ["permission", "stale"].includes(state.storageStatus.state)))
+    || (state.linkedTargetMissing && storage.project?.mode === "live"));
   show("welcome", !project);
   show("workspace", project);
   show("welcome-open", !state.reviewLinkError && folderSupported);
   show("welcome-import", !state.reviewLinkError);
+  show("welcome-footnote", !state.reviewLink?.reviewId);
   if (project) {
     write("project-name", project.name);
     byId("project-name").title = project.name;
@@ -1003,7 +1006,7 @@ function zoomPreview(event, element, area) {
 function previewFailure(id, failure) {
   if (!failure) return "";
   const details = failure.details;
-  return [`Preview unavailable for ${prefix(id)}.`, errorMessage(failure),
+  return [state.review ? "Preview unavailable." : `Preview unavailable for ${prefix(id)}.`, errorMessage(failure),
     details?.digest ? `Dependency ${details.digest.slice(0, 12)}.` : "", details?.preview_message,
   ].filter(Boolean).join(" ");
 }
@@ -1028,7 +1031,7 @@ function renderImagePane(pane, side, slots) {
   const slot = candidate?.id === id ? candidate : null;
   const failure = slot ? null : state.pair?.errors[side];
   const loading = !state.pair?.settled && !failure && !slot;
-  const message = previewFailure(id, failure) || (loading ? `Rendering ${prefix(id)}…` : "");
+  const message = previewFailure(id, failure) || (loading ? state.review ? "Rendering…" : `Rendering ${prefix(id)}…` : "");
   if (slot) {
     slot.canvas.setAttribute("aria-label", `Photograph preview for revision ${prefix(id)}`);
     if (pane.photo.firstChild?.dataset.revision !== slot.id) resetPreviewZoom(pane.photo);
@@ -1071,6 +1074,13 @@ function renderComparison(slots, stale) {
 
 function renderPaneCaption(id, side) {
   const role = byId(`name-${side}`).textContent;
+  if (state.review) {
+    const revisions = availableRevisions();
+    const revision = revisions[side === "a" ? state.baseline : state.selected];
+    const label = side === "a" || id === "fullscreen-caption" ? revisionSummary(revision, revisions) : "";
+    writeRevisionCaption(id, role, label);
+    return;
+  }
   const reference = byId(`id-${side}`).textContent;
   const label = byId(`name-${side}-assigned`).textContent;
   writeRevisionCaption(id, `${side.toUpperCase()} · ${role} · ${reference}`, label);
@@ -1127,8 +1137,13 @@ function renderVisible() {
   }
   const failure = pair?.errors[side];
   let slot = slots?.[side];
-  if (pair?.settled && !slot && !state.visible) slot = pair.slots[side === "a" ? "b" : "a"];
-  const displayed = slot ?? state.visible;
+  if (!state.review && pair?.settled && !slot && !state.visible) slot = pair.slots[side === "a" ? "b" : "a"];
+  const displayed = slot ?? (state.review && state.visible?.id !== activeId ? null : state.visible);
+  if (!displayed && state.review) {
+    state.visible = null;
+    photo.replaceChildren();
+    photo.hidden = true;
+  }
   if (displayed && (state.visible !== displayed || photo.firstChild !== displayed.canvas)) {
     clearMask();
     if (state.visible?.id !== displayed.id) resetPreviewZoom(photo);
@@ -1158,7 +1173,7 @@ function renderVisible() {
   }
 
   const errorText = previewFailure(activeId, failure);
-  const loadText = loading ? `Rendering ${prefix(activeId)}…` : "";
+  const loadText = loading ? state.review ? "Rendering…" : `Rendering ${prefix(activeId)}…` : "";
   write("preview-message", errorText || loadText);
   show("preview-message", !current && Boolean(errorText || loadText));
   if (current && (errorText || loadText)) statusText += ` · ${errorText || loadText}`;
@@ -1172,7 +1187,7 @@ function renderComparisonGeometry(pair, slots) {
   let comparison = "";
   if (a && b && !sameGeometry(a.frame.receipt?.frame, b.frame.receipt?.frame)) {
     comparison = "Different geometry · Independently fitted";
-  } else if (pair?.settled && state.baseline && (pair.errors.a || pair.errors.b)) {
+  } else if (!state.review && pair?.settled && state.baseline && (pair.errors.a || pair.errors.b)) {
     const failedSide = pair.errors.a ? "A" : "B";
     const error = pair.errors.a ?? pair.errors.b;
     comparison = `${failedSide} unavailable · ${errorMessage(error)}`;
@@ -1366,7 +1381,7 @@ function finishFullscreen() {
   fullscreenPane.photo.replaceChildren();
   fullscreenPane.photo.hidden = true;
   renderVisible();
-  byId("fullscreen-view").focus({ preventScroll: true });
+  byId(state.review ? "review-fullscreen" : "fullscreen-view").focus({ preventScroll: true });
 }
 
 function setInspectorView(tab) {
@@ -1662,6 +1677,7 @@ byId("side-by-side").addEventListener("click", toggleComparison);
 byId("review-view-pair").addEventListener("click", () => { if (!state.sideBySide) toggleComparison(); });
 byId("review-view-baseline").addEventListener("click", () => switchSide("a"));
 byId("review-view-candidate").addEventListener("click", () => switchSide("b"));
+byId("review-fullscreen").addEventListener("click", openFullscreen);
 byId("copy-a").addEventListener("click", () => copyRevision(state.baseline));
 byId("copy-b").addEventListener("click", () => copyRevision(state.selected));
 byId("compare-parent").addEventListener("click", () => chooseBaseline(availableRevisions()[state.selected].parent));
@@ -1749,7 +1765,7 @@ document.addEventListener("keydown", (event) => {
   const focusedRevision = origin?.closest(".revision-card")?.dataset.revision;
   if (key === "escape" && state.clean) {
     toggleClean();
-  } else if (key === "f") {
+  } else if (key === "f" && !state.review) {
     toggleClean();
   } else if (key === "a" || key === "b") {
     switchSide(key);

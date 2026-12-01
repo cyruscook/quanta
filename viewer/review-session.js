@@ -80,19 +80,24 @@ export function createReviewSession({ storage, showItem, describeItem }) {
   function renderNavigation(session) {
     const { review, index, submitted, comments } = session;
     for (const [position, button] of Array.from(nav.children).entries()) {
-      const title = `Revision ${position + 1}, ${describeItem(review.items[position])}`;
+      const label = describeItem(review.items[position]);
+      const title = `Revision ${position + 1}, ${label}`;
       const hasComment = Boolean((submitted?.comments[position].comment ?? comments.get(review.items[position].id))?.trim());
+      if (button.textContent !== label) button.textContent = label;
       button.title = title;
       button.setAttribute("aria-label", hasComment ? `${title}, has feedback` : title);
       button.dataset.hasComment = String(hasComment);
+      button.tabIndex = position === index ? 0 : -1;
       if (position === index) button.setAttribute("aria-current", "step");
       else button.removeAttribute("aria-current");
     }
     const active = nav.children[index];
-    if (active && nav.clientWidth && active.offsetLeft < nav.scrollLeft) nav.scrollLeft = active.offsetLeft;
-    if (active && nav.clientWidth && active.offsetLeft + active.offsetWidth > nav.scrollLeft + nav.clientWidth) {
-      nav.scrollLeft = active.offsetLeft + active.offsetWidth - nav.clientWidth;
-    }
+    if (!active || nav.hidden) return;
+    const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = active;
+    if (left <= nav.scrollLeft) nav.scrollLeft = left - 3;
+    else if (left + width >= nav.scrollLeft + nav.clientWidth) nav.scrollLeft = left + width - nav.clientWidth + 3;
+    if (top <= nav.scrollTop) nav.scrollTop = top - 3;
+    else if (top + height >= nav.scrollTop + nav.clientHeight) nav.scrollTop = top + height - nav.clientHeight + 3;
   }
 
   function openSummary() {
@@ -160,8 +165,13 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     const recorded = element("review-recorded-comment");
     recorded.hidden = !submitted;
     recorded.textContent = submitted?.comments[index].comment || "No comment on this revision.";
+    const hasNext = index < review.items.length - 1;
+    nav.hidden = review.items.length === 1;
+    element("review-step-actions").hidden = review.items.length === 1;
     element("review-previous").disabled = index === 0 || session.saving;
-    element("review-next").disabled = index === review.items.length - 1 || session.saving;
+    element("review-next").disabled = !hasNext || session.saving;
+    element("review-next").classList.toggle("primary", hasNext && !submitted);
+    summaryButton.classList.toggle("primary", !hasNext || Boolean(submitted));
     summaryButton.textContent = submitted ? "View all feedback" : "Review & submit";
     summaryButton.disabled = !checked || session.saving || Boolean(session.checkError) || Boolean(invalidItems.length);
     const commentError = invalidItem ? "Shorten this comment before submitting. The limit is 4 KB of text."
@@ -221,7 +231,6 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     nav.replaceChildren(...review.items.map((_, index) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = String(index + 1);
       button.addEventListener("click", () => select(index));
       return button;
     }));
@@ -237,6 +246,16 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     else session.comments.delete(item.id);
     saveDraft(session);
     render(session);
+  });
+  nav.addEventListener("keydown", (event) => {
+    if (!current) return;
+    const { index, review } = current;
+    const last = review.items.length - 1;
+    const target = { ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1,
+      Home: 0, End: last }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    select(Math.min(last, Math.max(0, target)), true);
   });
   element("review-previous").addEventListener("click", () => select(current.index - 1, true));
   element("review-next").addEventListener("click", () => select(current.index + 1, true));

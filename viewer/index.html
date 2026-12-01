@@ -82,10 +82,13 @@
           <p id="review-title"></p>
           <h2 id="review-item-title"></h2>
         </div>
-        <div class="review-display" role="group" aria-label="Photograph view">
-          <button id="review-view-pair" type="button" aria-controls="comparison-photos" aria-pressed="true">Side by side</button>
-          <button id="review-view-baseline" type="button" aria-pressed="false">Compared against</button>
-          <button id="review-view-candidate" type="button" aria-pressed="false">Revision</button>
+        <div class="review-focus-actions">
+          <div class="review-display" role="group" aria-label="Photograph view">
+            <button id="review-view-pair" type="button" aria-controls="comparison-photos" aria-pressed="true">Side by side</button>
+            <button id="review-view-baseline" type="button" aria-pressed="false">Compared against</button>
+            <button id="review-view-candidate" type="button" aria-pressed="false">Revision</button>
+          </div>
+          <button id="review-fullscreen" type="button" aria-haspopup="dialog">Fullscreen</button>
         </div>
       </header>
       <div class="comparison" id="comparison" aria-label="Comparison controls">
@@ -186,7 +189,7 @@
         <p class="review-feedback-error" id="review-feedback-error" role="alert" hidden></p>
       </div>
       <footer class="review-feedback-actions">
-        <div class="review-step-actions">
+        <div class="review-step-actions" id="review-step-actions">
           <button id="review-previous" type="button">← Previous</button>
           <button id="review-next" type="button">Next revision →</button>
         </div>

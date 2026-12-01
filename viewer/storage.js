@@ -325,8 +325,8 @@ async function portableManifest(files, root) {
     }
     reviews[id] = value;
   }
-  const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings };
-  const manifest = validateManifest({ ...fields, revisions, reviews });
+  const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings, reviews };
+  const manifest = validateManifest({ ...fields, revisions });
   const manifestText = `${JSON.stringify(fields).slice(0, -1)},"revisions":{${revisionText.join(',')}}}`;
   if (new TextEncoder().encode(manifestText).byteLength > MAX_MANIFEST_BYTES) {
     fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');

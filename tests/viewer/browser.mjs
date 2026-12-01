@@ -63,9 +63,14 @@ async function frame(page, revision, { fallback = false } = {}) {
 }
 
 async function revisionButton(page, revision) {
+  await openHistory(page);
   const button = page.locator(`#revision-list [data-revision="${revision}"] .revision-select`);
   await button.waitFor();
   return button;
+}
+
+async function openHistory(page) {
+  if (!await page.locator('#history').isVisible()) await page.locator('#toggle-history').click();
 }
 
 async function choose(page, revision) {
@@ -188,6 +193,10 @@ async function keyboardBody(page, key) {
 
 async function review(page, project, screenshot, metrics) {
   await frame(page, project.saved);
+  await page.locator('#history').waitFor({ state: 'hidden' });
+  await page.locator('#inspector').waitFor({ state: 'hidden' });
+  await openHistory(page);
+  await page.locator('#toggle-inspector').click();
   assert.equal(await page.locator('#revision-level').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#rail-parent-id').textContent(), project.base.slice(0, 7));
   await page.locator('#revision-up').click();
@@ -663,7 +672,7 @@ async function removeAuthorFlow(browser, url, project, location) {
     const candidate = await verifyRemoveDraft(page, project, project.saved);
     assert.deepEqual(await fingerprintTree(folder), before, 'Removal authoring must leave the snapshot unchanged');
     await importSnapshot(page, await snapshot(project, join(location, 'candidate', basename(project.document))));
-    if (!await page.locator('#history').isVisible()) await page.locator('#toggle-history').click();
+    await openHistory(page);
     await page.locator('#all-revisions').click();
     await choose(page, candidate);
     verifyTraffic();
@@ -718,6 +727,7 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     assert.equal(project.hasSaved(), project.saved);
     await page.locator(`#revision-list [data-revision="${next}"]`).waitFor({ state: 'hidden' });
     await importSnapshot(page, await snapshot(project, join(location, 'edited', basename(project.document))));
+    await openHistory(page);
     await page.locator('#all-revisions').click();
     await revisionButton(page, next);
     await matches(page, '#id-b', project.selected.slice(0, 7));
@@ -914,6 +924,7 @@ async function liveFlow(browser, url, project, screenshot, metrics) {
     assert.equal(project.hasSaved(), project.saved);
     await second.bringToFront();
     await second.locator('#refresh').click();
+    await openHistory(second);
     await second.locator('#all-revisions').click();
     await revisionButton(second, next);
     for (const page of [first, second]) {
