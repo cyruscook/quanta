@@ -4,7 +4,7 @@ use quanta_core::{Error, Frame, Mask, OperationSchema, ResolvedPlan, Revision, S
 use quanta_io::ExportReceipt;
 use quanta_ml::Model;
 use quanta_render::{Comparison, ExecutionGraph, Measurement, PhysicalPlan, RenderSettings};
-use quanta_store::InferenceRecord;
+use quanta_store::{InferenceRecord, Review, ReviewRecord};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,6 +21,21 @@ pub struct ReviewLinkResult {
     pub project_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+pub struct ReviewCreateResult {
+    pub review: Review,
+    pub url: String,
+    pub fragment: String,
+    pub project_name: String,
+    pub project_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+pub struct ReviewReadResult {
+    pub project_id: String,
+    pub reviews: Vec<ReviewRecord>,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]

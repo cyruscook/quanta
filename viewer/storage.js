@@ -1,5 +1,6 @@
 const MANIFEST = 'manifest.json';
 const READ = { mode: 'read' };
+const WRITE = { mode: 'readwrite' };
 const HASH = /^[0-9a-f]{64}$/;
 const DATABASE = 'quanta-review';
 const STORE = 'folder';
@@ -10,6 +11,10 @@ const MAX_ASSET_BYTES = 24_000_000;
 const MAX_PREVIEW_RECEIPT_BYTES = 4096;
 const MAX_PREVIEW_EDGE = 4096;
 const MAX_PREVIEW_PIXELS = 4_000_000;
+const MAX_FEEDBACK_BYTES = 3 * 1024 * 1024;
+export const MAX_COMMENT_BYTES = 4096;
+const utf8 = new TextEncoder();
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 let nextProjectKey = 0;
 
 export class ProjectAccessError extends Error {
@@ -192,6 +197,25 @@ function snapshotFiles(selected) {
   };
 }
 
+function feedbackPath(id) {
+  return `review/feedback-${id}.json`;
+}
+
+function validateReviewFeedback(feedback, projectId, review) {
+  if (!object(feedback) || feedback.version !== 1 || feedback.project_id !== projectId
+      || feedback.review_id !== review.id || !Array.isArray(feedback.comments)
+      || !Object.keys(feedback).every((key) => ['version', 'project_id', 'review_id', 'comments', 'submitted_at_ms'].includes(key))
+      || (feedback.submitted_at_ms != null && (!Number.isSafeInteger(feedback.submitted_at_ms) || feedback.submitted_at_ms < 0))
+      || feedback.comments.length !== review.items.length
+      || !feedback.comments.every((entry, index) => object(entry) && Object.keys(entry).length === 2
+        && entry.item_id === review.items[index].id && typeof entry.comment === 'string'
+        && (entry.comment.isWellFormed?.() ?? (strictUtf8.decode(utf8.encode(entry.comment)) === entry.comment))
+        && utf8.encode(entry.comment).length <= MAX_COMMENT_BYTES)) {
+    fail('invalid_feedback', 'This review’s submitted feedback is invalid.');
+  }
+  return feedback;
+}
+
 async function readManifest(files) {
   const file = await files.get(MANIFEST);
   if (!file) fail('document_not_found', 'The selected project has no manifest.json.');
@@ -282,8 +306,27 @@ async function portableManifest(files, root) {
     frames[id] = value.frame;
     if (value.settings != null) frame_settings[id] = value.settings;
   }
+  const reviewIndex = catalog.review_index ?? {};
+  const reviews = {};
+  requireManifest(object(reviewIndex), 'Invalid review index.');
+  for (const [id, descriptor] of Object.entries(reviewIndex)) {
+    const { value } = await readObject(descriptor, 'review');
+    requireManifest(digest(id) && object(value) && value.id === id && Array.isArray(value.items)
+      && Number.isSafeInteger(value.created_at_ms) && value.created_at_ms >= 0
+      && value.items.length > 0 && value.items.length <= 100
+      && (value.title == null || (typeof value.title === 'string' && utf8.encode(value.title).length <= 256)),
+    'Invalid review entry.');
+    const itemIds = new Set();
+    for (const item of value.items) {
+      requireManifest(object(item) && digest(item.id) && !itemIds.has(item.id)
+        && Object.hasOwn(revisions, item.candidate_revision) && Object.hasOwn(revisions, item.baseline_revision),
+      'Invalid review item or missing review revision.');
+      itemIds.add(item.id);
+    }
+    reviews[id] = value;
+  }
   const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings };
-  const manifest = validateManifest({ ...fields, revisions });
+  const manifest = validateManifest({ ...fields, revisions, reviews });
   const manifestText = `${JSON.stringify(fields).slice(0, -1)},"revisions":{${revisionText.join(',')}}}`;
   if (new TextEncoder().encode(manifestText).byteLength > MAX_MANIFEST_BYTES) {
     fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');
@@ -376,6 +419,20 @@ function projectReader(files, manifest, source) {
     return file;
   }
   return {
+    async readReviewFeedback(id) {
+      if (!Object.hasOwn(manifest.reviews, id)) fail('review_not_found', 'This review is unavailable.');
+      const file = await files.get(feedbackPath(id));
+      if (!file?.size) return null;
+      checkSize(file, MAX_FEEDBACK_BYTES, 'invalid_feedback', 'The submitted feedback file is too large.');
+      let raw;
+      try {
+        raw = strictUtf8.decode(await file.arrayBuffer());
+      } catch (error) {
+        fail('invalid_feedback', 'The submitted feedback text is unreadable.', error);
+      }
+      const feedback = parseJson(raw, 'invalid_feedback', 'The submitted feedback');
+      return validateReviewFeedback(feedback, manifest.project_id, manifest.reviews[id]);
+    },
     async readSource() {
       if (!source.file) throw source.error;
       return readSourceFile(source.file, source.digest);
@@ -724,6 +781,49 @@ export class ProjectStorage {
       if (generation !== this.#generation) return this.#project;
       return this.#load(files, generation, false, selected);
     });
+  }
+
+  async submitReviewFeedback(project, feedback) {
+    const handle = this.#files?.handle;
+    const { project_id: projectId, reviews } = project.manifest;
+    const id = feedback.review_id;
+    if (!handle || this.#project?.key !== project.key || !Object.hasOwn(reviews, id)) {
+      fail('review_unavailable', 'Open the linked project folder to submit feedback.');
+    }
+    validateReviewFeedback(feedback, projectId, reviews[id]);
+    const payload = `${JSON.stringify(feedback, null, 2)}\n`;
+    if (utf8.encode(payload).length > MAX_FEEDBACK_BYTES) fail('invalid_feedback', 'The feedback file is too large.');
+    try {
+      if (handle.requestPermission && await handle.requestPermission(WRITE) !== 'granted') {
+        fail('feedback_permission', 'Allow write access to the project folder to submit feedback.');
+      }
+      const commit = async () => {
+        if (this.#files?.handle !== handle || this.#project?.key !== project.key) {
+          fail('review_unavailable', 'The open project changed. Reopen the linked project to submit feedback.');
+        }
+        const root = parseJson(await readManifest(this.#files), 'invalid_manifest', 'The project manifest');
+        if (root.project_id !== projectId) fail('project_mismatch', 'This folder no longer contains the linked project.');
+        const directory = await handle.getDirectoryHandle('review', { create: true });
+        const file = await directory.getFileHandle(feedbackPath(id).split('/').at(-1), { create: true });
+        const writer = await file.createWritable({ mode: 'exclusive' });
+        try {
+          if ((await file.getFile()).size) fail('feedback_exists', 'Feedback has already been submitted for this review.');
+          await writer.write(payload);
+          await writer.close();
+        } catch (error) {
+          await writer.abort().catch(() => {});
+          throw error;
+        }
+      };
+      if (globalThis.navigator?.locks) await navigator.locks.request(`quanta-feedback-${projectId}-${id}`, commit);
+      else await commit();
+      return feedback;
+    } catch (error) {
+      if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
+        fail('feedback_permission', 'Allow write access to the project folder to submit feedback.', error);
+      }
+      throw accessError(error, 'feedback_write_failed', 'Could not save feedback to the project folder. Try submitting again.');
+    }
   }
 
   refresh() {

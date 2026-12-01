@@ -20,7 +20,7 @@ The optimized acceptance command is `scripts/check-release`. It fetches checksum
 | ML | CPU segmentation and persisted coverage | Preserve the historical chart and portrait and run the per-photo IoU and negative-region gates. Each corpus records asset rights, digest and fixed prompts. [Model evaluation](../../crates/quanta-ml/README.md) |
 | Agentic benchmark | Golden reconstruction scoring | Run synthetic same-size image comparisons covering missed exact blacks and unintended clipping. [Manual benchmark](../../benchmarks/agentic-drive/README.md) |
 | Transports | Public requests and results, retry and recovery | Compare CLI and MCP to `schemas/v3/commands.json`; verify missing/corrupt blobs, write interruptions, permission errors, full disk, cancellation and retries. [Recovery](../../docs/RECOVERY.md) |
-| Release | Resource use, distribution and installation | Check per-operation budgets, bounded malformed inputs and RustSec advisories. Verify both downloaded archives, build offline, replace and relink the RAW library, then run portable project workflows on the packaged binaries. [Distribution](../DISTRIBUTION.md) |
+| Release | Resource use, distribution and installation | Check per-operation budgets, bounded malformed inputs and RustSec advisories. Verify both downloaded archives, build offline, replace and relink the RAW library, then run a portable project and review workflow on the packaged CLI and MCP server. [Distribution](../DISTRIBUTION.md) |
 
 ## Browser rendering qualification
 

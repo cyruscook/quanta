@@ -1,6 +1,6 @@
 ---
 name: quanta
-description: Develop a single photograph with the Quanta CLI or MCP server. Use when creating or reopening a Quanta document, trying recipe edits, measuring or comparing revisions, making local masks, or exporting a developed image.
+description: Develop a single photograph with the Quanta CLI or MCP server. Use when creating or reopening a Quanta document, trying recipe edits, measuring or comparing revisions, collecting review feedback, making local masks, or exporting a developed image.
 ---
 
 # Develop a photograph with Quanta
@@ -71,7 +71,21 @@ Check `revision.recipe.operations` in the result and compare the new revision wi
 
 ## Review a candidate with someone
 
-The reviewer can open the same local document in the [Quanta viewer](https://cyruscook.github.io/quanta/). Ask them to copy a revision ID when a request refers to a particular side of a comparison. Use that full ID as `base_revision` to branch from the intended candidate. Live folders pick up edits on refresh. For a snapshot, the reviewer reimports the directory. Save only when asked, using the observed head as `expected_head`.
+1. Call `review-create` (`quanta_review_create` in MCP) with the candidates and their baselines. Each item is a before-and-after pair in the same project. Record `review.id` and give the reviewer the returned `url`. For a self-hosted viewer, append the returned `fragment` to its URL.
+
+   ```json
+   {"document":"/work/photo.quanta","title":"Exposure options","items":[{"baseline_revision":"BASE","candidate_revision":"CANDIDATE"}]}
+   ```
+
+2. Have the reviewer open the link, authorize the matching live project folder, and submit their comments. A reviewer working from an imported snapshot can download the feedback file and send it back. Place the file with its original name in the project's `review/` directory. Call `review-wait` (`quanta_review_wait`) while they review. It returns as soon as feedback is available. A timeout returns `submission: null`, so you can wait again using the same ID. Set the timeout to fit the client's request deadline.
+
+   ```json
+   {"document":"/work/photo.quanta","review_id":"REVIEW_ID","timeout_ms":30000}
+   ```
+
+   MCP clients that pass `_meta.progressToken` in the `tools/call` params receive a `notifications/progress` event with the message `Review submitted`. Read the final `structuredContent.submission` for the comments. The CLI writes one JSON response when the submission arrives or the timeout elapses.
+
+3. Match each `submission.comments[].item_id` to its item in `review.items`. Use that item's `candidate_revision` as the `base_revision` for follow-up edits. Call `review-read` (`quanta_review_read`) with `document` to see past reviews and their submissions. Include `review_id` to read one review. Save only when asked, using the observed head as `expected_head`.
 
 To name a retained revision in the viewer, call `label`. Send the same request with a different label to rename it, or use an empty string to clear it. The revision ID and saved head stay the same.
 
@@ -79,7 +93,7 @@ To name a retained revision in the viewer, call `label`. Send the same request w
 {"document":"/work/photo.quanta","revision":"CANDIDATE","label":"Softer exposure"}
 ```
 
-To generate a viewer link for a specific revision, call `review-link` (`quanta_review_link` in MCP) and use the returned `url`. Omit `revision` for a project link. For a self-hosted viewer, append the returned `fragment` to its URL. The viewer uses a matching recent folder if access is available. The reviewer can also authorize the matching local folder or import a snapshot that includes the requested revision.
+For a link to inspect a revision, call `review-link` (`quanta_review_link` in MCP) and use the returned `url`. Omit `revision` for a project link. The viewer can use a matching recent folder, have the reviewer authorize a local folder, or import a snapshot that includes the requested revision.
 
 ```json
 {"document":"/work/photo.quanta","revision":"CANDIDATE"}

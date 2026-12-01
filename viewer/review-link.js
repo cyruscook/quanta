@@ -7,10 +7,12 @@ export function readReviewLink(hash) {
   const projectId = params.get("project");
   const name = params.get("name");
   const revision = params.get("revision");
+  const reviewId = params.get("review");
   if (!projectId || !ID.test(projectId) || !name || name.length > 1024
       || (revision !== null && !ID.test(revision))
-      || ["project", "name", "revision"].some((key) => params.getAll(key).length > 1)) {
+      || (reviewId !== null && (!ID.test(reviewId) || revision !== null))
+      || ["project", "name", "revision", "review"].some((key) => params.getAll(key).length > 1)) {
     throw new Error("This review link is incomplete or invalid. Ask for a new link.");
   }
-  return { projectId, name, revision };
+  return reviewId ? { projectId, name, reviewId } : { projectId, name, revision };
 }

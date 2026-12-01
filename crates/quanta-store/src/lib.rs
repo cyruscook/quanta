@@ -22,6 +22,9 @@ mod review;
 mod snapshot;
 
 pub use catalog::{CAS_MANIFEST_VERSION, SourceStorage};
+pub use review::{
+    Review, ReviewComment, ReviewItem, ReviewItemRequest, ReviewRecord, ReviewSubmission,
+};
 pub use snapshot::Verification;
 
 const MANIFEST_FILE: &str = "manifest.json";
@@ -44,6 +47,8 @@ pub struct Manifest {
     pub frame_settings: BTreeMap<String, Value>,
     #[serde(default)]
     pub inferences: BTreeMap<String, InferenceRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reviews: BTreeMap<String, Review>,
 }
 
 impl Manifest {
@@ -250,7 +255,7 @@ impl Store {
         }
         let mut manifest = Manifest {
             version: CAS_MANIFEST_VERSION,
-            project_id: new_project_id()?,
+            project_id: new_id("project")?,
             source,
             source_storage: storage,
             head: revision.id.clone(),
@@ -259,6 +264,7 @@ impl Store {
             frames: BTreeMap::new(),
             frame_settings: BTreeMap::new(),
             inferences: BTreeMap::new(),
+            reviews: BTreeMap::new(),
         };
         let mut store = Self::new_destination(root)?;
         let _lock = store.lock()?;
@@ -746,10 +752,10 @@ fn store_io_error(error: io::Error, path: &Path) -> Error {
         .retryable(retryable)
 }
 
-fn new_project_id() -> Result<String> {
+fn new_id(kind: &str) -> Result<String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|error| {
-        Error::new("store_io", format!("Cannot generate a project ID: {error}")).field("document")
+        Error::new("store_io", format!("Cannot generate a {kind} ID: {error}")).field("document")
     })?;
     Ok(hex::encode(bytes))
 }

@@ -12,7 +12,7 @@ mod raster;
 #[cfg(feature = "native")]
 mod raw;
 
-use quanta_core::{Error, Interpretation, QResult};
+use quanta_core::{Error, Interpretation, MAX_IMAGE_PIXELS, QResult};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "native")]
 use serde_json::{Value, json};
@@ -30,7 +30,6 @@ pub use export::{
     protect_export_original, validate_export_destination,
 };
 
-const MAX_PIXELS: u64 = 64_000_000;
 pub(crate) const SRGB: &str = "srgb-v1";
 pub(crate) const LINEAR_SRGB: &str = "scene-linear-srgb-v1";
 #[cfg(feature = "native")]
@@ -119,7 +118,7 @@ pub fn decode(
         check_plane(plane)?;
         return raw::decode(bytes, interpretation);
     }
-    decode_raster(bytes, plane, interpretation, MAX_PIXELS)
+    decode_raster(bytes, plane, interpretation, MAX_IMAGE_PIXELS)
 }
 
 /// Decode JPEG or PNG using the native source interpretation and a caller-supplied pixel limit.
@@ -131,7 +130,7 @@ pub fn decode_raster(
     max_pixels: u64,
 ) -> QResult<DecodedImage> {
     check_plane(plane)?;
-    let max_pixels = max_pixels.min(MAX_PIXELS);
+    let max_pixels = max_pixels.min(MAX_IMAGE_PIXELS);
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         raster::decode_png(bytes, interpretation, max_pixels)
     } else if bytes.starts_with(b"\xff\xd8") {
@@ -177,7 +176,7 @@ pub fn codec_support() -> Value {
 
 #[cfg(feature = "encoding")]
 fn check_dimensions(width: u32, height: u32) -> QResult<usize> {
-    check_raster_dimensions(width, height, MAX_PIXELS)
+    check_raster_dimensions(width, height, MAX_IMAGE_PIXELS)
 }
 
 fn check_raster_dimensions(width: u32, height: u32, max_pixels: u64) -> QResult<usize> {

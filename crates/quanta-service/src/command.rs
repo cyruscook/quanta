@@ -4,7 +4,7 @@ use quanta_core::{Error, InputDomain, Result, available_operations};
 use schemars::{JsonSchema, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
-use crate::{requests::*, results::*};
+use crate::{ReviewWaitRequest, ReviewWaitResult, requests::*, results::*};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Command {
@@ -21,6 +21,9 @@ pub enum Command {
     Label,
     Export,
     ReviewLink,
+    ReviewCreate,
+    ReviewRead,
+    ReviewWait,
     Verify,
     Backup,
     Restore,
@@ -28,7 +31,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
         Self::Open,
         Self::Describe,
         Self::Discover,
@@ -42,6 +45,9 @@ impl Command {
         Self::Label,
         Self::Export,
         Self::ReviewLink,
+        Self::ReviewCreate,
+        Self::ReviewRead,
+        Self::ReviewWait,
         Self::Verify,
         Self::Backup,
         Self::Restore,
@@ -63,6 +69,9 @@ impl Command {
             Self::Label => "label",
             Self::Export => "export",
             Self::ReviewLink => "review-link",
+            Self::ReviewCreate => "review-create",
+            Self::ReviewRead => "review-read",
+            Self::ReviewWait => "review-wait",
             Self::Verify => "verify",
             Self::Backup => "backup",
             Self::Restore => "restore",
@@ -100,6 +109,15 @@ impl Command {
             Self::Export => "Encode and atomically publish a revision at a named destination.",
             Self::ReviewLink => {
                 "Generate a local-project viewer link for a project or an exact retained revision."
+            }
+            Self::ReviewCreate => {
+                "Create a review of candidate revisions, each paired with its baseline, and return its viewer link."
+            }
+            Self::ReviewRead => {
+                "Retrieve a review and its submitted feedback, or list all reviews in a document."
+            }
+            Self::ReviewWait => {
+                "Wait for a review submission and return its feedback. On timeout, submission is null."
             }
             Self::Verify => "Verify the committed project and its authoritative dependencies.",
             Self::Backup => "Save a verified project snapshot to a new directory.",
@@ -190,6 +208,9 @@ impl Command {
             Self::Compare => serialized_schema::<CompareResult>(),
             Self::Export => serialized_schema::<ExportResult>(),
             Self::ReviewLink => serialized_schema::<ReviewLinkResult>(),
+            Self::ReviewCreate => serialized_schema::<ReviewCreateResult>(),
+            Self::ReviewRead => serialized_schema::<ReviewReadResult>(),
+            Self::ReviewWait => serialized_schema::<ReviewWaitResult>(),
             Self::Verify => serialized_schema::<VerifyResult>(),
             Self::Explain => serialized_schema::<ExplainResult>(),
             Self::Backup | Self::Restore => serialized_schema::<DocumentSnapshotResult>(),
@@ -211,6 +232,9 @@ impl Command {
             Self::Label => schemars::schema_for!(LabelRequest),
             Self::Export => schemars::schema_for!(ExportRequest),
             Self::ReviewLink => schemars::schema_for!(ReviewLinkRequest),
+            Self::ReviewCreate => schemars::schema_for!(ReviewCreateRequest),
+            Self::ReviewRead => schemars::schema_for!(ReviewReadRequest),
+            Self::ReviewWait => schemars::schema_for!(ReviewWaitRequest),
             Self::Verify => schemars::schema_for!(VerifyRequest),
             Self::Explain => schemars::schema_for!(ExplainRequest),
             Self::Backup | Self::Restore => {

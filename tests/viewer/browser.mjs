@@ -746,7 +746,25 @@ async function snapshotFlow(browser, capability, url, project, location, screens
   }
 }
 
-async function pickerBridge(page, document, permissions) {
+async function pickerBridge(page, document, permissions, reviewId = null) {
+  if (reviewId) {
+    assert.match(reviewId, /^[a-f0-9]{64}$/);
+    const directory = join(document, 'review');
+    const filename = 'feedback-' + reviewId + '.json';
+    await page.exposeFunction('createReviewEntry', async parts => {
+      if (parts.join('/') === 'review') await mkdir(directory, { recursive: true });
+      else {
+        assert.deepEqual(parts, ['review', filename]);
+        await writeFile(join(directory, filename), '', { flag: 'a' });
+      }
+    });
+    await page.exposeFunction('commitReviewFeedback', async (parts, contents) => {
+      assert.deepEqual(parts, ['review', filename]);
+      const temporary = join(directory, filename + '.tmp');
+      await writeFile(temporary, contents, { flag: 'wx' });
+      await rename(temporary, join(directory, filename));
+    });
+  }
   await page.exposeFunction('readLocalProjectEntry', async (parts, kind) => {
     assert.ok(parts.every(part => /^[\w. -]+$/.test(part) && part !== '.' && part !== '..'));
     const path = join(document, ...parts);
@@ -765,9 +783,9 @@ async function pickerBridge(page, document, permissions) {
     if (request) permissions.value = 'granted';
     return permissions.value;
   });
-  await page.addInitScript(folder => {
+  await page.addInitScript(({ folder, reviewId }) => {
     function checkOptions(options) {
-      if (options?.mode !== 'read') throw Error('Quanta must request read-only access');
+      if (options?.mode !== 'read' && !(reviewId && options?.mode === 'readwrite')) throw Error('Unexpected folder access mode');
     }
     const handles = (parts, kind) => ({
       kind,
@@ -775,7 +793,16 @@ async function pickerBridge(page, document, permissions) {
       async isSameEntry(other) { return this === other; },
       async queryPermission(options) { checkOptions(options); return readLocalProjectPermission(false); },
       async requestPermission(options) { checkOptions(options); return readLocalProjectPermission(true); },
-        async getFile() {
+      async createWritable(options) {
+        if (!reviewId || options.mode !== 'exclusive') throw Error('Expected exclusive feedback access');
+        let contents;
+        return {
+          async write(value) { contents = value; },
+          async close() { await commitReviewFeedback(parts, contents); },
+          async abort() {},
+        };
+      },
+      async getFile() {
         const entry = await readLocalProjectEntry(parts, 'file');
         if (!entry) throw new DOMException('Missing file', 'NotFoundError');
         const bytes = Uint8Array.from(atob(entry.bytes), value => value.charCodeAt(0));
@@ -784,8 +811,14 @@ async function pickerBridge(page, document, permissions) {
     });
     function directory(parts) {
       const handle = handles(parts, 'directory');
-      handle.getDirectoryHandle = async name => directory([...parts, name]);
-      handle.getFileHandle = async name => handles([...parts, name], 'file');
+      handle.getDirectoryHandle = async (name, options) => {
+        if (options?.create) await createReviewEntry([...parts, name]);
+        return directory([...parts, name]);
+      };
+      handle.getFileHandle = async (name, options) => {
+        if (options?.create) await createReviewEntry([...parts, name]);
+        return handles([...parts, name], 'file');
+      };
       return handle;
     }
     const root = directory([]);
@@ -793,7 +826,7 @@ async function pickerBridge(page, document, permissions) {
       checkOptions(options);
       return root;
     };
-  }, basename(document));
+  }, { folder: basename(document), reviewId });
 }
 
 async function openFolder(page, project, url, permissions) {
@@ -1034,6 +1067,59 @@ async function reviewLinkFlow(browser, url, location) {
   }
 }
 
+async function multiRevisionReview(browser, url, location, live) {
+  const project = await stageProject(binary, repository, location, 'png16');
+  const { document, base, selected, saved } = project;
+  const followup = project.addFollowup();
+  const { review, fragment } = cli(binary, 'review-create', { document, title: 'Two treatments', items: [
+    { candidate_revision: followup, baseline_revision: base },
+    { candidate_revision: saved, baseline_revision: selected },
+  ] });
+  const comments = ['Lift the shadow detail.', 'Keep the highlights.'];
+  const { context, verifyTraffic } = await browserContext(browser, url);
+  try {
+    const page = await context.newPage();
+    if (live && !pickerCommand) await pickerBridge(page, document, { value: 'granted' }, review.id);
+    await page.goto(url + fragment);
+    if (live) {
+      await page.locator('#welcome-open').click();
+      if (pickerCommand) await run(pickerCommand, [document]);
+    } else {
+      await page.locator('#snapshot-input').setInputFiles(document);
+    }
+    for (const [index, item] of review.items.entries()) {
+      if (index) await page.locator('#review-next').click();
+      await page.locator(`#comparison-photo-a canvas[data-revision="${item.baseline_revision}"]`).waitFor();
+      await page.locator(`#comparison-photo-b canvas[data-revision="${item.candidate_revision}"]`).waitFor();
+      await page.locator('#review-comment').fill(comments[index]);
+    }
+    await page.locator('#review-previous').click();
+    assert.equal(await page.locator('#review-comment').inputValue(), comments[0]);
+    await page.locator('#review-summary-open').click();
+    for (const comment of comments) await matches(page, '#review-summary-items', comment);
+    let receipt;
+    if (live) {
+      await page.locator('#review-submit').click();
+      await matches(page, '#review-feedback-heading', 'Submitted feedback');
+      const history = cli(binary, 'review-read', { document }).reviews;
+      assert.equal(history.length, 1);
+      receipt = history[0].submission;
+    } else {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'), page.locator('#review-submit').click(),
+      ]);
+      assert.equal(download.suggestedFilename(), `feedback-${review.id}.json`);
+      receipt = JSON.parse(await readFile(await download.path(), 'utf8'));
+      assert.equal(cli(binary, 'review-read', { document }).reviews[0].submission, null);
+    }
+    assert.equal(receipt.review_id, review.id);
+    assert.deepEqual(receipt.comments, review.items.map(({ id }, index) => ({ item_id: id, comment: comments[index] })));
+    verifyTraffic();
+  } finally {
+    await context.close();
+  }
+}
+
 async function rendererParity(browser, url, project, name, revision, settings = {}) {
   const { context, verifyTraffic } = await browserContext(browser, url);
   try {
@@ -1169,6 +1255,8 @@ try {
         record.checks.push(check);
         try {
           await reviewLinkFlow(browser, url, join(location, 'review-link'));
+          await multiRevisionReview(browser, url, join(location, 'snapshot-review'), false);
+          if (live) await multiRevisionReview(browser, url, join(location, 'live-review'), true);
           check.result = 'pass';
         } catch (error) {
           check.error = error.stack;

@@ -19,8 +19,12 @@ impl Cancellation {
         Self(Some(Arc::new(is_cancelled)))
     }
 
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.0.as_ref().is_some_and(|is_cancelled| is_cancelled())
+    }
+
     fn check(&self) -> Result<()> {
-        if self.0.as_ref().is_some_and(|is_cancelled| is_cancelled()) {
+        if self.is_cancelled() {
             trace::record(|trace| trace.queue_cancellations += 1);
             return Err(Error::new(
                 "cancelled",
@@ -62,7 +66,7 @@ pub(crate) struct Reservation<'a> {
 impl Budget {
     pub(crate) fn new(limit: u64) -> Self {
         Self {
-            limit,
+            limit: limit.max(1),
             queue: Mutex::new(Queue::default()),
             available: Condvar::new(),
         }
@@ -70,7 +74,7 @@ impl Budget {
 
     pub(crate) fn reserve_import(&self, cancellation: &Cancellation) -> Result<Reservation<'_>> {
         // Import needs a decode before there is a trusted image shape for a weighted estimate.
-        self.reserve(self.limit.max(1), cancellation)
+        self.reserve(self.limit, cancellation)
     }
 
     pub(crate) fn reserve(
@@ -79,25 +83,20 @@ impl Budget {
         cancellation: &Cancellation,
     ) -> Result<Reservation<'_>> {
         cancellation.check()?;
-        let resource_limit = |message| {
-            trace::record(|trace| trace.resource_rejections += 1);
-            Error::new("resource_limit", message)
-                .field("resolution")
-                .detail("estimated_working_bytes", bytes)
-                .detail("working_limit_bytes", self.limit)
-        };
-        if bytes > self.limit {
-            return Err(resource_limit(
-                "Evaluation exceeds the configured working memory budget",
-            ));
-        }
-
+        let bytes = bytes.max(1);
+        // Estimates bound concurrency. An evaluation above the budget runs on its own.
+        let can_admit = |reserved| reserved == 0 || bytes <= self.limit.saturating_sub(reserved);
         let started = Instant::now();
         let mut queue = self.queue.lock().unwrap();
-        let waiting = !queue.tickets.is_empty() || bytes > self.limit - queue.reserved;
+        let waiting = !queue.tickets.is_empty() || !can_admit(queue.reserved);
         if waiting {
             if queue.tickets.len() >= MAX_WAITERS {
-                return Err(resource_limit("The evaluation queue is full").retryable(true));
+                trace::record(|trace| trace.resource_rejections += 1);
+                return Err(Error::new("resource_limit", "The evaluation queue is full")
+                    .field("resolution")
+                    .detail("estimated_working_bytes", bytes)
+                    .detail("working_limit_bytes", self.limit)
+                    .retryable(true));
             }
             let ticket = queue.next;
             queue.next = queue.next.wrapping_add(1);
@@ -108,7 +107,7 @@ impl Budget {
                     self.available.notify_all();
                     return Err(error);
                 }
-                if queue.tickets.front() == Some(&ticket) && bytes <= self.limit - queue.reserved {
+                if queue.tickets.front() == Some(&ticket) && can_admit(queue.reserved) {
                     break;
                 }
                 queue = if cancellation.0.is_some() {
@@ -174,7 +173,7 @@ mod tests {
         thread::scope(|threads| {
             let first_budget = &budget;
             threads.spawn(move || {
-                let _permit = first_budget.reserve(16, &Cancellation::default()).unwrap();
+                let _permit = first_budget.reserve(17, &Cancellation::default()).unwrap();
                 first_started.send(()).unwrap();
                 first_proceed.recv_timeout(Duration::from_secs(5)).unwrap();
             });
@@ -192,7 +191,6 @@ mod tests {
             second_ready.recv_timeout(Duration::from_secs(5)).unwrap();
         });
         assert_eq!(budget.queue.lock().unwrap().reserved, 0);
-        assert!(budget.reserve(17, &Cancellation::default()).is_err());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { ProjectStorage } from "./storage.js";
 import { RenderClient, drawFrame } from "./render-client.js";
 import { readReviewLink } from "./review-link.js";
+import { createReviewSession } from "./review-session.js";
 import { createRemoveAuthor } from "./remove-author.js";
 import {
   maskPixels, operationLabel, recipeChanges, revisionLineage,
@@ -35,8 +36,9 @@ const state = {
   actionError: null,
   reviewLink: null,
   reviewLinkError: null,
-  linkedRevisionMissing: false,
+  linkedTargetMissing: false,
   selectLinkedRevision: false,
+  review: null,
   selected: null,
   baseline: null,
   side: "b",
@@ -74,6 +76,16 @@ const compressionLabels = {
 };
 const thumbSlots = new Map();
 let watchedThumbs;
+const reviewSession = createReviewSession({
+  storage,
+  describeItem: ({ candidate_revision: id }) => revisionSummary(availableRevisions()[id], availableRevisions()),
+  showItem: (item) => {
+    setReviewItem(item);
+    renderReviewControls();
+    requestPair();
+    renderVisible();
+  },
+});
 
 function make(tag, className, content) {
   const element = document.createElement(tag);
@@ -131,7 +143,7 @@ async function fileAction(action) {
 }
 
 function renderNotice() {
-  const { project, storageStatus, actionError, reviewLink, reviewLinkError, linkedRevisionMissing } = state;
+  const { project, storageStatus, actionError, reviewLink, reviewLinkError, linkedTargetMissing } = state;
   const needsSource = project && project.source.state !== "ready";
   const permission = storageStatus.state === "permission";
   const stale = storageStatus.state === "stale";
@@ -147,14 +159,16 @@ function renderNotice() {
     write("notice-message", stale && project
       ? `Could not read a coherent update. Showing the last readable project. ${errorMessage(storageStatus.error)}`
       : errorMessage(storageStatus.error));
-  } else if (linkedRevisionMissing) {
-    write("notice-message", `This copy of ${reviewLink.name} does not contain revision ${reviewLink.revision}. Check the full revision ID in the link, or open a copy that contains it.`);
+  } else if (linkedTargetMissing) {
+    write("notice-message", reviewLink.reviewId
+      ? `This copy of ${reviewLink.name} doesn’t contain the linked review. Open the updated project folder or a newer snapshot.`
+      : `This copy of ${reviewLink.name} does not contain revision ${reviewLink.revision}. Check the full revision ID in the link, or open a copy that contains it.`);
   } else if (needsSource) {
     write("notice-message", errorMessage(project.source.error));
   }
   const waitingForLink = reviewLink && !project;
   const showNotice = reviewLinkError || permission || actionError || stale || storageStatus.state === "error"
-    || needsSource || linkedRevisionMissing;
+    || needsSource || linkedTargetMissing;
   if (!showNotice && waitingForLink) write("notice-message", "The linked project opens from files on this device.");
   show("notice", showNotice || waitingForLink);
   show("reconnect", !reviewLinkError && permission && folderSupported);
@@ -166,14 +180,15 @@ function renderTop() {
   const project = state.project;
   removeAuthor.checkProject(project);
   show("project-context", project);
-  show("show-export", project && state.selected);
+  show("leave-review", state.review);
+  show("show-export", project && state.selected && !state.review);
   if (exportSession) {
     if (exportSession.project.key !== project?.key || exportSession.project.mode !== project?.mode) closeExport();
     else refreshExportProject(project);
   }
   show("open-folder", project && folderSupported);
-  show("import-snapshot", project && project.mode === "live");
-  show("refresh", project || (state.linkedRevisionMissing && storage.project?.mode === "live"));
+  show("import-snapshot", project && project.mode === "live" && !state.review);
+  show("refresh", project || (state.linkedTargetMissing && storage.project?.mode === "live"));
   show("welcome", !project);
   show("workspace", project);
   show("welcome-open", !state.reviewLinkError && folderSupported);
@@ -186,6 +201,7 @@ function renderTop() {
   } else {
     write("refresh", "Refresh");
     write("welcome-title", state.reviewLinkError ? "Review link unavailable"
+      : state.reviewLink?.reviewId ? "Open your photo review"
       : state.reviewLink ? "Open linked project" : "Review a photograph");
     write("welcome-description", state.reviewLinkError ? "Ask your agent for a new review link."
       : state.reviewLink ? (folderSupported ? `Choose ${state.reviewLink.name} or import its snapshot.`
@@ -203,14 +219,27 @@ function parentRevision(id) {
   return availableRevisions()[id]?.parent ?? null;
 }
 
+function setReviewItem({ candidate_revision: candidate, baseline_revision: baseline }) {
+  state.selected = candidate;
+  state.baseline = baseline;
+  state.railParent = parentRevision(candidate);
+  state.side = "b";
+  state.sideBySide = true;
+  hideMask();
+}
+
 function useProject(project, status) {
   const previous = state.project;
+  const previousReview = state.review;
   const { reviewLink, reviewLinkError } = state;
   state.storageStatus = status;
   const matches = !reviewLink || project?.manifest.project_id === reviewLink.projectId;
-  state.linkedRevisionMissing = Boolean(matches && reviewLink?.revision
-    && !Object.hasOwn(project.manifest.revisions, reviewLink.revision));
-  if (reviewLinkError || !matches || state.linkedRevisionMissing) {
+  const review = matches && reviewLink?.reviewId ? project?.manifest.reviews[reviewLink.reviewId] : null;
+  state.linkedTargetMissing = Boolean(matches && (reviewLink?.reviewId && !review || reviewLink?.revision
+    && !Object.hasOwn(project.manifest.revisions, reviewLink.revision)));
+  if (reviewLinkError || !matches || state.linkedTargetMissing) {
+    state.review = null;
+    reviewSession.sync(null, null);
     if (previous) {
       state.project = null;
       state.selected = null;
@@ -223,13 +252,34 @@ function useProject(project, status) {
       write("update-status", "");
     }
     renderTop();
+    renderPanels();
     return;
   }
-  const linkedSelection = project && state.selectLinkedRevision && (reviewLink.revision ?? project.manifest.head);
-  if (linkedSelection) state.selectLinkedRevision = false;
+  const linkedSelection = project && state.selectLinkedRevision && !review && (reviewLink.revision ?? project.manifest.head);
+  if (project && state.selectLinkedRevision) state.selectLinkedRevision = false;
+  state.review = review;
+  const linkedItem = reviewSession.sync(project, review);
+  const reviewChanged = previousReview?.id !== review?.id;
+  if (reviewChanged) {
+    if (state.fullscreenSide) closeFullscreen();
+    state.clean = false;
+    if (!review) {
+      state.baseline = parentRevision(state.selected);
+      state.sideBySide = false;
+      state.side = "b";
+    }
+  }
   if (!project || previous === project) {
+    if (linkedItem) setReviewItem(linkedItem);
     if (linkedSelection) selectRevision(linkedSelection, false, true);
     renderTop();
+    if (reviewChanged) {
+      renderPanels();
+      renderReviewControls();
+      if (review) reviewSession.render();
+      else if (project) { buildRail(true); renderInspector(); }
+      requestPair();
+    }
     renderVisible();
     return;
   }
@@ -262,6 +312,7 @@ function useProject(project, status) {
     if (state.baseline) state.baseline = revisions[state.selected].parent;
     if (!state.baseline) state.side = "b";
   }
+  if (linkedItem) setReviewItem(linkedItem);
 
   if (state.railParent && !revisions[state.railParent]) state.railParent = parentRevision(state.selected);
 
@@ -280,12 +331,20 @@ function useProject(project, status) {
   if (state.mask && !project.manifest.masks?.[state.mask]) state.mask = null;
 
   renderTop();
-  if (manifestChanged || sourceChanged) {
+  renderPanels();
+  if (review && (linkedItem || manifestChanged)) reviewSession.render();
+  if (manifestChanged || sourceChanged || reviewChanged || linkedItem) {
     renderReviewControls();
-    renderInspector();
+    if (!review) renderInspector();
   }
-  if (!sameProject || historyChanged || sourceChanged) buildRail(!sameProject);
-  else if (manifestChanged) updateRail(true);
+  if (!review) {
+    if (!sameProject || historyChanged || sourceChanged || reviewChanged) buildRail(!sameProject);
+    else if (manifestChanged) updateRail(true);
+  } else if (linkedItem) {
+    railGeneration?.abort();
+    watchedThumbs?.disconnect();
+    thumbSlots.clear();
+  }
   if (sameProject && linkedSelection) selectRevision(linkedSelection, false, true);
   if (!sameProject) state.longEdge = fitEdge();
   else if (sourceChanged) state.longEdge = Math.max(state.longEdge, fitEdge());
@@ -625,8 +684,8 @@ function renderReviewControls() {
   const isParent = Boolean(baseline && baseline.id === selected.parent);
   const isSaved = baseline?.id === head;
   const baselineText = [isParent ? "Parent" : "", isSaved ? "Saved" : ""].filter(Boolean).join(" / ");
-  renderRevisionReference("a", baselineText || (baseline ? "Baseline" : "No baseline"), baseline);
-  renderRevisionReference("b", selected.id === head ? "Selected · Saved" : "Selected", selected);
+  renderRevisionReference("a", state.review ? "Compared against" : baselineText || (baseline ? "Baseline" : "No baseline"), baseline);
+  renderRevisionReference("b", state.review ? "Revision" : selected.id === head ? "Selected · Saved" : "Selected", selected);
   byId("view-a").disabled = !baseline;
   byId("copy-a").disabled = !baseline;
   if (!baseline) state.sideBySide = false;
@@ -634,6 +693,10 @@ function renderReviewControls() {
   pressed("side-by-side", state.sideBySide);
   pressed("view-a", !state.sideBySide && state.side === "a");
   pressed("view-b", !state.sideBySide && state.side === "b");
+  pressed("review-view-pair", state.sideBySide);
+  pressed("review-view-baseline", !state.sideBySide && state.side === "a");
+  pressed("review-view-candidate", !state.sideBySide && state.side === "b");
+  if (state.review) return;
   byId("compare-parent").disabled = !selected.parent;
   byId("compare-saved").disabled = selected.id === head;
   pressed("compare-parent", isParent);
@@ -864,7 +927,8 @@ function requestPair(force = false) {
     const id = ids[side];
     if (!id) return;
     const existing = Object.values(previous?.slots ?? {}).find(
-      (slot) => slot.id === id && slot.longEdge === longEdge && slot.frame.source === "wasm",
+      (slot) => slot.id === id && slot.longEdge === longEdge && slot.frame.source === "wasm"
+        && !Object.values(pair.slots).includes(slot),
     );
     if (existing && !force) {
       pair.slots[side] = existing;
@@ -1167,10 +1231,16 @@ function requestFullscreenPreview(longEdge) {
 }
 
 function renderPanels() {
-  const rail = state.railOpen && !state.clean;
-  const inspector = state.inspectorOpen && !state.clean;
+  const rail = state.railOpen && !state.clean && !state.review;
+  const inspector = state.inspectorOpen && !state.clean && !state.review;
   show("history", rail);
   show("inspector", inspector);
+  show("comparison", !state.review);
+  show("review-focus", state.review && !state.clean);
+  show("review-feedback", state.review && !state.clean);
+  show("toggle-history", !state.review);
+  show("toggle-inspector", !state.review);
+  byId("workspace").classList.toggle("is-reviewing", Boolean(state.review));
   byId("workspace").classList.toggle("is-clean", state.clean);
   byId("workspace").classList.toggle("has-overlay-panel", rail || inspector);
   byId("toggle-history").setAttribute("aria-expanded", String(rail));
@@ -1560,10 +1630,12 @@ byId("linked-source-input").addEventListener("change", (event) => {
   event.currentTarget.value = "";
   if (file) void fileAction(() => storage.chooseLinkedSource(file));
 });
-byId("clear-review-link").addEventListener("click", () => {
+function leaveReview() {
   history.replaceState(history.state, "", location.pathname + location.search);
   syncReviewLink();
-});
+}
+byId("clear-review-link").addEventListener("click", leaveReview);
+byId("leave-review").addEventListener("click", leaveReview);
 byId("snapshot-input").addEventListener("change", (event) => {
   const files = Array.from(event.currentTarget.files);
   event.currentTarget.value = "";
@@ -1587,6 +1659,9 @@ byId("revision-level-parent").addEventListener("click", () => selectRevision(sta
 byId("view-a").addEventListener("click", () => switchSide("a"));
 byId("view-b").addEventListener("click", () => switchSide("b"));
 byId("side-by-side").addEventListener("click", toggleComparison);
+byId("review-view-pair").addEventListener("click", () => { if (!state.sideBySide) toggleComparison(); });
+byId("review-view-baseline").addEventListener("click", () => switchSide("a"));
+byId("review-view-candidate").addEventListener("click", () => switchSide("b"));
 byId("copy-a").addEventListener("click", () => copyRevision(state.baseline));
 byId("copy-b").addEventListener("click", () => copyRevision(state.selected));
 byId("compare-parent").addEventListener("click", () => chooseBaseline(availableRevisions()[state.selected].parent));
@@ -1680,6 +1755,8 @@ document.addEventListener("keydown", (event) => {
     switchSide(key);
   } else if (key === " " && !origin?.closest("button, a")) {
     switchSide(state.side === "a" ? "b" : "a");
+  } else if (state.review) {
+    return;
   } else if (key === "m" && !state.clean) {
     if (state.mask) hideMask();
     else {

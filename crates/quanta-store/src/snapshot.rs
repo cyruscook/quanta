@@ -29,6 +29,9 @@ impl Store {
         for mask in manifest.masks.values() {
             catalog::verify_raster(self, mask)?;
         }
+        for review in manifest.reviews.values() {
+            self.read_review_submission(&manifest.project_id, review)?;
+        }
         Ok(Verification {
             version: manifest.version,
             project_id: manifest.project_id,
@@ -133,6 +136,7 @@ impl Store {
         }
         staged.verify_source_from(&reopened)?;
         crate::review::copy_reviews(self, &before, &staged, review_revisions)?;
+        crate::review::copy_feedback(self, &before, &staged)?;
         publish(staging.path(), &destination)?;
         sync_directory(&parent)?;
         staged.root = destination;

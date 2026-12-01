@@ -9,7 +9,7 @@ use quanta_core::{
     Alpha, Edit, Error, Frame, InputDomain, Interpretation, Mask, MaskKind, MaskOperation,
     PlanStepKind, RENDERER_VERSION, Recipe, Rect, SourceIdentity, Transfer, digest_json, sha256,
 };
-use quanta_store::{InferenceRecord, Source, Store};
+use quanta_store::{InferenceRecord, ReviewItemRequest, Source, Store};
 use serde_json::{Value, json};
 
 fn create(root: &Path, renderer: &str) -> Store {
@@ -148,6 +148,148 @@ fn concurrent_save_and_label_preserve_both_updates() {
     assert_eq!(labelled.recipe_digest, candidate.recipe_digest);
     assert_eq!(store.apply(&head, &edits).unwrap(), *labelled);
     assert_eq!(store.read().unwrap(), manifest);
+}
+
+#[test]
+fn a_review_retains_explicit_comparisons_across_branches() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let original = store.read().unwrap().head;
+    let left = store
+        .apply(&original, &[exposure("left", 0.3, None)])
+        .unwrap();
+    let right = store
+        .apply(&original, &[exposure("right", 0.8, None)])
+        .unwrap();
+    let candidate = store
+        .apply(&left.id, &[exposure("candidate", 0.2, None)])
+        .unwrap();
+    let comparisons = vec![
+        ReviewItemRequest {
+            candidate_revision: candidate.id.clone(),
+            baseline_revision: right.id.clone(),
+        },
+        ReviewItemRequest {
+            candidate_revision: right.id.clone(),
+            baseline_revision: left.id.clone(),
+        },
+    ];
+    let mut invalid = comparisons.clone();
+    invalid[1].baseline_revision = "a".repeat(64);
+    let before = store.read().unwrap();
+    let error = store.create_review(None, invalid).unwrap_err();
+    assert_eq!(error.code, "revision_not_found");
+    assert_eq!(error.field.as_deref(), Some("items.1.baseline_revision"));
+    assert_eq!(store.read().unwrap(), before);
+
+    let barrier = Barrier::new(2);
+    let review = thread::scope(|scope| {
+        scope.spawn(|| {
+            barrier.wait();
+            Store::open(store.root())
+                .unwrap()
+                .save(&right.id, &original)
+                .unwrap();
+        });
+        barrier.wait();
+        store
+            .create_review(Some("  Side-by-side  ".into()), comparisons)
+            .unwrap()
+    });
+    let reopened = Store::open(store.root()).unwrap().read().unwrap();
+    assert_eq!(reopened.head, right.id);
+    assert_eq!(
+        reopened.revision(&candidate.id).unwrap().parent.as_deref(),
+        Some(left.id.as_str())
+    );
+    assert_eq!(review.items[0].baseline_revision, right.id);
+    assert_eq!(review.items[1].baseline_revision, left.id);
+    assert_ne!(review.items[0].id, review.items[1].id);
+    assert_eq!(review.title.as_deref(), Some("Side-by-side"));
+    assert_eq!(reopened.review(&review.id).unwrap(), &review);
+}
+
+#[test]
+fn only_complete_bound_feedback_is_read_and_preserved_in_snapshots() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let manifest = store.read().unwrap();
+    let candidate = store
+        .apply(&manifest.head, &[exposure("candidate", 0.3, None)])
+        .unwrap();
+    let comparison = ReviewItemRequest {
+        candidate_revision: candidate.id,
+        baseline_revision: manifest.head,
+    };
+    let review = store
+        .create_review(None, vec![comparison.clone(), comparison])
+        .unwrap();
+    let folder = store.root().join("review");
+    fs::create_dir(&folder).unwrap();
+    let target = folder.join(format!("feedback-{}.json", review.id));
+    fs::write(
+        folder.join(format!("draft-{}.json", review.id)),
+        "unfinished",
+    )
+    .unwrap();
+    fs::write(&target, "").unwrap();
+    assert_eq!(
+        store
+            .read_review_submission(&manifest.project_id, &review)
+            .unwrap(),
+        None
+    );
+
+    let mut receipt = json!({
+        "version": 1, "project_id": manifest.project_id, "review_id": review.id,
+        "comments": [{"item_id": review.items[0].id, "comment": "Lift the shadows."}]
+    });
+    fs::write(&target, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    assert_eq!(
+        store
+            .read_review_submission(&manifest.project_id, &review)
+            .unwrap_err()
+            .code,
+        "invalid_review_submission"
+    );
+    receipt["comments"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"item_id": review.items[1].id, "comment": ""}));
+    receipt["review_id"] = json!("b".repeat(64));
+    fs::write(&target, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    assert_eq!(
+        store
+            .read_review_submission(&manifest.project_id, &review)
+            .unwrap_err()
+            .code,
+        "invalid_review_submission"
+    );
+
+    receipt["review_id"] = json!(review.id);
+    let staged = folder.join("staged.json");
+    fs::write(&staged, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    fs::rename(&staged, &target).unwrap();
+    let actual = store
+        .read_review_submission(&manifest.project_id, &review)
+        .unwrap()
+        .unwrap();
+    assert_eq!(actual.comments[0].comment, "Lift the shadows.");
+    assert_eq!(actual.comments[1].comment, "");
+
+    let snapshot = store
+        .snapshot(directory.path().join("copy.quanta"), false)
+        .unwrap();
+    assert_eq!(
+        snapshot.read().unwrap().review(&review.id).unwrap(),
+        &review
+    );
+    assert_eq!(
+        snapshot
+            .read_review_submission(&manifest.project_id, &review)
+            .unwrap(),
+        Some(actual)
+    );
 }
 
 #[test]

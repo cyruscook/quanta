@@ -44,6 +44,8 @@ Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tool
 
 ## Qualify a release
 
+Support the current major release. Quanta provides no backward compatibility or migration tooling for earlier major releases.
+
 Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables, and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
 
 ## Documentation

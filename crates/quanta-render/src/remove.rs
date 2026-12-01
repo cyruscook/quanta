@@ -4,6 +4,7 @@ use crate::pixels::allocation_error;
 
 const PATCH: usize = 7;
 const CONTEXT_RADIUS: i32 = 6;
+const GUIDE_SEARCH_RADIUS: i32 = 127;
 const DONOR_POOL: usize = 128;
 const CONTEXT_SAMPLES: usize = 32;
 const DONOR: u8 = 1;
@@ -60,6 +61,16 @@ pub(crate) fn apply_remove(
     guides: &[Vec<[f64; 2]>],
     grain: f32,
 ) -> QResult<()> {
+    // Donor indices share the tile state storage, and patch searches use signed coordinates.
+    if pixels.len() > QUEUED_TILE as usize
+        || width.max(height) > (i32::MAX - GUIDE_SEARCH_RADIUS) as u32
+    {
+        return Err(Error::new(
+            "unsupported_dimensions",
+            "The Remove operation cannot address this pixel grid",
+        )
+        .field("resolution"));
+    }
     let grid = Grid { width, height };
     let mut flags = filled_vec(pixels.len(), 0u8)?;
     let mut donors = Vec::new();
@@ -628,7 +639,20 @@ impl Fill<'_> {
         }
         if let Some(direction) = search.guide.as_ref().map(|guide| guide.segment.direction) {
             for distance in [
-                -127, -77, -47, -29, -17, -10, -6, 6, 10, 17, 29, 47, 77, 127,
+                -GUIDE_SEARCH_RADIUS,
+                -77,
+                -47,
+                -29,
+                -17,
+                -10,
+                -6,
+                6,
+                10,
+                17,
+                29,
+                47,
+                77,
+                GUIDE_SEARCH_RADIUS,
             ] {
                 let offset = direction.map(|axis| (axis * f64::from(distance)).round() as i32);
                 search.consider(self, shifted(anchor, offset));

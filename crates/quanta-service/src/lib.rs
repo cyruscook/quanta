@@ -9,6 +9,7 @@ mod requests;
 mod results;
 mod retouch;
 mod review_link;
+mod review_wait;
 mod schedule;
 mod segment;
 mod trace;
@@ -17,6 +18,7 @@ pub use command::Command;
 pub use quanta_core::{Error, Result};
 pub use requests::*;
 pub use results::*;
+pub use review_wait::{ReviewWaitRequest, ReviewWaitResult};
 
 use std::{
     fs,
@@ -127,6 +129,9 @@ impl Service {
             Command::Label => to_json(self.label(parse(body)?)?),
             Command::Export => to_json(self.export(parse(body)?)?),
             Command::ReviewLink => to_json(self.review_link(parse(body)?)?),
+            Command::ReviewCreate => to_json(self.review_create(parse(body)?)?),
+            Command::ReviewRead => to_json(self.review_read(parse(body)?)?),
+            Command::ReviewWait => to_json(self.review_wait(parse(body)?)?),
             Command::Verify => to_json(self.verify(parse(body)?)?),
             Command::Explain => to_json(self.explain(parse(body)?)?),
             Command::Backup | Command::Restore => to_json(self.snapshot(parse(body)?)?),
@@ -594,7 +599,7 @@ fn is_managed_path(document: &Path, path: &Path) -> bool {
 }
 
 fn read_source(path: &Path) -> Result<Vec<u8>> {
-    const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+    const MAX_IMPORT_BYTES: u64 = isize::MAX as u64;
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -608,10 +613,13 @@ fn read_source(path: &Path) -> Result<Vec<u8>> {
     let metadata = file
         .metadata()
         .map_err(|error| source_io_error(error, path))?;
-    if !metadata.is_file() || metadata.len() > MAX_IMPORT_BYTES {
+    if !metadata.is_file() {
+        return Err(Error::new("invalid_source", "Source must be a regular file").field("source"));
+    }
+    if metadata.len() > MAX_IMPORT_BYTES {
         return Err(Error::new(
-            "invalid_source",
-            "Source must be a regular file within the import size limit",
+            "resource_limit",
+            "Source size exceeds the addressable input buffer",
         )
         .field("source")
         .detail("max_bytes", MAX_IMPORT_BYTES));

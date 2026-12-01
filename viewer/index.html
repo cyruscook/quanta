@@ -18,6 +18,7 @@
     </div>
     <div class="top-indicator" id="update-status" role="status" aria-live="polite"></div>
     <div class="top-actions">
+      <button id="leave-review" type="button" hidden>Exit review</button>
       <button id="open-folder" type="button" hidden>Open folder</button>
       <button id="import-snapshot" type="button" hidden>Import snapshot</button>
       <button id="refresh" type="button" hidden>Refresh</button>
@@ -76,6 +77,17 @@
     </aside>
 
     <section class="review" aria-label="Photograph review">
+      <header class="review-focus" id="review-focus" hidden>
+        <div class="review-focus-copy">
+          <p id="review-title"></p>
+          <h2 id="review-item-title"></h2>
+        </div>
+        <div class="review-display" role="group" aria-label="Photograph view">
+          <button id="review-view-pair" type="button" aria-controls="comparison-photos" aria-pressed="true">Side by side</button>
+          <button id="review-view-baseline" type="button" aria-pressed="false">Compared against</button>
+          <button id="review-view-candidate" type="button" aria-pressed="false">Revision</button>
+        </div>
+      </header>
       <div class="comparison" id="comparison" aria-label="Comparison controls">
         <div class="reference-group" role="group" aria-label="A/B comparison">
           <div class="reference" id="reference-a">
@@ -157,6 +169,31 @@
       </div>
     </section>
 
+    <aside class="review-feedback" id="review-feedback" aria-labelledby="review-feedback-heading" hidden>
+      <header class="review-feedback-header">
+        <div class="review-feedback-kicker">
+          <p id="review-position" aria-live="polite"></p>
+          <span id="review-state"></span>
+        </div>
+        <h2 id="review-feedback-heading" tabindex="-1">Your feedback</h2>
+      </header>
+      <nav id="review-items" class="review-items" aria-label="Review revisions"></nav>
+      <div class="review-notes">
+        <label id="review-comment-label" for="review-comment">Comment on this revision <span>Optional</span></label>
+        <textarea id="review-comment" rows="5" aria-describedby="review-draft-state review-feedback-error" placeholder="What works? What would you change?"></textarea>
+        <p id="review-draft-state" role="status"></p>
+        <p class="review-recorded-comment" id="review-recorded-comment" hidden></p>
+        <p class="review-feedback-error" id="review-feedback-error" role="alert" hidden></p>
+      </div>
+      <footer class="review-feedback-actions">
+        <div class="review-step-actions">
+          <button id="review-previous" type="button">← Previous</button>
+          <button id="review-next" type="button">Next revision →</button>
+        </div>
+        <button class="primary" id="review-summary-open" type="button" aria-haspopup="dialog">Review &amp; submit</button>
+      </footer>
+    </aside>
+
     <aside class="inspector" id="inspector" aria-labelledby="inspector-heading">
       <div class="panel-heading"><h2 id="inspector-heading">Inspector</h2></div>
       <div class="segmented inspector-tabs" role="group" aria-label="Inspector view">
@@ -182,6 +219,19 @@
       </div>
     </aside>
   </main>
+
+  <dialog id="review-summary" class="review-summary" aria-labelledby="review-summary-heading">
+    <header class="dialog-heading">
+      <h2 id="review-summary-heading">Submit feedback</h2>
+      <form method="dialog"><button type="submit" autofocus>Close</button></form>
+    </header>
+    <p id="review-summary-description"></p>
+    <ol id="review-summary-items" class="review-summary-items"></ol>
+    <p id="review-submit-error" class="review-feedback-error" role="alert" hidden></p>
+    <div class="review-summary-actions">
+      <button id="review-submit" class="primary" type="button">Submit feedback</button>
+    </div>
+  </dialog>
 
   <dialog id="fullscreen" class="fullscreen-dialog" aria-labelledby="fullscreen-heading">
     <div class="fullscreen-stage" id="fullscreen-stage">
