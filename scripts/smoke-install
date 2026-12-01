@@ -94,6 +94,12 @@ def decode_png(path):
     return width,height,pixels
 
 
+def quantize_u8(sample):
+    # Raster delivery scales the normalized f32 in single precision before rounding.
+    scaled = struct.unpack("<f", struct.pack("<f", min(1.0, max(0.0, sample)) * 255))[0]
+    return int(scaled + 0.5)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bindir",type=Path)
@@ -130,7 +136,7 @@ def main():
         receipt=cli(binary,doc,"export",revision=head,destination=str(output),format="png")
         w,h,pixels=decode_png(output)
         raw=Path(replay["pixels"]["path"]).read_bytes()
-        expected=bytes(int(min(1,max(0,v[0]))*255+0.5) for v in struct.iter_unpack("<f",raw))
+        expected=bytes(quantize_u8(v) for (v,) in struct.iter_unpack("<f",raw))
         assert (w,h)==(256,320) and pixels==expected
         assert receipt["digest"]==hashlib.sha256(output.read_bytes()).hexdigest()
 

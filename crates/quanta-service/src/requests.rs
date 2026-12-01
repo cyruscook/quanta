@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use quanta_core::{Edit, MaskKind};
+use quanta_core::{Edit, MaskKind, Rect};
 use quanta_io::ExportOptions;
 use quanta_render::{MeasureSpec, RenderSpec};
 pub use quanta_store::ReviewItemRequest;
@@ -96,7 +96,13 @@ pub enum PhotographicIntent {
     QuietGreens,
     MakeSilhouette,
     RemoveDistraction,
+    RepairFineDefects,
+    EvenBlemishTone,
     RollOffHighlights,
+    PaleSkyDeeperFoliage,
+    CorrectLocalColorCast,
+    DodgeAndBurn,
+    RefineDetail,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
@@ -180,6 +186,23 @@ pub struct MeasureRequest {
     pub settings: RenderSpec,
     #[serde(default)]
     pub measurement: MeasureSpec,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NeutralPatchRequest {
+    pub document: PathBuf,
+    pub revision: String,
+    /// An observed frame of this revision. Coordinates default to the native canvas when omitted.
+    pub frame: Option<String>,
+    /// Retained mask delimiting the correction and weighting the sample.
+    pub mask: String,
+    /// A small rectangle around an expected neutral patch on the observed frame. Supply a region or a point.
+    pub region: Option<Rect>,
+    /// Coordinates of one expected neutral pixel on the observed frame. Supply a region or a point.
+    pub point: Option<[f64; 2]>,
+    /// Unique ID for the proposed operation. Defaults to local_color_cast.
+    pub node_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, Serialize)]

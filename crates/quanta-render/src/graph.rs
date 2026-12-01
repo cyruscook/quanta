@@ -83,12 +83,7 @@ impl Development {
 #[derive(Default)]
 pub(crate) struct CompiledInputs {
     pub retained: BTreeMap<String, Development>,
-    pub masks: BTreeMap<String, MaskProgram>,
-}
-
-pub(crate) struct MaskProgram {
-    node: String,
-    pub luminance: BTreeMap<String, String>,
+    masks: BTreeMap<String, String>,
 }
 
 pub(crate) struct Compiler<'a> {
@@ -186,7 +181,7 @@ impl<'a> Compiler<'a> {
             }
             let kernel = match (*stage, node.kind.as_str()) {
                 (_, "remove") => KernelClass::Nonlocal,
-                (Stage::Detail, _) => KernelClass::Neighborhood,
+                (Stage::Detail, _) | (_, "tone_equalizer") => KernelClass::Neighborhood,
                 _ => KernelClass::Pointwise,
             };
             image = self.node(
@@ -270,7 +265,7 @@ impl<'a> Compiler<'a> {
 
     pub fn mask(&mut self, id: &str) -> QResult<String> {
         if let Some(program) = self.inputs.masks.get(id) {
-            return Ok(program.node.clone());
+            return Ok(program.clone());
         }
         self.check_depth()?;
         if !self.active_masks.insert(id.to_owned()) {
@@ -283,25 +278,53 @@ impl<'a> Compiler<'a> {
         let mask = load_mask(self.resources, id, &self.fingerprint)?;
         let mut inputs = Vec::new();
         let mut kind = mask.kind.clone();
-        let mut luminance = BTreeMap::new();
         match &mut kind {
             MaskKind::Combine { left, right, .. } => {
                 for (role, child) in [("left", left), ("right", right)] {
                     inputs.push(input(role, &self.mask(child)?));
-                    for (revision, mask) in &self.inputs.masks[child.as_str()].luminance {
-                        luminance
-                            .entry(revision.clone())
-                            .or_insert_with(|| mask.clone());
-                    }
                     child.clear();
                 }
             }
             MaskKind::LuminanceRange {
                 upstream_revision, ..
             } => {
-                let upstream = self.revision(upstream_revision, RetainedRole::Luminance(id))?;
+                let upstream = self.revision(upstream_revision, RetainedRole::Mask(id))?;
                 inputs.push(input("luminance", &upstream));
-                luminance.insert(std::mem::take(upstream_revision), id.to_owned());
+                upstream_revision.clear();
+            }
+            MaskKind::SampledColor {
+                version,
+                include,
+                exclude,
+                tolerance,
+                upstream_revision,
+            } => {
+                crate::selection::validate_version(*version)
+                    .map_err(|error| error.detail("mask", id))?;
+                crate::selection::validate_samples(include, exclude, *tolerance)
+                    .map_err(|error| error.detail("mask", id))?;
+                let upstream = self.revision(upstream_revision, RetainedRole::Mask(id))?;
+                inputs.push(input("color_samples", &upstream));
+                upstream_revision.clear();
+            }
+            MaskKind::Refine {
+                version,
+                mask,
+                upstream_revision,
+                offset,
+                edge_radius,
+            } => {
+                crate::selection::validate_version(*version)
+                    .map_err(|error| error.detail("mask", id))?;
+                crate::selection::validate_refinement(*offset, *edge_radius)
+                    .map_err(|error| error.detail("mask", id))?;
+                inputs.push(input("mask", &self.mask(mask)?));
+                mask.clear();
+                if *edge_radius > 0 {
+                    let upstream = self.revision(upstream_revision, RetainedRole::Mask(id))?;
+                    inputs.push(input("edge_guide", &upstream));
+                }
+                upstream_revision.clear();
             }
             MaskKind::Raster {
                 digest,
@@ -312,9 +335,14 @@ impl<'a> Compiler<'a> {
             }
             _ => {}
         }
+        let (kernel, operation) = match &kind {
+            MaskKind::SampledColor { .. } => (KernelClass::Coverage, "sampled_color"),
+            MaskKind::Refine { .. } => (KernelClass::Neighborhood, "refine_mask"),
+            _ => (KernelClass::Coverage, "mask"),
+        };
         let semantic = self.node(
-            KernelClass::Coverage,
-            "mask",
+            kernel,
+            operation,
             inputs,
             self.grid,
             None,
@@ -326,13 +354,7 @@ impl<'a> Compiler<'a> {
             ),
         );
         self.active_masks.remove(id);
-        self.inputs.masks.insert(
-            id.to_owned(),
-            MaskProgram {
-                node: semantic.clone(),
-                luminance,
-            },
-        );
+        self.inputs.masks.insert(id.to_owned(), semantic.clone());
         Ok(semantic)
     }
 
@@ -343,10 +365,9 @@ impl<'a> Compiler<'a> {
         self.check_depth()?;
         if !self.active_revisions.insert(id.to_owned()) {
             return Err(match role {
-                RetainedRole::Luminance(_) => Error::new(
-                    "mask_cycle",
-                    "A luminance mask depends on its own developed pixels",
-                ),
+                RetainedRole::Mask(_) => {
+                    Error::new("mask_cycle", "A mask depends on its own developed pixels")
+                }
                 RetainedRole::Retouch(_) => Error::new(
                     "retouch_cycle",
                     "Retouch depends on its own developed pixels",
@@ -356,9 +377,9 @@ impl<'a> Compiler<'a> {
         }
         let recipe: &Recipe = self.resources.recipes.get(id).ok_or_else(|| {
             let error = match role {
-                RetainedRole::Luminance(_) => Error::new(
+                RetainedRole::Mask(_) => Error::new(
                     "frame_mismatch",
-                    "The luminance mask needs its retained source revision",
+                    "The mask needs its retained source revision",
                 ),
                 RetainedRole::Retouch(_) => Error::new(
                     "revision_not_found",
@@ -369,10 +390,9 @@ impl<'a> Compiler<'a> {
         })?;
         if recipe.source.fingerprint() != self.fingerprint {
             let error = match role {
-                RetainedRole::Luminance(_) => Error::new(
-                    "frame_mismatch",
-                    "The luminance mask source revision is incompatible",
-                ),
+                RetainedRole::Mask(_) => {
+                    Error::new("frame_mismatch", "The mask source revision is incompatible")
+                }
                 RetainedRole::Retouch(_) => Error::new(
                     "source_mismatch",
                     "The named working revision belongs to a different source",
@@ -452,14 +472,14 @@ fn action_key(semantic: &str, result_contract: &str) -> String {
 
 #[derive(Clone, Copy)]
 enum RetainedRole<'a> {
-    Luminance(&'a str),
+    Mask(&'a str),
     Retouch(&'a Node),
 }
 
 impl RetainedRole<'_> {
     fn annotate(self, error: Error, revision: &str) -> Error {
         match self {
-            Self::Luminance(mask) => error.field("mask").detail("mask", mask),
+            Self::Mask(mask) => error.field("mask").detail("mask", mask),
             Self::Retouch(node) => error.field("params.sample_revision").node(&node.id),
         }
         .detail("revision", revision)

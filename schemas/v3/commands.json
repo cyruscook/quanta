@@ -1411,6 +1411,50 @@
             ],
             "type": "object"
           },
+          "ColorTolerance": {
+            "additionalProperties": false,
+            "properties": {
+              "chroma": {
+                "default": 0.045,
+                "description": "Full-coverage tolerance in OKLCh chroma units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              },
+              "feather": {
+                "default": 0.6,
+                "description": "Additional transition width as a proportion of each tolerance. Zero selects hard boundaries.",
+                "format": "double",
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "hue": {
+                "default": 14.0,
+                "description": "Full-coverage hue tolerance in OKLCh degrees.",
+                "format": "double",
+                "maximum": 180.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              "lightness": {
+                "default": 0.12,
+                "description": "Full-coverage tolerance in OKLab lightness units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              }
+            },
+            "required": [
+              "hue",
+              "chroma",
+              "lightness",
+              "feather"
+            ],
+            "type": "object"
+          },
           "Error": {
             "properties": {
               "code": {
@@ -2060,6 +2104,122 @@
                   "max",
                   "feather",
                   "upstream_revision"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Select colors near one or more sampled points, with optional exclusion samples.",
+                "properties": {
+                  "exclude": {
+                    "default": [],
+                    "description": "Negative sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "include": {
+                    "description": "Positive sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "tolerance": {
+                    "$ref": "#/$defs/ColorTolerance",
+                    "default": {
+                      "chroma": 0.045,
+                      "feather": 0.6,
+                      "hue": 14.0,
+                      "lightness": 0.12
+                    }
+                  },
+                  "type": {
+                    "const": "sampled_color",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame. Sampling uses its developed working pixels.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "upstream_revision",
+                  "include",
+                  "exclude",
+                  "tolerance"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Grow, shrink or trace the boundary of any retained mask on the source grid.",
+                "properties": {
+                  "edge_radius": {
+                    "default": 0,
+                    "description": "Source pixel radius for tracing mixed foreground and background colors. Zero disables edge guidance.",
+                    "format": "uint32",
+                    "maximum": 8,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "description": "Signed square-radius offset in source pixels. Positive grows, negative shrinks.",
+                    "format": "int32",
+                    "maximum": 32,
+                    "minimum": -32,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "refine",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame, used for RGB edge guidance.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask",
+                  "upstream_revision",
+                  "offset",
+                  "edge_radius"
                 ],
                 "type": "object"
               },
@@ -2722,6 +2882,7 @@
           },
           "Stage": {
             "enum": [
+              "demosaic",
               "sensor",
               "sensor_recovery",
               "optics",
@@ -2893,7 +3054,13 @@
               "quiet_greens",
               "make_silhouette",
               "remove_distraction",
-              "roll_off_highlights"
+              "repair_fine_defects",
+              "even_blemish_tone",
+              "roll_off_highlights",
+              "pale_sky_deeper_foliage",
+              "correct_local_color_cast",
+              "dodge_and_burn",
+              "refine_detail"
             ],
             "type": "string"
           }
@@ -3192,7 +3359,13 @@
               "quiet_greens",
               "make_silhouette",
               "remove_distraction",
-              "roll_off_highlights"
+              "repair_fine_defects",
+              "even_blemish_tone",
+              "roll_off_highlights",
+              "pale_sky_deeper_foliage",
+              "correct_local_color_cast",
+              "dodge_and_burn",
+              "refine_detail"
             ],
             "type": "string"
           },
@@ -3255,6 +3428,7 @@
           },
           "Stage": {
             "enum": [
+              "demosaic",
               "sensor",
               "sensor_recovery",
               "optics",
@@ -5175,6 +5349,44 @@
       "description": "Create or combine masks in a previously rendered frame.",
       "input_schema": {
         "$defs": {
+          "ColorTolerance": {
+            "additionalProperties": false,
+            "properties": {
+              "chroma": {
+                "default": 0.045,
+                "description": "Full-coverage tolerance in OKLCh chroma units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              },
+              "feather": {
+                "default": 0.6,
+                "description": "Additional transition width as a proportion of each tolerance. Zero selects hard boundaries.",
+                "format": "double",
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "hue": {
+                "default": 14.0,
+                "description": "Full-coverage hue tolerance in OKLCh degrees.",
+                "format": "double",
+                "maximum": 180.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              "lightness": {
+                "default": 0.12,
+                "description": "Full-coverage tolerance in OKLab lightness units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "MaskKind": {
             "oneOf": [
               {
@@ -5389,6 +5601,118 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Select colors near one or more sampled points, with optional exclusion samples.",
+                "properties": {
+                  "exclude": {
+                    "default": [],
+                    "description": "Negative sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "include": {
+                    "description": "Positive sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "tolerance": {
+                    "$ref": "#/$defs/ColorTolerance",
+                    "default": {
+                      "chroma": 0.045,
+                      "feather": 0.6,
+                      "hue": 14.0,
+                      "lightness": 0.12
+                    }
+                  },
+                  "type": {
+                    "const": "sampled_color",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame. Sampling uses its developed working pixels.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "upstream_revision",
+                  "include"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Grow, shrink or trace the boundary of any retained mask on the source grid.",
+                "properties": {
+                  "edge_radius": {
+                    "default": 0,
+                    "description": "Source pixel radius for tracing mixed foreground and background colors. Zero disables edge guidance.",
+                    "format": "uint32",
+                    "maximum": 8,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "description": "Signed square-radius offset in source pixels. Positive grows, negative shrinks.",
+                    "format": "int32",
+                    "maximum": 32,
+                    "minimum": -32,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "refine",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame, used for RGB edge guidance.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask",
+                  "upstream_revision"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "properties": {
                   "left": {
                     "type": "string"
@@ -5480,6 +5804,50 @@
       "mcp_tool": "quanta_mask",
       "output_schema": {
         "$defs": {
+          "ColorTolerance": {
+            "additionalProperties": false,
+            "properties": {
+              "chroma": {
+                "default": 0.045,
+                "description": "Full-coverage tolerance in OKLCh chroma units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              },
+              "feather": {
+                "default": 0.6,
+                "description": "Additional transition width as a proportion of each tolerance. Zero selects hard boundaries.",
+                "format": "double",
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "hue": {
+                "default": 14.0,
+                "description": "Full-coverage hue tolerance in OKLCh degrees.",
+                "format": "double",
+                "maximum": 180.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              "lightness": {
+                "default": 0.12,
+                "description": "Full-coverage tolerance in OKLab lightness units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              }
+            },
+            "required": [
+              "hue",
+              "chroma",
+              "lightness",
+              "feather"
+            ],
+            "type": "object"
+          },
           "GeometryMap": {
             "additionalProperties": false,
             "description": "A sequence of source-to-output projections in continuous edge-origin coordinates.",
@@ -5903,6 +6271,122 @@
                   "max",
                   "feather",
                   "upstream_revision"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Select colors near one or more sampled points, with optional exclusion samples.",
+                "properties": {
+                  "exclude": {
+                    "default": [],
+                    "description": "Negative sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "include": {
+                    "description": "Positive sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "tolerance": {
+                    "$ref": "#/$defs/ColorTolerance",
+                    "default": {
+                      "chroma": 0.045,
+                      "feather": 0.6,
+                      "hue": 14.0,
+                      "lightness": 0.12
+                    }
+                  },
+                  "type": {
+                    "const": "sampled_color",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame. Sampling uses its developed working pixels.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "upstream_revision",
+                  "include",
+                  "exclude",
+                  "tolerance"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Grow, shrink or trace the boundary of any retained mask on the source grid.",
+                "properties": {
+                  "edge_radius": {
+                    "default": 0,
+                    "description": "Source pixel radius for tracing mixed foreground and background colors. Zero disables edge guidance.",
+                    "format": "uint32",
+                    "maximum": 8,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "description": "Signed square-radius offset in source pixels. Positive grows, negative shrinks.",
+                    "format": "int32",
+                    "maximum": 32,
+                    "minimum": -32,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "refine",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame, used for RGB edge guidance.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask",
+                  "upstream_revision",
+                  "offset",
+                  "edge_radius"
                 ],
                 "type": "object"
               },
@@ -6930,6 +7414,327 @@
         "type": "object"
       }
     },
+    "neutral-patch": {
+      "description": "Sample an expected neutral patch and preview a masked color-cast correction.",
+      "input_schema": {
+        "$defs": {
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "x": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "frame": {
+            "description": "An observed frame of this revision. Coordinates default to the native canvas when omitted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linked_source": {
+            "description": "Explicitly authorize an external file matching the linked source for this request.",
+            "type": "string"
+          },
+          "mask": {
+            "description": "Retained mask delimiting the correction and weighting the sample.",
+            "type": "string"
+          },
+          "node_id": {
+            "description": "Unique ID for the proposed operation. Defaults to local_color_cast.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "point": {
+            "description": "Coordinates of one expected neutral pixel on the observed frame. Supply a region or a point.",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Rect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A small rectangle around an expected neutral patch on the observed frame. Supply a region or a point."
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "mask"
+        ],
+        "title": "NeutralPatchRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_neutral_patch",
+      "output_schema": {
+        "$defs": {
+          "Edit": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Add a new operation with an ID unique in the current recipe.",
+                "properties": {
+                  "action": {
+                    "const": "insert",
+                    "type": "string"
+                  },
+                  "after": {
+                    "description": "Insert after this node in the same stage. Omit to append within the stage.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "node": {
+                    "$ref": "#/$defs/Node"
+                  }
+                },
+                "required": [
+                  "action",
+                  "node"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Update parameters on an existing operation in place.",
+                "properties": {
+                  "action": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "node_id": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "additionalProperties": true,
+                    "description": "Supply changed parameters. Other parameters and the attached mask are retained.",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "action",
+                  "node_id",
+                  "params"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Replace the target mask of an existing operation in place.",
+                "properties": {
+                  "action": {
+                    "const": "set_mask",
+                    "type": "string"
+                  },
+                  "mask": {
+                    "description": "Attach a retained mask ID or clear an optional target with null.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "node_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "node_id",
+                  "mask"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Reorder an existing operation within its stage.",
+                "properties": {
+                  "action": {
+                    "const": "move",
+                    "type": "string"
+                  },
+                  "after": {
+                    "description": "Move after this node in the same stage. Omit to move to the start of the stage.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "node_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "node_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Remove the operation with this ID from the candidate recipe.",
+                "properties": {
+                  "action": {
+                    "const": "remove",
+                    "type": "string"
+                  },
+                  "node_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "node_id"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "NeutralPatchSample": {
+            "properties": {
+              "luminance": {
+                "format": "double",
+                "type": "number"
+              },
+              "rgb": {
+                "description": "Alpha- and mask-weighted mean in linear working sRGB.",
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "weight": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "rgb",
+              "luminance",
+              "weight"
+            ],
+            "type": "object"
+          },
+          "Node": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
+                "type": "string"
+              },
+              "mask": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "params": {
+                "additionalProperties": true,
+                "default": {},
+                "type": "object"
+              },
+              "type": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "version",
+              "params"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/NeutralPatchSample",
+            "description": "Measured from a temporary render with the proposed edit in its actual recipe position."
+          },
+          "before": {
+            "$ref": "#/$defs/NeutralPatchSample"
+          },
+          "edit": {
+            "$ref": "#/$defs/Edit",
+            "description": "Submit this edit to apply using revision as the base."
+          },
+          "mask": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "mask",
+          "before",
+          "after",
+          "edit"
+        ],
+        "title": "NeutralPatchResult",
+        "type": "object"
+      }
+    },
     "open": {
       "description": "Open a photograph project or create one with an embedded or linked source.",
       "input_schema": {
@@ -7013,6 +7818,50 @@
             "required": [
               "working_space",
               "view"
+            ],
+            "type": "object"
+          },
+          "ColorTolerance": {
+            "additionalProperties": false,
+            "properties": {
+              "chroma": {
+                "default": 0.045,
+                "description": "Full-coverage tolerance in OKLCh chroma units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              },
+              "feather": {
+                "default": 0.6,
+                "description": "Additional transition width as a proportion of each tolerance. Zero selects hard boundaries.",
+                "format": "double",
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "hue": {
+                "default": 14.0,
+                "description": "Full-coverage hue tolerance in OKLCh degrees.",
+                "format": "double",
+                "maximum": 180.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              "lightness": {
+                "default": 0.12,
+                "description": "Full-coverage tolerance in OKLab lightness units.",
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.001,
+                "type": "number"
+              }
+            },
+            "required": [
+              "hue",
+              "chroma",
+              "lightness",
+              "feather"
             ],
             "type": "object"
           },
@@ -7665,6 +8514,122 @@
                   "max",
                   "feather",
                   "upstream_revision"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Select colors near one or more sampled points, with optional exclusion samples.",
+                "properties": {
+                  "exclude": {
+                    "default": [],
+                    "description": "Negative sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "include": {
+                    "description": "Positive sample points in continuous observation-frame pixels.",
+                    "items": {
+                      "items": {
+                        "format": "double",
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "maxItems": 32,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "tolerance": {
+                    "$ref": "#/$defs/ColorTolerance",
+                    "default": {
+                      "chroma": 0.045,
+                      "feather": 0.6,
+                      "hue": 14.0,
+                      "lightness": 0.12
+                    }
+                  },
+                  "type": {
+                    "const": "sampled_color",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame. Sampling uses its developed working pixels.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "upstream_revision",
+                  "include",
+                  "exclude",
+                  "tolerance"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Grow, shrink or trace the boundary of any retained mask on the source grid.",
+                "properties": {
+                  "edge_radius": {
+                    "default": 0,
+                    "description": "Source pixel radius for tracing mixed foreground and background colors. Zero disables edge guidance.",
+                    "format": "uint32",
+                    "maximum": 8,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "description": "Signed square-radius offset in source pixels. Positive grows, negative shrinks.",
+                    "format": "int32",
+                    "maximum": 32,
+                    "minimum": -32,
+                    "type": "integer"
+                  },
+                  "type": {
+                    "const": "refine",
+                    "type": "string"
+                  },
+                  "upstream_revision": {
+                    "description": "Revision of the observation frame, used for RGB edge guidance.",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask",
+                  "upstream_revision",
+                  "offset",
+                  "edge_radius"
                 ],
                 "type": "object"
               },
@@ -8327,6 +9292,7 @@
           },
           "Stage": {
             "enum": [
+              "demosaic",
               "sensor",
               "sensor_recovery",
               "optics",
@@ -11423,6 +12389,1289 @@
         }
       ],
       "title": "Roll off bright highlights"
+    },
+    {
+      "description": "Lift OKLab lightness and reduce chroma in the blue sky. Lower lightness in the foliage with a separate hue range. Tune both center angles to the photograph, inspect color transitions in the aligned comparison, and use wider feathers or spatial masks when needed.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$graded_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "pale_sky",
+                "params": {
+                  "chroma_factor": 0.9,
+                  "lightness_delta": 0.03
+                }
+              },
+              {
+                "action": "set",
+                "node_id": "deeper_foliage",
+                "params": {
+                  "lightness_delta": -0.025
+                }
+              }
+            ]
+          },
+          "captures": {
+            "half_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$half_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step"
+      },
+      "intent": "pale_sky_deeper_foliage",
+      "operation": {
+        "description": "Adjust hue, chroma, and lightness independently in a feathered OKLCh hue range. Protect near-neutral colors.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "point",
+        "parameters": [
+          {
+            "default": 0,
+            "maximum": 360.0,
+            "minimum": -180.0,
+            "name": "center_degrees",
+            "required": false,
+            "type": "number",
+            "units": "OKLCh degrees, stored from 0 inclusive to 360 exclusive"
+          },
+          {
+            "default": 90,
+            "maximum": 360.0,
+            "minimum": 1.0,
+            "name": "width_degrees",
+            "required": false,
+            "type": "number",
+            "units": "full hue range width in degrees"
+          },
+          {
+            "default": 0,
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "name": "shift_degrees",
+            "required": false,
+            "type": "number",
+            "units": "OKLCh degrees at full strength"
+          },
+          {
+            "default": 1,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "name": "chroma_factor",
+            "required": false,
+            "type": "number",
+            "units": "chroma multiplier at full strength"
+          },
+          {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": -1.0,
+            "name": "lightness_delta",
+            "required": false,
+            "type": "number",
+            "units": "additive OKLab lightness at full strength"
+          },
+          {
+            "default": 1,
+            "maximum": 1.0,
+            "minimum": 0.01,
+            "name": "feather_fraction",
+            "required": false,
+            "type": "number",
+            "units": "fraction of half the hue range width used to fade each edge, from the outside in"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "hue_grade",
+        "version": 2
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "pale_sky",
+                  "params": {
+                    "center_degrees": 250.0,
+                    "chroma_factor": 0.8,
+                    "feather_fraction": 0.75,
+                    "lightness_delta": 0.06,
+                    "width_degrees": 130.0
+                  },
+                  "type": "hue_grade",
+                  "version": 2
+                }
+              },
+              {
+                "action": "insert",
+                "node": {
+                  "id": "deeper_foliage",
+                  "params": {
+                    "center_degrees": 135.0,
+                    "feather_fraction": 0.75,
+                    "lightness_delta": -0.05,
+                    "width_degrees": 130.0
+                  },
+                  "type": "hue_grade",
+                  "version": 2
+                }
+              }
+            ]
+          },
+          "captures": {
+            "graded_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$graded_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Make the sky paler and foliage deeper"
+    },
+    {
+      "description": "Use an expected neutral patch under the affected light to propose a masked RGB correction. Compare the patch's working RGB before and after, then check the mask boundary and colors under other lighting in the aligned comparison. Save only after reviewing the result.",
+      "half_strength": [],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "correction_geometry": "Mask geometry for the affected light, traced in the base preview at long edge 800. Feather where the lighting changes.",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step",
+        "neutral_region": "Small rectangle on the base preview covering an expected neutral surface under the affected light. Pick an unclipped patch inside the mask's full-coverage interior."
+      },
+      "intent": "correct_local_color_cast",
+      "mask_type": "polygon",
+      "operation": {
+        "description": "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "point",
+        "parameters": [
+          {
+            "default": [
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "name": "matrix",
+            "required": false,
+            "type": "rgb_matrix",
+            "units": "3 rows of 3 finite coefficients in RGB order, one row per output channel"
+          },
+          {
+            "name": "gains",
+            "required": false,
+            "type": "rgb_gains",
+            "units": "3 finite diagonal multipliers [red, green, blue] stored as a matrix"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "rgb_matrix",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "frame": "/frame/id"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "geometry": "$correction_geometry"
+          },
+          "captures": {
+            "correction_mask": "/mask/id"
+          },
+          "command": "mask"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "overlay": "$correction_mask",
+            "revision": "$base_revision"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "mask": "$correction_mask",
+            "region": "$neutral_region",
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "cast_edit": "/edit",
+            "patch_after": "/after",
+            "patch_before": "/before"
+          },
+          "command": "neutral-patch"
+        },
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              "$cast_edit"
+            ]
+          },
+          "captures": {
+            "corrected_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$corrected_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Correct a local color cast"
+    },
+    {
+      "description": "Lift a shadowed area by half a stop with a masked tone equalizer. Set center_ev and width_ev to match the local scene luminance, and use a negative ev to burn. Inspect the aligned comparison at native resolution for retained fine texture, a smooth transition and unchanged tones across strong edges.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$tone_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "local_tone",
+                "params": {
+                  "ev": 0.25
+                }
+              }
+            ]
+          },
+          "captures": {
+            "half_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$half_revision",
+            "revision": "$tone_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "edge_region": "Rectangle on the native output grid including the selected area, visible texture and an adjacent bright or dark boundary",
+        "expected_head": "Document head observed before editing, for the save step",
+        "target_geometry": "Feathered polygon traced in the base preview (long edge 800) around the area to dodge or burn"
+      },
+      "intent": "dodge_and_burn",
+      "mask_type": "polygon",
+      "operation": {
+        "description": "Dodge or burn a luminance band selected from an edge-aware scene-linear base. Apply the resulting gain to the original RGB so the edit retains fine local contrast and channel ratios. The middle half of the band receives the full adjustment, with smooth falloff to either edge.",
+        "domains": [
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "edge-aware log-luminance base within radius full-resolution source pixels along each axis",
+        "parameters": [
+          {
+            "default": 0,
+            "maximum": 4.0,
+            "minimum": -4.0,
+            "name": "ev",
+            "required": false,
+            "type": "number",
+            "units": "exposure stops"
+          },
+          {
+            "default": -2,
+            "maximum": 16.0,
+            "minimum": -16.0,
+            "name": "center_ev",
+            "required": false,
+            "type": "number",
+            "units": "stops relative to 18% scene gray"
+          },
+          {
+            "default": 4,
+            "maximum": 16.0,
+            "minimum": 0.5,
+            "name": "width_ev",
+            "required": false,
+            "type": "number",
+            "units": "full tonal band width in stops"
+          },
+          {
+            "default": 64,
+            "maximum": 512.0,
+            "minimum": 1.0,
+            "name": "radius",
+            "required": false,
+            "type": "integer",
+            "units": "full-resolution source pixels"
+          },
+          {
+            "default": 0.75,
+            "maximum": 4.0,
+            "minimum": 0.125,
+            "name": "edge_ev",
+            "required": false,
+            "type": "number",
+            "units": "stop difference at which a filter tap is excluded"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "tone_equalizer",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "frame": "/frame/id"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "geometry": "$target_geometry"
+          },
+          "captures": {
+            "target_mask": "/mask/id"
+          },
+          "command": "mask"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "overlay": "$target_mask",
+            "revision": "$base_revision"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "local_tone",
+                  "mask": "$target_mask",
+                  "params": {
+                    "ev": 0.5
+                  },
+                  "type": "tone_equalizer",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "tone_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$tone_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$tone_revision",
+            "region": "$edge_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Dodge or burn a tonal region"
+    },
+    {
+      "description": "Reduce color speckling and luminance noise before adjusting fine texture and broader local contrast. Lower luminance denoising if pores, eyelashes or fabric weave soften too far. Lower texture if grain becomes prominent, and lower local contrast if a strong edge picks up a light or dark rim. Review each affected area at native resolution and tune the three nodes independently.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$detail_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "detail_noise",
+                "params": {
+                  "chroma": 0.3,
+                  "luminance": 0.175
+                }
+              },
+              {
+                "action": "set",
+                "node_id": "detail_texture",
+                "params": {
+                  "amount": 0.125
+                }
+              },
+              {
+                "action": "set",
+                "node_id": "detail_contrast",
+                "params": {
+                  "amount": 0.15
+                }
+              }
+            ]
+          },
+          "captures": {
+            "soft_detail_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$soft_detail_revision",
+            "region": "$detail_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "detail_region": "Native output rectangle {x, y, width, height} showing fine detail, a smooth area or a strong edge",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step"
+      },
+      "intent": "refine_detail",
+      "operation": {
+        "description": "Reduce fine luminance noise and color speckling independently. Local luminance and color differences limit smoothing across edges. Set either amount to zero to leave that component untouched.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "separable square neighborhood with the stated radius in full-resolution source pixels; excludes transparent samples",
+        "parameters": [
+          {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "name": "radius",
+            "required": false,
+            "type": "integer",
+            "units": "full-resolution source pixels"
+          },
+          {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "luminance",
+            "required": false,
+            "type": "number",
+            "units": "blend fraction"
+          },
+          {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "chroma",
+            "required": false,
+            "type": "number",
+            "units": "blend fraction"
+          },
+          {
+            "default": 0.035,
+            "maximum": 0.25,
+            "minimum": 0.005,
+            "name": "luma_threshold",
+            "required": false,
+            "type": "number",
+            "units": "edge cutoff in square-root-compressed working luminance"
+          },
+          {
+            "default": 0.075,
+            "maximum": 0.25,
+            "minimum": 0.005,
+            "name": "chroma_threshold",
+            "required": false,
+            "type": "number",
+            "units": "edge cutoff in compressed working color difference"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "detail",
+        "supports_mask": true,
+        "type": "denoise",
+        "version": 2
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "detail_noise",
+                  "params": {
+                    "chroma": 0.6,
+                    "luminance": 0.35
+                  },
+                  "type": "denoise",
+                  "version": 2
+                }
+              },
+              {
+                "action": "insert",
+                "after": "detail_noise",
+                "node": {
+                  "id": "detail_texture",
+                  "params": {
+                    "amount": 0.25
+                  },
+                  "type": "texture",
+                  "version": 1
+                }
+              },
+              {
+                "action": "insert",
+                "after": "detail_texture",
+                "node": {
+                  "id": "detail_contrast",
+                  "params": {
+                    "amount": 0.3
+                  },
+                  "type": "local_contrast",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "detail_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$detail_revision",
+            "region": "$detail_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Refine detail and reduce noise"
+    },
+    {
+      "description": "Trace each thin scratch with a brush in a native-scale regional preview. Place a one-point brush over each small spot and union disconnected marks when they share a repair. Reuse spot geometry across matching sensor grids with the same orientation and framing, creating new masks per document. Inspect coverage over the entire mark and its fringe before applying. Compare at native scale for remaining ends, continuous edges and matching grain. Retrace a missed segment or raise search_radius for a spot with no nearby clean pixels. For a wider object with missing structures, use Remove a distraction.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$retouched_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "local_retouch",
+                "params": {
+                  "amount": 0.5
+                }
+              }
+            ]
+          },
+          "captures": {
+            "half_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$half_revision",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step",
+        "review_region": "Rectangle on the native output grid containing the defect and clean surroundings",
+        "target_geometry": "Brush geometry with narrowly traced points in the regional observation frame. For one spot, use a single point and choose a radius that covers its fringe."
+      },
+      "intent": "repair_fine_defects",
+      "mask_type": "brush",
+      "operation": {
+        "description": "Reconstruct marked scratches and small spots by interpolating along nearby structures from unmarked pixels. Destination alpha is preserved.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "opposing directional samples within search_radius, with up to five additional source pixels for local texture",
+        "parameters": [
+          {
+            "default": 12,
+            "maximum": 32.0,
+            "minimum": 2.0,
+            "name": "search_radius",
+            "required": false,
+            "type": "integer",
+            "units": "maximum directional search in full-resolution source pixels"
+          },
+          {
+            "default": 1,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "amount",
+            "required": false,
+            "type": "number",
+            "units": "blend fraction"
+          },
+          {
+            "default": 1,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "grain",
+            "required": false,
+            "type": "number",
+            "units": "local texture compensation"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "detail",
+        "supports_mask": true,
+        "type": "repair",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "frame": "/frame/id"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "geometry": "$target_geometry"
+          },
+          "captures": {
+            "target_mask": "/mask/id"
+          },
+          "command": "mask"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "overlay": "$target_mask",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "local_retouch",
+                  "mask": "$target_mask",
+                  "params": {
+                    "grain": 1,
+                    "search_radius": 12
+                  },
+                  "type": "repair",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "retouched_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$retouched_revision",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Repair fine scratches and spots"
+    },
+    {
+      "description": "Use a feathered local exposure correction when surface detail is intact and a blemish is primarily lighter or darker than its surroundings. Match neighboring tone with a small gain and compare at native scale. Check that pores or other fine detail remain visible and that the transition has no halo.",
+      "half_strength": [],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step",
+        "review_region": "Rectangle on the native output grid containing the defect and clean surroundings",
+        "target_geometry": "Feathered ellipse or brush geometry in the regional observation frame that follows the tone change.",
+        "tone_ev": "Exposure correction in stops. Start around +0.15 for a dark mark or -0.15 for a bright mark, then tune against intact nearby tone."
+      },
+      "intent": "even_blemish_tone",
+      "mask_type": "ellipse",
+      "operation": {
+        "description": "Scale linear working RGB by 2 raised to EV and blend by mask coverage.",
+        "domains": [
+          "display_referred",
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "point",
+        "parameters": [
+          {
+            "default": 0.0,
+            "maximum": 16.0,
+            "minimum": -16.0,
+            "name": "ev",
+            "required": false,
+            "type": "number",
+            "units": "EV"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "exposure",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "captures": {
+            "frame": "/frame/id"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "frame": "$frame",
+            "geometry": "$target_geometry"
+          },
+          "captures": {
+            "target_mask": "/mask/id"
+          },
+          "command": "mask"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "overlay": "$target_mask",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "command": "render"
+        },
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "local_retouch",
+                  "mask": "$target_mask",
+                  "params": {
+                    "ev": "$tone_ev"
+                  },
+                  "type": "exposure",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "retouched_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "mode": "aligned",
+            "other_revision": "$retouched_revision",
+            "region": "$review_region",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Even the tone of a blemish"
     }
   ],
   "operations": [
@@ -11911,6 +14160,48 @@
       "version": 1
     },
     {
+      "description": "Develop Bayer samples with directionally interpolated green, luminance-guided color differences, and local false-color suppression.",
+      "domains": [
+        "raw"
+      ],
+      "neighborhood": "up to four full-resolution sensor pixels; one per Bayer recipe",
+      "parameters": [
+        {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "false_color_suppression",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "output": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "demosaic",
+      "supports_mask": false,
+      "type": "demosaic",
+      "version": 1
+    },
+    {
       "description": "Blend with an alpha-weighted box average in working RGB. Exclude samples outside the source.",
       "domains": [
         "display_referred",
@@ -12008,6 +14299,122 @@
       "supports_mask": true,
       "type": "denoise",
       "version": 1
+    },
+    {
+      "description": "Reduce fine luminance noise and color speckling independently. Local luminance and color differences limit smoothing across edges. Set either amount to zero to leave that component untouched.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "separable square neighborhood with the stated radius in full-resolution source pixels; excludes transparent samples",
+      "parameters": [
+        {
+          "default": 2,
+          "maximum": 4.0,
+          "minimum": 1.0,
+          "name": "radius",
+          "required": false,
+          "type": "integer",
+          "units": "full-resolution source pixels"
+        },
+        {
+          "default": 0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "luminance",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        },
+        {
+          "default": 0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "chroma",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        },
+        {
+          "default": 0.035,
+          "maximum": 0.25,
+          "minimum": 0.005,
+          "name": "luma_threshold",
+          "required": false,
+          "type": "number",
+          "units": "edge cutoff in square-root-compressed working luminance"
+        },
+        {
+          "default": 0.075,
+          "maximum": 0.25,
+          "minimum": 0.005,
+          "name": "chroma_threshold",
+          "required": false,
+          "type": "number",
+          "units": "edge cutoff in compressed working color difference"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "denoise",
+      "version": 2
     },
     {
       "description": "Scale linear working RGB by 2 raised to EV and blend by mask coverage.",
@@ -12442,6 +14849,67 @@
       "version": 1
     },
     {
+      "description": "Estimate clipped RAW channels from neighboring unclipped camera colors and the surviving local channels. Preserve unsupported estimates and fully clipped detail.",
+      "domains": [
+        "raw"
+      ],
+      "neighborhood": "six full-resolution pixels in calibrated camera RGB; uses the original RAW clipping evidence",
+      "parameters": [
+        {
+          "default": "neighbor-color-v2",
+          "name": "method",
+          "required": false,
+          "type": "enum",
+          "units": "algorithm",
+          "values": [
+            "neighbor-color-v2"
+          ]
+        },
+        {
+          "default": 0.99,
+          "maximum": 1.0,
+          "minimum": 0.5,
+          "name": "threshold",
+          "required": false,
+          "type": "number",
+          "units": "normalized calibrated RAW level"
+        },
+        {
+          "default": 1,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "strength",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "output": {
+            "alpha": "none",
+            "intent": "sensor",
+            "primaries": null,
+            "transfer": "linear",
+            "white_point": null
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "sensor_recovery",
+      "supports_mask": false,
+      "type": "highlight_reconstruction",
+      "version": 2
+    },
+    {
       "description": "Rotate chroma from R minus luma toward B minus luma by the stated degrees, preserving weighted working RGB luma.",
       "domains": [
         "display_referred",
@@ -12627,6 +15095,131 @@
       "supports_mask": true,
       "type": "hue_grade",
       "version": 1
+    },
+    {
+      "description": "Adjust hue, chroma, and lightness independently in a feathered OKLCh hue range. Protect near-neutral colors.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "point",
+      "parameters": [
+        {
+          "default": 0,
+          "maximum": 360.0,
+          "minimum": -180.0,
+          "name": "center_degrees",
+          "required": false,
+          "type": "number",
+          "units": "OKLCh degrees, stored from 0 inclusive to 360 exclusive"
+        },
+        {
+          "default": 90,
+          "maximum": 360.0,
+          "minimum": 1.0,
+          "name": "width_degrees",
+          "required": false,
+          "type": "number",
+          "units": "full hue range width in degrees"
+        },
+        {
+          "default": 0,
+          "maximum": 180.0,
+          "minimum": -180.0,
+          "name": "shift_degrees",
+          "required": false,
+          "type": "number",
+          "units": "OKLCh degrees at full strength"
+        },
+        {
+          "default": 1,
+          "maximum": 4.0,
+          "minimum": 0.0,
+          "name": "chroma_factor",
+          "required": false,
+          "type": "number",
+          "units": "chroma multiplier at full strength"
+        },
+        {
+          "default": 0,
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "name": "lightness_delta",
+          "required": false,
+          "type": "number",
+          "units": "additive OKLab lightness at full strength"
+        },
+        {
+          "default": 1,
+          "maximum": 1.0,
+          "minimum": 0.01,
+          "name": "feather_fraction",
+          "required": false,
+          "type": "number",
+          "units": "fraction of half the hue range width used to fade each edge, from the outside in"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "light",
+      "supports_mask": true,
+      "type": "hue_grade",
+      "version": 2
     },
     {
       "description": "Align red and blue to green on the full source grid, using the specified radial calibration and clamped RGB sampling at sensor edges.",
@@ -12874,6 +15467,86 @@
       "stage": "optics",
       "supports_mask": false,
       "type": "lens_vignette",
+      "version": 1
+    },
+    {
+      "description": "Increase or reduce broad luminance contrast while keeping fine texture separate. Strong edges stop smoothing. Preserves working RGB chromaticity away from zero luminance.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "edge-aware luminance band between radii 3 and 31 in full-resolution source pixels; excludes transparent samples",
+      "parameters": [
+        {
+          "default": 0,
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "name": "amount",
+          "required": false,
+          "type": "number",
+          "units": "signed broad-detail gain"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "local_contrast",
       "version": 1
     },
     {
@@ -13441,6 +16114,104 @@
       "version": 2
     },
     {
+      "description": "Reconstruct marked scratches and small spots by interpolating along nearby structures from unmarked pixels. Destination alpha is preserved.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "opposing directional samples within search_radius, with up to five additional source pixels for local texture",
+      "parameters": [
+        {
+          "default": 12,
+          "maximum": 32.0,
+          "minimum": 2.0,
+          "name": "search_radius",
+          "required": false,
+          "type": "integer",
+          "units": "maximum directional search in full-resolution source pixels"
+        },
+        {
+          "default": 1,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "amount",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        },
+        {
+          "default": 1,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "grain",
+          "required": false,
+          "type": "number",
+          "units": "local texture compensation"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "repair",
+      "version": 1
+    },
+    {
       "description": "Multiply linear working RGB by a row-major 3 by 3 matrix, then blend by mask coverage. Supply a matrix or diagonal gains.",
       "domains": [
         "display_referred",
@@ -13962,6 +16733,86 @@
       "version": 1
     },
     {
+      "description": "Accentuate or soften fine luminance detail such as pores, threads and leaf veins. Strong edges stop smoothing and very small differences get less boost. Preserves working RGB chromaticity away from zero luminance.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "edge-aware one-pixel luminance band in full-resolution source pixels; excludes transparent samples",
+      "parameters": [
+        {
+          "default": 0,
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "name": "amount",
+          "required": false,
+          "type": "number",
+          "units": "signed fine-detail gain"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "texture",
+      "version": 1
+    },
+    {
       "description": "Interpolate a piecewise-linear curve per working RGB channel. Extend the endpoints with unit slope.",
       "domains": [
         "display_referred",
@@ -14046,6 +16897,103 @@
       "stage": "light",
       "supports_mask": true,
       "type": "tone_curve",
+      "version": 1
+    },
+    {
+      "description": "Dodge or burn a luminance band selected from an edge-aware scene-linear base. Apply the resulting gain to the original RGB so the edit retains fine local contrast and channel ratios. The middle half of the band receives the full adjustment, with smooth falloff to either edge.",
+      "domains": [
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "edge-aware log-luminance base within radius full-resolution source pixels along each axis",
+      "parameters": [
+        {
+          "default": 0,
+          "maximum": 4.0,
+          "minimum": -4.0,
+          "name": "ev",
+          "required": false,
+          "type": "number",
+          "units": "exposure stops"
+        },
+        {
+          "default": -2,
+          "maximum": 16.0,
+          "minimum": -16.0,
+          "name": "center_ev",
+          "required": false,
+          "type": "number",
+          "units": "stops relative to 18% scene gray"
+        },
+        {
+          "default": 4,
+          "maximum": 16.0,
+          "minimum": 0.5,
+          "name": "width_ev",
+          "required": false,
+          "type": "number",
+          "units": "full tonal band width in stops"
+        },
+        {
+          "default": 64,
+          "maximum": 512.0,
+          "minimum": 1.0,
+          "name": "radius",
+          "required": false,
+          "type": "integer",
+          "units": "full-resolution source pixels"
+        },
+        {
+          "default": 0.75,
+          "maximum": 4.0,
+          "minimum": 0.125,
+          "name": "edge_ev",
+          "required": false,
+          "type": "number",
+          "units": "stop difference at which a filter tap is excluded"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "light",
+      "supports_mask": true,
+      "type": "tone_equalizer",
       "version": 1
     },
     {

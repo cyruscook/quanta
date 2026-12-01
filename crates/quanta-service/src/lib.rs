@@ -5,6 +5,7 @@ mod compare;
 mod discover;
 mod evaluation;
 mod export;
+mod neutral_patch;
 mod requests;
 mod results;
 mod retouch;
@@ -28,8 +29,8 @@ use std::{
 };
 
 use quanta_core::{
-    Frame, MaskKind, Recipe, Revision, Source, SourceIdentity, available_operations_for_renderer,
-    operation_schema_for_renderer, sha256,
+    Edit, Frame, MaskKind, Node, Recipe, Revision, Source, SourceIdentity,
+    available_operations_for_renderer, operation_schema_for_renderer, sha256,
 };
 use quanta_render::{MeasureStage, OutputProfile, RenderSpec, create_mask};
 use quanta_store::{Manifest, SourceStorage, Store};
@@ -124,6 +125,7 @@ impl Service {
             Command::Segment => to_json(self.segment(parse(body)?)?),
             Command::Render => to_json(self.render(parse(body)?)?),
             Command::Measure => to_json(self.measure(parse(body)?)?),
+            Command::NeutralPatch => to_json(self.neutral_patch(parse(body)?)?),
             Command::Compare => to_json(self.compare(parse(body)?)?),
             Command::Save => to_json(self.save(parse(body)?)?),
             Command::Label => to_json(self.label(parse(body)?)?),
@@ -230,6 +232,21 @@ impl Service {
                 recipe
                     .dependencies
                     .extend(source_profile_digests(&decoded.info).map(str::to_owned));
+                if matches!(
+                    &decoded.pixels,
+                    quanta_io::DecodedPixels::Raw(plane) if matches!(plane.layout, quanta_io::RawLayout::Bayer(_))
+                ) {
+                    recipe = recipe.patch(&[Edit::Insert {
+                        node: Node {
+                            id: "bayer_demosaic".into(),
+                            kind: "demosaic".into(),
+                            version: 1,
+                            params: Default::default(),
+                            mask: None,
+                        },
+                        after: None,
+                    }])?;
+                }
                 let source = Source {
                     identity,
                     interpretation_override: request.interpretation,
@@ -685,6 +702,12 @@ fn describe_store(
     let builtin = revision.recipe.renderer_available();
     let operations = if builtin {
         available_operations_for_renderer(manifest.source.identity.interpretation.domain, renderer)?
+            .into_iter()
+            .filter(|schema| {
+                schema.kind != "demosaic"
+                    || manifest.source.metadata["raw"]["layout"]["bayer"].is_array()
+            })
+            .collect()
     } else {
         Vec::new()
     };
@@ -767,35 +790,28 @@ fn record_frame(manifest: &mut Manifest, frame: &Frame, settings: &RenderSpec) -
 }
 
 fn validate_mask_geometry(manifest: &Manifest, frame: &Frame, kind: &MaskKind) -> Result<()> {
-    match kind {
-        MaskKind::Combine { left, right, .. } => {
-            for (field, id) in [("geometry.left", left), ("geometry.right", right)] {
-                let mask = manifest.mask(id).map_err(|error| error.field(field))?;
-                if mask.source_fingerprint != frame.source_fingerprint {
-                    return Err(Error::new(
-                        "mask_source_mismatch",
-                        "Mask belongs to another source",
-                    )
+    for (role, id) in kind.child_masks() {
+        let field = format!("geometry.{role}");
+        let mask = manifest.mask(id).map_err(|error| error.field(&field))?;
+        if mask.source_fingerprint != frame.source_fingerprint {
+            return Err(
+                Error::new("mask_source_mismatch", "Mask belongs to another source")
                     .field(field)
-                    .detail("mask_id", id.as_str()));
-                }
-            }
+                    .detail("mask_id", id),
+            );
         }
-        MaskKind::LuminanceRange {
-            upstream_revision, ..
-        } => {
-            manifest
-                .revision(upstream_revision)
-                .map_err(|error| error.field("geometry.upstream_revision"))?;
-        }
-        MaskKind::Raster { .. } => {
-            return Err(Error::new(
-                "invalid_request",
-                "Raster coverage is materialized by segment",
-            )
-            .field("geometry.type"));
-        }
-        _ => {}
+    }
+    if let Some(upstream_revision) = kind.upstream_revision() {
+        manifest
+            .revision(upstream_revision)
+            .map_err(|error| error.field("geometry.upstream_revision"))?;
+    }
+    if matches!(kind, MaskKind::Raster { .. }) {
+        return Err(Error::new(
+            "invalid_request",
+            "Raster coverage is materialized by segment",
+        )
+        .field("geometry.type"));
     }
     Ok(())
 }

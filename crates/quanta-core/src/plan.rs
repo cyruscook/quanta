@@ -244,7 +244,7 @@ pub(crate) fn validate(
     let mut geometry = CanvasGeometry::oriented(width, height, interpretation.orientation)?;
     let mut operations = Vec::with_capacity(recipe.operations.len());
     let mut ids = BTreeSet::new();
-    let mut previous = Stage::Sensor;
+    let mut previous = None;
     let mut uses_calibration = false;
     for node in &mut recipe.operations {
         validate_id(&node.id)?;
@@ -258,7 +258,15 @@ pub(crate) fn validate(
         }
         let (stage, contract) =
             operation::normalize(node, interpretation.domain, &recipe.renderer_version)?;
-        if stage == Stage::View && previous == Stage::View {
+        if stage == Stage::Demosaic && previous == Some(Stage::Demosaic) {
+            return Err(Error::new(
+                "invalid_order",
+                "A recipe can contain only one demosaic operation",
+            )
+            .field("operations")
+            .node(&node.id));
+        }
+        if stage == Stage::View && previous == Some(Stage::View) {
             return Err(Error::new(
                 "invalid_order",
                 "A recipe can contain only one display view",
@@ -266,14 +274,14 @@ pub(crate) fn validate(
             .field("operations")
             .node(&node.id));
         }
-        if stage < previous {
+        if previous.is_some_and(|previous| stage < previous) {
             return Err(
                 Error::new("invalid_order", "Operation stage is out of order")
                     .field("operations")
                     .node(&node.id),
             );
         }
-        previous = stage;
+        previous = Some(stage);
         let calibration = if is_lens_operation(&node.kind) {
             uses_calibration = true;
             let calibration = lens_calibration_for(node, width, height)?;
@@ -379,7 +387,15 @@ fn resolve(
     let mut operations = recipe.operations.iter().zip(operations).peekable();
 
     if raw {
-        builder.convert(SignalConversion::SensorToCamera, SignalState::camera());
+        if operations
+            .peek()
+            .is_some_and(|(_, op)| op.stage == Stage::Demosaic)
+        {
+            let (node, op) = operations.next().expect("checked demosaic");
+            builder.operation(node, op)?;
+        } else {
+            builder.convert(SignalConversion::SensorToCamera, SignalState::camera());
+        }
         while operations
             .peek()
             .is_some_and(|(_, operation)| operation.stage <= Stage::SensorRecovery)

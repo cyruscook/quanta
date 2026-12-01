@@ -14,8 +14,9 @@ use quanta_io::{DecodedImage, DecodedPixels, PreparedExport};
 use quanta_render::output_working_bytes;
 use quanta_render::{
     CheckpointCache, CompiledRender, MaskResources, MeasureSpec, MeasureStage, Measurement,
-    OutputProfile, REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, RasterCoverage,
-    RasterSource, RenderSpec, Rendered, SourceTraversal, blur_scratch_bytes, compile,
+    OutputProfile, REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL,
+    REPAIR_SCRATCH_BYTES_PER_PIXEL, RasterCoverage, RasterSource, RenderSpec, Rendered,
+    SourceTraversal, TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL, blur_scratch_bytes, compile,
     measure_observation, output_dimensions, render_reference, write_packed_pixels,
 };
 use quanta_store::{Manifest, Store};
@@ -184,6 +185,9 @@ impl Service {
             manifest,
             rasters: BTreeMap::new(),
             retained: BTreeSet::new(),
+            luminance_guides: BTreeSet::new(),
+            selection_planes: 0,
+            refinement: false,
             visited_masks: BTreeSet::new(),
             recipes: BTreeMap::new(),
         };
@@ -511,6 +515,9 @@ struct Dependencies<'a> {
     manifest: &'a Manifest,
     rasters: BTreeMap<String, (&'a Mask, u64)>,
     retained: BTreeSet<String>,
+    luminance_guides: BTreeSet<String>,
+    selection_planes: u64,
+    refinement: bool,
     visited_masks: BTreeSet<String>,
     recipes: BTreeMap<String, Recipe>,
 }
@@ -546,9 +553,22 @@ impl Dependencies<'_> {
             .values()
             .flat_map(|recipe| &recipe.operations)
             .map(|node| match node.kind.as_str() {
-                "denoise" => source_pixels * 32,
+                "demosaic" => quanta_render::bayer_scratch_bytes(interpretation.width),
+                "highlight_reconstruction" if node.version == 2 => {
+                    quanta_render::raw_highlight_scratch_bytes(
+                        interpretation.width,
+                        interpretation.height,
+                    )
+                }
+                "tone_equalizer" => source_pixels * TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL,
+                "denoise" | "texture" | "local_contrast" => quanta_render::detail_scratch_bytes(
+                    node,
+                    interpretation.width,
+                    interpretation.height,
+                ),
                 "blur" => blur_scratch_bytes(node, interpretation.width, interpretation.height),
                 "clone" | "heal" | "lens_chromatic_aberration" => source_pixels * 16,
+                "repair" => source_pixels * REPAIR_SCRATCH_BYTES_PER_PIXEL as u64,
                 "remove" => {
                     source_pixels * REMOVE_SCRATCH_BYTES_PER_PIXEL as u64
                         + REMOVE_FIXED_SCRATCH_BYTES as u64
@@ -562,13 +582,20 @@ impl Dependencies<'_> {
         } else {
             0
         };
+        let selection = (source_pixels * 4)
+            .saturating_mul(self.selection_planes + self.luminance_guides.len() as u64);
+        let selection_scratch = source_pixels
+            * quanta_render::SELECTION_SCRATCH_BYTES_PER_PIXEL
+            * u64::from(self.refinement);
         let develop = if settings.coverage.is_none() || !self.retained.is_empty() {
             (source_pixels * 16)
                 .saturating_add(retained)
                 .saturating_add(scratch.max(xtrans_scratch))
+                .saturating_add(selection_scratch)
         } else {
-            0
-        };
+            selection_scratch
+        }
+        .saturating_add(selection);
         let mut output_bytes = 0_u64;
         let mut largest_output = 0;
         let mut render_peak = 0;
@@ -685,37 +712,39 @@ impl Dependencies<'_> {
             return Ok(());
         }
         let mask = self.manifest.mask(id)?;
-        match &mask.kind {
-            MaskKind::Combine { left, right, .. } => {
-                self.add_mask(left, depth + 1)?;
-                self.add_mask(right, depth + 1)?;
+        for (_, child) in mask.kind.child_masks() {
+            self.add_mask(child, depth + 1)?;
+        }
+        if let Some(revision) = mask.kind.upstream_revision() {
+            if matches!(mask.kind, MaskKind::LuminanceRange { .. }) {
+                self.luminance_guides.insert(revision.to_owned());
             }
-            MaskKind::LuminanceRange {
-                upstream_revision, ..
-            } => {
-                self.retained.insert(upstream_revision.clone());
-                self.add_revision(upstream_revision, depth + 1)?;
+            if mask.kind.uses_working_pixels() {
+                self.retained.insert(revision.to_owned());
             }
-            MaskKind::Raster {
-                digest,
-                width,
-                height,
-            } => {
-                let expected = u64::from(*width) * u64::from(*height);
-                let (_, existing) = self
-                    .rasters
-                    .entry(digest.clone())
-                    .or_insert((mask, expected));
-                if *existing != expected {
-                    return Err(Error::new(
-                        "invalid_mask",
-                        "Stored raster coverage does not match its recorded dimensions",
-                    )
-                    .field("mask")
-                    .detail("mask_id", id));
-                }
+            self.add_revision(revision, depth + 1)?;
+        }
+        self.selection_planes += u64::from(mask.kind.has_selection_plane());
+        self.refinement |= matches!(mask.kind, MaskKind::Refine { .. });
+        if let MaskKind::Raster {
+            digest,
+            width,
+            height,
+        } = &mask.kind
+        {
+            let expected = u64::from(*width) * u64::from(*height);
+            let (_, existing) = self
+                .rasters
+                .entry(digest.clone())
+                .or_insert((mask, expected));
+            if *existing != expected {
+                return Err(Error::new(
+                    "invalid_mask",
+                    "Stored raster coverage does not match its recorded dimensions",
+                )
+                .field("mask")
+                .detail("mask_id", id));
             }
-            _ => {}
         }
         Ok(())
     }

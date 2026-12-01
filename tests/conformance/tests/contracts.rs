@@ -461,6 +461,203 @@ async fn discovered_foliage_recipe_revises_strength_on_the_same_hue_range() {
 }
 
 #[tokio::test]
+async fn discovered_grade_lifts_blue_sky_and_deepens_foliage() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("landscape.quanta");
+    let source = temp.path().join("landscape.png");
+    image::RgbImage::from_fn(30, 10, |x, _| {
+        image::Rgb([[100, 165, 220], [83, 135, 52], [140; 3]][x as usize / 10])
+    })
+    .save(&source)
+    .unwrap();
+    let config = ProcessEnvironment::default();
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({"document": document, "source": source}),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let discovered = Transport::Mcp
+        .call(
+            Command::Discover,
+            json!({"intent": "pale_sky_deeper_foliage"}),
+            &config,
+        )
+        .await
+        .success();
+    let recipe = &discovered["recipes"][0];
+    assert_eq!(recipe["operation"]["version"], 2);
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+    ]);
+    for step in recipe["steps"].as_array().unwrap() {
+        run_discovered_step(Transport::Cli, step, &mut bindings, &config).await;
+    }
+    let graded = &bindings["graded_revision"];
+    for (x, brighter) in [(5.5, Some(true)), (15.5, Some(false)), (25.5, None)] {
+        let sample = |revision: &Value| {
+            json!({"document": document, "revision": revision,
+                "measurement": {"point": [x, 5.5], "stage": "working"}})
+        };
+        let before = Transport::Cli
+            .call(Command::Measure, sample(base), &config)
+            .await
+            .success();
+        let after = Transport::Mcp
+            .call(Command::Measure, sample(graded), &config)
+            .await
+            .success();
+        let before = working_rgb(&before);
+        let after = working_rgb(&after);
+        if let Some(brighter) = brighter {
+            for (before, after) in before.into_iter().zip(after) {
+                assert!(
+                    if brighter {
+                        after > before
+                    } else {
+                        after < before
+                    },
+                    "swatch {x} channel {before} vs {after}"
+                );
+            }
+        } else {
+            assert_eq!(before, after);
+        }
+    }
+}
+
+#[tokio::test]
+async fn neutral_patch_previews_a_masked_correction_for_mixed_light() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("mixed-light.quanta");
+    let source = temp.path().join("mixed-light.png");
+    image::RgbImage::from_fn(40, 20, |x, _| {
+        image::Rgb(if x < 20 {
+            [166, 135, 103]
+        } else {
+            [105, 143, 172]
+        })
+    })
+    .save(&source)
+    .unwrap();
+    let config = ProcessEnvironment::default();
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({"document": document, "source": source}),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let discovered = Transport::Mcp
+        .call(
+            Command::Discover,
+            json!({"intent": "correct_local_color_cast"}),
+            &config,
+        )
+        .await
+        .success();
+    let recipe = &discovered["recipes"][0];
+    let region = json!({"x": 100, "y": 170, "width": 40, "height": 60});
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+        ("neutral_region".into(), region.clone()),
+        (
+            "correction_geometry".into(),
+            json!({"type": "gradient", "start": [400, 200], "end": [300, 200]}),
+        ),
+    ]);
+    let steps = recipe["steps"].as_array().unwrap();
+    for step in &steps[..3] {
+        run_discovered_step(Transport::Cli, step, &mut bindings, &config).await;
+    }
+    let pick = resolve(&steps[3]["arguments"], &bindings);
+    let proposal = Transport::Cli
+        .call(Command::NeutralPatch, pick.clone(), &config)
+        .await
+        .success();
+    assert_eq!(
+        proposal,
+        Transport::Mcp
+            .call(Command::NeutralPatch, pick, &config)
+            .await
+            .success()
+    );
+    assert_eq!(
+        proposal["edit"]["node"]["mask"],
+        bindings["correction_mask"]
+    );
+    let before = proposal["before"]["luminance"].as_f64().unwrap();
+    let actual_after: [f64; 3] = serde_json::from_value(proposal["after"]["rgb"].clone()).unwrap();
+    assert!(
+        actual_after
+            .iter()
+            .all(|value| (value - before).abs() < 1e-6)
+    );
+    let retained = Transport::Cli
+        .call(Command::Describe, json!({"document": document}), &config)
+        .await
+        .success();
+    assert_eq!(retained["revisions"].as_object().unwrap().len(), 1);
+
+    let pick_point = |point| {
+        json!({"document": document, "revision": base,
+        "mask": bindings["correction_mask"], "frame": bindings["frame"], "point": point})
+    };
+    let partial = Transport::Mcp
+        .call(Command::NeutralPatch, pick_point([350.5, 200.5]), &config)
+        .await
+        .success();
+    let cast_spread =
+        |sample: &Value| sample["rgb"][0].as_f64().unwrap() - sample["rgb"][2].as_f64().unwrap();
+    let remaining = cast_spread(&partial["after"]) / cast_spread(&partial["before"]);
+    assert!((0.49..0.52).contains(&remaining));
+    let outside = Transport::Mcp
+        .call(Command::NeutralPatch, pick_point([600.5, 200.5]), &config)
+        .await;
+    assert!(outside.error);
+    assert_eq!(outside.body["error"]["code"], "invalid_neutral_patch");
+
+    for step in &steps[3..] {
+        run_discovered_step(Transport::Mcp, step, &mut bindings, &config).await;
+    }
+    let corrected = &bindings["corrected_revision"];
+    let measure = |revision: &Value, region: &Value| {
+        json!({"document": document, "revision": revision, "long_edge": 800,
+            "measurement": {"stage": "working", "region": region}})
+    };
+    let corrected_patch = Transport::Cli
+        .call(Command::Measure, measure(corrected, &region), &config)
+        .await
+        .success();
+    assert_eq!(working_rgb(&corrected_patch), actual_after);
+    let other_light = json!({"x": 600, "y": 170, "width": 40, "height": 60});
+    let other_before = Transport::Cli
+        .call(Command::Measure, measure(base, &other_light), &config)
+        .await
+        .success();
+    let other_after = Transport::Mcp
+        .call(Command::Measure, measure(corrected, &other_light), &config)
+        .await
+        .success();
+    assert_eq!(working_rgb(&other_before), working_rgb(&other_after));
+}
+
+fn working_rgb(result: &Value) -> [f64; 3] {
+    std::array::from_fn(|channel| {
+        result["measurement"]["channels"][channel]["mean"]
+            .as_f64()
+            .unwrap()
+    })
+}
+
+#[tokio::test]
 async fn discovered_silhouette_covers_bright_openings_and_preserves_the_neighbor() {
     let temp = tempfile::tempdir().unwrap();
     let document = temp.path().join("ridge.quanta");
@@ -569,6 +766,162 @@ async fn discovered_silhouette_covers_bright_openings_and_preserves_the_neighbor
         .await
         .success();
     assert_eq!(reopened["head"], bindings["silhouette_revision"]);
+}
+
+#[tokio::test]
+async fn discovered_dodge_lifts_a_backlit_cheek_without_changing_sky_or_texture() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("portrait.quanta");
+    let source = temp.path().join("linear-portrait.png");
+    let photograph = image::open(fixture("segmentation-held-out/camera-hair.png"))
+        .unwrap()
+        .to_luma8();
+    image::ImageBuffer::from_fn(photograph.width(), photograph.height(), |x, y| {
+        let code = f64::from(photograph.get_pixel(x, y)[0]) / 255.0;
+        let linear = if code <= 0.04045 {
+            code / 12.92
+        } else {
+            ((code + 0.055) / 1.055).powf(2.4)
+        };
+        image::Rgb([(linear * 65535.0).round() as u16; 3])
+    })
+    .save(&source)
+    .unwrap();
+    let config = ProcessEnvironment::default();
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({
+                "document": document, "source": source, "interpretation": "scene-linear-srgb-v1"
+            }),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let discovery = Transport::Mcp
+        .call(
+            Command::Discover,
+            json!({"document": document, "intent": "dodge_and_burn"}),
+            &config,
+        )
+        .await
+        .success();
+    let recipe = &discovery["recipes"][0];
+    assert_eq!(recipe["operation"]["type"], "tone_equalizer");
+    assert_eq!(recipe["operation"]["stage"], "light");
+    assert_eq!(recipe["operation"]["supports_mask"], true);
+    assert_eq!(
+        recipe["operation"]["domains"],
+        json!(["scene_linear", "raw"])
+    );
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+        ("expected_head".into(), base.clone()),
+        (
+            "target_geometry".into(),
+            json!({
+                "type": "polygon",
+                "points": [[287.5,167.5],[462.5,167.5],[462.5,312.5],[287.5,312.5]],
+                "feather": 10
+            }),
+        ),
+        (
+            "edge_region".into(),
+            json!({"x": 110, "y": 62, "width": 80, "height": 65}),
+        ),
+    ]);
+    for original_step in recipe["steps"].as_array().unwrap() {
+        let mut step = original_step.clone();
+        if step["command"] == "apply" {
+            step["arguments"]["edits"][0]["node"]["params"]["center_ev"] = json!(-0.3);
+            step["arguments"]["edits"][0]["node"]["params"]["width_ev"] = json!(2.4);
+            step["arguments"]["edits"][0]["node"]["params"]["radius"] = json!(16);
+        }
+        run_discovered_step(Transport::Cli, &step, &mut bindings, &config).await;
+    }
+    let candidate = &bindings["tone_revision"];
+    let render_request = |revision: &Value, region: Value| json!({"document": document, "revision": revision, "profile": "working", "region": region});
+    let plan = Transport::Cli
+        .call(
+            Command::Explain,
+            render_request(candidate, bindings["edge_region"].clone()),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(plan["physical_plan"]["source_traversal"], "full_grid");
+    let graph = plan["graph"]["nodes"].as_object().unwrap();
+    let kernel = graph
+        .values()
+        .find(|node| node["operation"] == "tone_equalizer")
+        .unwrap();
+    assert_eq!(kernel["kernel"], "neighborhood");
+    assert!(
+        kernel["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|input| input["role"] == "mask")
+    );
+
+    let pixels = |reply: Value| {
+        fs::read(reply["pixels"]["path"].as_str().unwrap())
+            .unwrap()
+            .chunks_exact(16)
+            .map(|bytes| f32::from_le_bytes(bytes[..4].try_into().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let before = pixels(
+        Transport::Cli
+            .call(Command::Render, render_request(base, Value::Null), &config)
+            .await
+            .success(),
+    );
+    let after = pixels(
+        Transport::Mcp
+            .call(
+                Command::Render,
+                render_request(candidate, Value::Null),
+                &config,
+            )
+            .await
+            .success(),
+    );
+    let lift = |index| (f64::from(after[index]) / f64::from(before[index])).log2();
+    let at = |x, y| y * photograph.width() as usize + x;
+    for y in 101..110 {
+        for x in 130..134 {
+            let p = at(x, y);
+            assert!((lift(p) - 0.5).abs() < 1e-6, "cheek pixel ({x}, {y})");
+            let q = at(x + 1, y);
+            let texture_before = (f64::from(before[p]) / f64::from(before[q])).log2();
+            let texture_after = (f64::from(after[p]) / f64::from(after[q])).log2();
+            assert!((texture_after - texture_before).abs() < 1e-6);
+        }
+    }
+    for y in 68..82 {
+        for x in 169..181 {
+            assert_eq!(after[at(x, y)], before[at(x, y)], "sky pixel ({x}, {y})");
+        }
+    }
+    assert_eq!(after[at(98, 104)], before[at(98, 104)]);
+
+    let edge = pixels(
+        Transport::Cli
+            .call(
+                Command::Render,
+                render_request(candidate, bindings["edge_region"].clone()),
+                &config,
+            )
+            .await
+            .success(),
+    );
+    let expected_edge = (62..127).flat_map(|y| after[at(110, y)..at(190, y)].iter().copied());
+    assert!(edge.iter().copied().eq(expected_edge));
+    bindings.insert("selected_revision".into(), candidate.clone());
+    run_discovered_step(Transport::Mcp, &recipe["save"], &mut bindings, &config).await;
 }
 
 #[tokio::test]
@@ -965,14 +1318,33 @@ async fn raw_portrait_real_worker_acceptance() {
         "missing required RAW portrait {}",
         source.display()
     );
-    let opened = cli
+    let newly_opened = cli
         .call(
             Command::Open,
-            json!({"document": document, "source": source}),
+            json!({"document": temp.path().join("new.quanta"), "source": source}),
             &online,
         )
         .await
         .success();
+    let node = &newly_opened["revision"]["recipe"]["operations"][0];
+    assert_eq!(node["type"], "demosaic");
+    assert_eq!(node["version"], 1);
+    assert_eq!(node["params"]["false_color_suppression"], 1.0);
+    let provenance: quanta_core::Source =
+        serde_json::from_value(newly_opened["source"].clone()).unwrap();
+    let current: quanta_core::Recipe =
+        serde_json::from_value(newly_opened["revision"]["recipe"].clone()).unwrap();
+    // Start from the original root recipe so the published replay IDs and pixels stay pinned.
+    let legacy = quanta_core::Recipe {
+        operations: Vec::new(),
+        ..current
+    };
+    quanta_store::Store::create(&document, provenance, &fs::read(source).unwrap(), legacy).unwrap();
+    let opened = cli
+        .call(Command::Open, json!({"document": document}), &online)
+        .await
+        .success();
+    assert_eq!(opened["revision"]["recipe"]["operations"], json!([]));
     assert_eq!(
         opened["source"]["identity"]["interpretation"]["domain"],
         "raw"

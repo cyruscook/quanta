@@ -103,6 +103,38 @@ pub enum MaskKind {
         feather: f64,
         upstream_revision: String,
     },
+    /// Select colors near one or more sampled points, with optional exclusion samples.
+    SampledColor {
+        #[schemars(range(min = 1, max = 1))]
+        version: u32,
+        /// Revision of the observation frame. Sampling uses its developed working pixels.
+        upstream_revision: String,
+        /// Positive sample points in continuous observation-frame pixels.
+        #[schemars(length(min = 1, max = 32))]
+        include: Vec<[f64; 2]>,
+        /// Negative sample points in continuous observation-frame pixels.
+        #[serde(default)]
+        #[schemars(length(max = 32))]
+        exclude: Vec<[f64; 2]>,
+        #[serde(default)]
+        tolerance: ColorTolerance,
+    },
+    /// Grow, shrink or trace the boundary of any retained mask on the source grid.
+    Refine {
+        #[schemars(range(min = 1, max = 1))]
+        version: u32,
+        mask: String,
+        /// Revision of the observation frame, used for RGB edge guidance.
+        upstream_revision: String,
+        /// Signed square-radius offset in source pixels. Positive grows, negative shrinks.
+        #[serde(default)]
+        #[schemars(range(min = -32, max = 32))]
+        offset: i32,
+        /// Source pixel radius for tracing mixed foreground and background colors. Zero disables edge guidance.
+        #[serde(default)]
+        #[schemars(range(max = 8))]
+        edge_radius: u32,
+    },
     Combine {
         operation: MaskOperation,
         left: String,
@@ -113,6 +145,76 @@ pub enum MaskKind {
         width: u32,
         height: u32,
     },
+}
+
+impl MaskKind {
+    pub fn child_masks(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        match self {
+            Self::Combine { left, right, .. } => [
+                Some(("left", left.as_str())),
+                Some(("right", right.as_str())),
+            ],
+            Self::Refine { mask, .. } => [Some(("mask", mask.as_str())), None],
+            _ => [None, None],
+        }
+        .into_iter()
+        .flatten()
+    }
+
+    pub fn uses_working_pixels(&self) -> bool {
+        match self {
+            Self::LuminanceRange { .. } | Self::SampledColor { .. } => true,
+            Self::Refine { edge_radius, .. } => *edge_radius > 0,
+            _ => false,
+        }
+    }
+
+    pub fn has_selection_plane(&self) -> bool {
+        matches!(self, Self::SampledColor { .. } | Self::Refine { .. })
+    }
+
+    pub fn upstream_revision(&self) -> Option<&str> {
+        match self {
+            Self::LuminanceRange {
+                upstream_revision, ..
+            }
+            | Self::SampledColor {
+                upstream_revision, ..
+            }
+            | Self::Refine {
+                upstream_revision, ..
+            } => Some(upstream_revision),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ColorTolerance {
+    /// Full-coverage hue tolerance in OKLCh degrees.
+    #[schemars(range(min = 0.1, max = 180.0))]
+    pub hue: f64,
+    /// Full-coverage tolerance in OKLCh chroma units.
+    #[schemars(range(min = 0.001, max = 1.0))]
+    pub chroma: f64,
+    /// Full-coverage tolerance in OKLab lightness units.
+    #[schemars(range(min = 0.001, max = 1.0))]
+    pub lightness: f64,
+    /// Additional transition width as a proportion of each tolerance. Zero selects hard boundaries.
+    #[schemars(range(min = 0.0, max = 2.0))]
+    pub feather: f64,
+}
+
+impl Default for ColorTolerance {
+    fn default() -> Self {
+        Self {
+            hue: 14.0,
+            chroma: 0.045,
+            lightness: 0.12,
+            feather: 0.6,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, JsonSchema)]

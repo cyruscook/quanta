@@ -1,28 +1,34 @@
 //! Scalar, deterministic reference rendering and measurement.
 
 mod adjust;
+mod bayer;
 mod checkpoint;
+mod detail;
 mod geometry;
 mod graph;
 mod masks;
 mod measure;
 mod optics;
 mod pixels;
+mod raw_highlight;
 mod remove;
+mod repair;
+mod selection;
+mod tone_equalizer;
 mod view;
 #[cfg(feature = "native")]
 mod xtrans;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{self, BufWriter, Write},
     sync::Arc,
 };
 
 pub(crate) use quanta_core::pixel_count;
 use quanta_core::{
-    Affine, CanvasGeometry, Error, Frame, PlanStepKind, QResult, Recipe, Rect, ResolvedPlan, Stage,
-    operation_masks,
+    Affine, CanvasGeometry, Error, Frame, MaskKind, PlanStepKind, QResult, Recipe, Rect,
+    ResolvedPlan, Stage, operation_masks,
 };
 use quanta_io::DecodedImage;
 use schemars::JsonSchema;
@@ -36,8 +42,10 @@ use masks::MaskEvaluator;
 use pixels::{build_working_pixels, resize, sharpen};
 use view::{apply_view, encode_srgb};
 
-pub use adjust::blur_scratch_bytes;
+pub use adjust::{blur_scratch_bytes, linear_srgb_luminance};
+pub use bayer::scratch_bytes as bayer_scratch_bytes;
 pub use checkpoint::{CheckpointCache, CheckpointStats};
+pub use detail::detail_scratch_bytes;
 pub use geometry::{point_from_source, point_to_source};
 pub use graph::{ExecutionGraph, GraphInput, GraphNode, KernelClass};
 pub use masks::{MaskResources, RasterCoverage, RasterSource, create_mask};
@@ -45,7 +53,11 @@ pub use measure::{
     BlackMeasurement, ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage,
     Measurement, compare, measure, measure_observation, measure_with_checkpoints,
 };
+pub use raw_highlight::scratch_bytes as raw_highlight_scratch_bytes;
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
+pub use repair::REPAIR_SCRATCH_BYTES_PER_PIXEL;
+pub use selection::SELECTION_SCRATCH_BYTES_PER_PIXEL;
+pub use tone_equalizer::TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL;
 pub use view::FilmicRgbSettings;
 
 #[cfg(feature = "native")]
@@ -830,6 +842,8 @@ pub(crate) struct Pipeline<'a> {
     decoded: &'a DecodedImage,
     resources: MaskResources<'a>,
     luminance: BTreeMap<String, Vec<f32>>,
+    selections: BTreeMap<String, Vec<f32>>,
+    prepared_masks: BTreeSet<String>,
     retouch_samples: BTreeMap<String, WorkingPixels>,
     inputs: &'a CompiledInputs,
     checkpoints: Option<&'a CheckpointCache>,
@@ -848,41 +862,92 @@ impl<'a> Pipeline<'a> {
             inputs,
             checkpoints,
             luminance: BTreeMap::new(),
+            selections: BTreeMap::new(),
+            prepared_masks: BTreeSet::new(),
             retouch_samples: BTreeMap::new(),
         }
     }
 
     fn prepare_masks<'b>(&mut self, ids: impl IntoIterator<Item = &'b str>) -> QResult<()> {
-        let mut luminance_revisions = BTreeMap::new();
         for id in ids {
-            for (revision, mask) in &self.inputs.masks[id].luminance {
-                luminance_revisions.entry(revision).or_insert(mask);
-            }
+            self.prepare_mask(id)?;
         }
-        for (revision, mask) in luminance_revisions {
-            if self.luminance.contains_key(revision) {
-                continue;
-            }
-            let pixels = self.develop_retained(revision, |error| {
+        Ok(())
+    }
+
+    fn prepare_mask(&mut self, id: &str) -> QResult<()> {
+        let mask = &self.resources.masks[id];
+        if self.prepared_masks.contains(id) {
+            return Ok(());
+        }
+        for (_, child) in mask.kind.child_masks() {
+            self.prepare_mask(child)?;
+        }
+        let load = |pipeline: &mut Self, revision: &str| {
+            pipeline.develop_retained(revision, |error| {
                 error
                     .field("mask")
-                    .detail("mask", mask.as_str())
-                    .detail("revision", revision.as_str())
-            })?;
-            let values = pixels
-                .iter()
-                .map(|p| {
-                    let [r, g, b, _] = *p;
-                    if p[3] > 0.0 {
-                        (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b))
-                            .max(0.0) as f32
-                    } else {
-                        0.0
-                    }
-                })
-                .collect();
-            self.luminance.insert(revision.clone(), values);
+                    .detail("mask", id)
+                    .detail("revision", revision)
+            })
+        };
+        let input = &self.decoded.info.interpretation;
+        let (width, height) = (input.width, input.height);
+        match &mask.kind {
+            MaskKind::LuminanceRange {
+                upstream_revision, ..
+            } if !self.luminance.contains_key(upstream_revision) => {
+                let pixels = load(self, upstream_revision)?;
+                let values = pixels
+                    .iter()
+                    .map(|&[r, g, b, alpha]| {
+                        if alpha > 0.0 {
+                            (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b))
+                                .max(0.0) as f32
+                        } else {
+                            0.0
+                        }
+                    })
+                    .collect();
+                self.luminance.insert(upstream_revision.clone(), values);
+            }
+            MaskKind::SampledColor {
+                upstream_revision, ..
+            } => {
+                let pixels = load(self, upstream_revision)?;
+                let coverage = selection::sampled_color(mask, &pixels, width, height)
+                    .map_err(|error| error.detail("mask", id))?;
+                self.selections.insert(id.to_owned(), coverage);
+            }
+            MaskKind::Refine {
+                mask,
+                upstream_revision,
+                offset,
+                edge_radius,
+                ..
+            } => {
+                let guide = if *edge_radius > 0 {
+                    Some(load(self, upstream_revision)?)
+                } else {
+                    None
+                };
+                let evaluator = self.evaluator();
+                let coverage = selection::input_coverage(width, height, |point| {
+                    evaluator.coverage(mask, point)
+                })?;
+                let result = selection::refine(
+                    coverage,
+                    width as usize,
+                    height as usize,
+                    *offset,
+                    *edge_radius,
+                    guide.as_deref().map(Vec::as_slice),
+                )?;
+                self.selections.insert(id.to_owned(), result);
+            }
+            _ => {}
         }
+        self.prepared_masks.insert(id.to_owned());
         Ok(())
     }
 
@@ -891,6 +956,7 @@ impl<'a> Pipeline<'a> {
         MaskEvaluator {
             resources: self.resources,
             luminance: &self.luminance,
+            selections: &self.selections,
             width: input.width,
             height: input.height,
         }
@@ -984,6 +1050,9 @@ impl<'a> Pipeline<'a> {
                 number(node, "grain")? as f32,
             )
             .map_err(|error| error.node(&node.id));
+        }
+        if node.kind == "repair" {
+            return repair::apply(node, pixels, &self.evaluator());
         }
         let sampling_revision = quanta_core::retouch_sample_revision(node);
         if let Some(revision) = sampling_revision {

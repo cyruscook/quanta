@@ -27,6 +27,7 @@ pub use adjustments::{MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, RemoveDonorRegio
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+    Demosaic,
     Sensor,
     SensorRecovery,
     Optics,
@@ -101,7 +102,13 @@ const DOMAINS: [InputDomain; 3] = [
     InputDomain::SceneLinear,
     InputDomain::Raw,
 ];
-const OPERATIONS: &[&str] = &["white_balance", "exposure", "filmic_rgb", "sharpen"];
+const OPERATIONS: &[&str] = &[
+    "demosaic",
+    "white_balance",
+    "exposure",
+    "filmic_rgb",
+    "sharpen",
+];
 
 pub fn available_operations(domain: InputDomain) -> Vec<OperationSchema> {
     available_operations_for_renderer(domain, RENDERER_VERSION)
@@ -121,9 +128,15 @@ pub fn available_operations_for_renderer(
         .chain(GEOMETRY_OPERATIONS)
         .filter_map(|kind| operation_schema_for_renderer(kind, 1, renderer_version).ok())
         .chain(
-            ["rotate", "remove"]
-                .into_iter()
-                .filter_map(|kind| operation_schema_for_renderer(kind, 2, renderer_version).ok()),
+            [
+                "rotate",
+                "remove",
+                "hue_grade",
+                "denoise",
+                "highlight_reconstruction",
+            ]
+            .into_iter()
+            .filter_map(|kind| operation_schema_for_renderer(kind, 2, renderer_version).ok()),
         )
         .filter(|schema| schema.domains.contains(&domain))
         .collect())
@@ -186,21 +199,25 @@ pub fn operation_schema_for_renderer(
     }
     let mut schema = schema_definition(kind, version)?;
     let requirement = match schema.kind.as_str() {
-        "white_balance" | "highlight_reconstruction" => SignalRequirement::Camera,
+        "demosaic" | "white_balance" | "highlight_reconstruction" => SignalRequirement::Camera,
         "lens_vignette"
         | "lens_chromatic_aberration"
         | "exposure"
         | "black_white_points"
         | "tone_curve"
+        | "tone_equalizer"
         | "contrast"
         | "saturation"
         | "hue"
         | "monochrome"
         | "denoise"
+        | "texture"
+        | "local_contrast"
         | "blur"
         | "clone"
         | "heal"
         | "remove"
+        | "repair"
         | "rgb_matrix"
         | "hue_grade"
         | "luminance_curve" => SignalRequirement::WorkingRgb,
@@ -290,6 +307,19 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
         return Err(unsupported());
     }
     let (description, stage, supports_mask, neighborhood, parameters) = match kind {
+        "demosaic" => (
+            "Develop Bayer samples with directionally interpolated green, luminance-guided color differences, and local false-color suppression.",
+            Stage::Demosaic,
+            false,
+            "up to four full-resolution sensor pixels; one per Bayer recipe",
+            vec![number(
+                "false_color_suppression",
+                "blend fraction",
+                0.0,
+                1.0,
+                Some(json!(1.0)),
+            )],
+        ),
         "white_balance" => (
             "Multiply the calibrated channels relative to as-shot white balance.",
             Stage::Sensor,
@@ -355,7 +385,7 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
         _ => return Err(unsupported()),
     };
     let domains = match kind {
-        "white_balance" => vec![InputDomain::Raw],
+        "demosaic" | "white_balance" => vec![InputDomain::Raw],
         "filmic_rgb" => vec![InputDomain::SceneLinear, InputDomain::Raw],
         _ => DOMAINS.into(),
     };
@@ -451,17 +481,22 @@ pub(crate) fn normalize(
         .field("mask")
         .node(&node.id));
     }
-    if node.kind == "remove"
+    if matches!(node.kind.as_str(), "remove" | "repair")
         && node
             .mask
             .as_deref()
             .is_none_or(|mask| mask.trim().is_empty())
     {
-        return Err(
-            Error::new("invalid_parameter", "Remove requires a target mask")
-                .field("mask")
-                .node(&node.id),
-        );
+        return Err(Error::new(
+            "invalid_parameter",
+            if node.kind == "remove" {
+                "Remove requires a target mask"
+            } else {
+                "Repair requires a target mask"
+            },
+        )
+        .field("mask")
+        .node(&node.id));
     }
     for key in node.params.keys() {
         if !schema

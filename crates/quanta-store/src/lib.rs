@@ -56,6 +56,20 @@ impl Manifest {
         self.revisions.get(id).ok_or_else(|| revision_not_found(id))
     }
 
+    /// Resolve edits against this snapshot without publishing the candidate.
+    pub fn candidate(&self, base: &str, edits: &[Edit]) -> Result<Revision> {
+        let base = self.revision(base)?;
+        let mut recipe = base.recipe.patch(edits)?;
+        let prior_mask_dependencies = self.operation_dependencies(&base.recipe)?;
+        recipe
+            .dependencies
+            .retain(|dependency| !prior_mask_dependencies.contains(dependency));
+        recipe
+            .dependencies
+            .extend(self.operation_dependencies(&recipe)?);
+        Ok(Revision::new(Some(base.id.clone()), recipe))
+    }
+
     pub fn mask(&self, id: &str) -> Result<&Mask> {
         self.masks.get(id).ok_or_else(|| {
             Error::new("mask_not_found", "Mask is unavailable in this document")
@@ -94,6 +108,14 @@ impl Manifest {
     }
 
     fn node_dependencies(&self, recipe: &Recipe, node: &Node) -> Result<NodeDependencies> {
+        if node.kind == "demosaic" && !self.source.metadata["raw"]["layout"]["bayer"].is_array() {
+            return Err(Error::new(
+                "unsupported_operation",
+                "Demosaic requires a Bayer RAW source",
+            )
+            .field("type")
+            .node(&node.id));
+        }
         let mut dependencies = NodeDependencies::default();
         for (field, mask) in operation_mask_references(node) {
             self.add_mask_dependencies(recipe, mask, &mut dependencies)
@@ -149,25 +171,18 @@ impl Manifest {
                 );
             }
             dependencies.pins.insert(id.into());
-            match &mask.kind {
-                MaskKind::Combine { left, right, .. } => {
-                    pending.extend([left.as_str(), right.as_str()]);
+            pending.extend(mask.kind.child_masks().map(|(_, child)| child));
+            if let MaskKind::Raster { digest, .. } = &mask.kind {
+                dependencies.pins.insert(digest.clone());
+            }
+            if let Some(upstream) = mask.kind.upstream_revision() {
+                let revision = self
+                    .retained_dependency(recipe, upstream, "mask")
+                    .map_err(|error| error.detail("mask", id))?;
+                dependencies.revisions.insert(upstream.to_owned());
+                if recipe.renderer_version == RENDERER_VERSION {
+                    dependencies.pins.insert(revision.recipe_digest.clone());
                 }
-                MaskKind::Raster { digest, .. } => {
-                    dependencies.pins.insert(digest.clone());
-                }
-                MaskKind::LuminanceRange {
-                    upstream_revision, ..
-                } => {
-                    let revision = self
-                        .retained_dependency(recipe, upstream_revision, "mask")
-                        .map_err(|error| error.detail("mask", id))?;
-                    dependencies.revisions.insert(upstream_revision.clone());
-                    if recipe.renderer_version == RENDERER_VERSION {
-                        dependencies.pins.insert(revision.recipe_digest.clone());
-                    }
-                }
-                _ => {}
             }
         }
         Ok(())
@@ -392,19 +407,8 @@ impl Store {
         validate: impl FnOnce(&Manifest, &Recipe) -> Result<T>,
     ) -> Result<(Revision, T)> {
         self.transact(|manifest| {
-            let base = manifest.revision(base)?;
-            let mut recipe = base.recipe.patch(edits)?;
-            let prior_mask_dependencies = manifest.operation_dependencies(&base.recipe)?;
-            recipe.dependencies = recipe
-                .dependencies
-                .difference(&prior_mask_dependencies)
-                .cloned()
-                .collect();
-            recipe
-                .dependencies
-                .extend(manifest.operation_dependencies(&recipe)?);
-            let diagnostics = validate(manifest, &recipe)?;
-            let revision = Revision::new(Some(base.id.clone()), recipe);
+            let revision = manifest.candidate(base, edits)?;
+            let diagnostics = validate(manifest, &revision.recipe)?;
             let revision = manifest
                 .revisions
                 .entry(revision.id.clone())
