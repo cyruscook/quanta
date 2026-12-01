@@ -130,7 +130,7 @@ async function settledFit(page) {
     const width = Math.max(box.clientWidth, box.clientHeight);
     const density = Math.min(2, window.devicePixelRatio || 1);
     const edge = Math.max(192, Math.min(1984, Math.ceil(width * density / 64) * 64));
-    return Math.max(canvas.width, canvas.height) === edge;
+    return Math.max(canvas.width, canvas.height) >= edge;
   }, mainCanvas, { polling: 100 });
 }
 

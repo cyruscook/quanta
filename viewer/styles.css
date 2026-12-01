@@ -336,6 +336,7 @@ button.primary:disabled { opacity: .55; }
   .is-reviewing .review { flex: none; min-height: clamp(285px, 43dvh, 420px); }
   .is-reviewing.is-clean .review { flex: 1; min-height: 0; }
   .review-focus { padding: 9px 10px; flex-wrap: wrap; }
+  .is-reviewing .comparison-pane .assigned-name { display: block; margin-left: 0; }
   .review-feedback { flex: none; overflow: visible; padding: 13px 14px; border-left: 0; border-top: 1px solid #555; }
   .review-items { display: flex; margin-block: 6px 8px; }
   .review-items button { flex: none; max-width: 23ch; }

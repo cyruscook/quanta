@@ -78,7 +78,7 @@ const thumbSlots = new Map();
 let watchedThumbs;
 const reviewSession = createReviewSession({
   storage,
-  describeItem: ({ candidate_revision: id }) => revisionSummary(availableRevisions()[id], availableRevisions()),
+  describeItem: ({ candidate_revision: id }, { manifest: { revisions } }) => revisionSummary(revisions[id], revisions),
   showItem: (item) => {
     setReviewItem(item);
     renderReviewControls();
@@ -180,6 +180,7 @@ function renderTop() {
   const project = state.project;
   removeAuthor.checkProject(project);
   show("project-context", project);
+  show("project-mode", !state.review);
   show("leave-review", state.reviewLink?.reviewId);
   show("show-help", !state.reviewLink?.reviewId);
   show("show-export", project && state.selected && !state.review);
@@ -228,7 +229,8 @@ function setReviewItem({ candidate_revision: candidate, baseline_revision: basel
   state.railParent = parentRevision(candidate);
   state.side = "b";
   state.sideBySide = true;
-  hideMask();
+  state.mask = null;
+  clearMask();
 }
 
 function useProject(project, status) {
@@ -906,10 +908,16 @@ function previewSlot(id, longEdge, frame) {
   return { id, canvas, frame: { width, height, receipt, source, reduced, fallbackReason, provenance }, longEdge };
 }
 
+function nativePreviewFits(slot, longEdge) {
+  const frame = slot?.frame;
+  return frame?.source === "native" && Math.max(frame.width, frame.height) >= longEdge;
+}
+
 function requestPair(force = false) {
   if (!state.selected) return;
   const { selected, baseline, side, longEdge } = state;
-  const key = `${selected}/${baseline ?? ""}/${longEdge}`;
+  const preferNativePreview = Boolean(state.review);
+  const key = `${selected}/${baseline ?? ""}/${longEdge}/${preferNativePreview}`;
   if (state.pair?.key === key && !force) return;
   const previous = state.pair;
   previous?.controller.abort();
@@ -930,15 +938,15 @@ function requestPair(force = false) {
     const id = ids[side];
     if (!id) return;
     const existing = Object.values(previous?.slots ?? {}).find(
-      (slot) => slot.id === id && slot.longEdge === longEdge && slot.frame.source === "wasm"
-        && !Object.values(pair.slots).includes(slot),
+      (slot) => slot.id === id && !Object.values(pair.slots).includes(slot)
+        && (slot.longEdge === longEdge && slot.frame.source === "wasm" || preferNativePreview && nativePreviewFits(slot, longEdge)),
     );
     if (existing && !force) {
       pair.slots[side] = existing;
       return;
     }
     try {
-      const frame = await renderer.render(id, { long_edge: longEdge }, { signal: controller.signal });
+      const frame = await renderer.render(id, { long_edge: longEdge }, { signal: controller.signal, preferNativePreview });
       if (controller.signal.aborted) return;
       const slot = previewSlot(id, longEdge, frame);
       pair.slots[side] = slot;
@@ -1014,7 +1022,8 @@ function previewFailure(id, failure) {
 function describePreview({ frame, id }) {
   const rendererVersion = frame.receipt?.settings?.renderer_version;
   const source = frame.source === "native"
-    ? frame.provenance?.origin === "review" ? "Native preview fallback from review bundle" : "Native preview fallback"
+    ? frame.fallbackReason ? frame.provenance?.origin === "review" ? "Native preview fallback from review bundle" : "Native preview fallback"
+      : "Verified native preview"
     : "Browser preview";
   return [
     `${prefix(id)} · ${frame.width} × ${frame.height}`,
@@ -1226,9 +1235,11 @@ function clearFullscreenPreview() {
 }
 
 function requestFullscreenPreview(longEdge) {
-  const id = fullscreenSide() === "a" ? state.baseline : state.selected;
+  const side = fullscreenSide();
+  const id = side === "a" ? state.baseline : state.selected;
   const previous = state.fullscreenPreview;
   if (longEdge <= state.longEdge || (previous?.id === id && previous.longEdge >= longEdge)) return;
+  if (state.review && nativePreviewFits(state.pair?.slots[side], longEdge)) return;
   clearFullscreenPreview();
   const controller = new AbortController();
   const slot = previous?.id === id ? previous.slot : null;

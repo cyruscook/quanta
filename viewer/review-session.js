@@ -73,17 +73,18 @@ export function createReviewSession({ storage, showItem, describeItem }) {
 
   function showError(id, message) {
     const node = element(id);
-    node.textContent = message || "";
+    if (node.textContent !== (message || "")) node.textContent = message || "";
     node.hidden = !message;
   }
 
   function renderNavigation(session) {
-    const { review, index, submitted, comments } = session;
+    const { review, index, submitted, comments, labels, labelCounts } = session;
     for (const [position, button] of Array.from(nav.children).entries()) {
-      const label = describeItem(review.items[position]);
+      const label = labels[position];
+      const text = labelCounts.get(label) > 1 ? `${label} · ${position + 1}` : label;
       const title = `Revision ${position + 1}, ${label}`;
       const hasComment = Boolean((submitted?.comments[position].comment ?? comments.get(review.items[position].id))?.trim());
-      if (button.textContent !== label) button.textContent = label;
+      if (button.textContent !== text) button.textContent = text;
       button.title = title;
       button.setAttribute("aria-label", hasComment ? `${title}, has feedback` : title);
       button.dataset.hasComment = String(hasComment);
@@ -116,7 +117,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     const entries = review.items.map((item, index) => {
       const row = document.createElement("li");
       const heading = document.createElement("h3");
-      heading.textContent = describeItem(item);
+      heading.textContent = session.labels[index];
       const note = document.createElement("p");
       const comment = submitted?.comments[index].comment ?? comments.get(item.id);
       note.textContent = comment?.trim() ? comment : "No comment";
@@ -148,7 +149,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     const { review, index, submitted, comments, checked } = session;
     const item = review.items[index];
     element("review-title").textContent = review.title?.trim() || "Photo review";
-    element("review-item-title").textContent = describeItem(item);
+    element("review-item-title").textContent = session.labels[index];
     element("review-position").textContent = `Revision ${index + 1} of ${review.items.length}`;
     element("review-state").textContent = submitted ? "Submitted" : session.saving ? "Submitting…" : "";
     element("review-feedback-heading").textContent = submitted ? "Submitted feedback" : "Your feedback";
@@ -214,6 +215,13 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     }
   }
 
+  function setLabels(session, project) {
+    session.labels = session.review.items.map((item) => describeItem(item, project));
+    session.labelCounts = new Map();
+    for (const label of session.labels) session.labelCounts.set(label, (session.labelCounts.get(label) ?? 0) + 1);
+  }
+
+
   function sync(project, review) {
     if (!review) {
       current = undefined;
@@ -221,6 +229,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
       return null;
     }
     if (current?.review.id === review.id && current.project.key === project.key) {
+      if (current.project.manifest.revisions !== project.manifest.revisions) setLabels(current, project);
       current.project = project;
       void checkFeedback(current);
       return null;
@@ -228,6 +237,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     if (dialog.open) dialog.close();
     const key = `quanta-review-draft:${project.manifest.project_id}:${review.id}`;
     current = { review, project, key, comments: new Map(), index: 0, ...savedDraft(key, review) };
+    setLabels(current, project);
     nav.replaceChildren(...review.items.map((_, index) => {
       const button = document.createElement("button");
       button.type = "button";

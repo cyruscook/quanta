@@ -461,7 +461,7 @@ function projectReader(files, manifest, source) {
         throw accessError(error, 'read_failed', `Could not read dependency blob ${id}.`);
       }
     },
-    async readPreview(revisionId) {
+    async readPreview(revisionId, { minimumLongEdge = 0 } = {}) {
       if (!digest(revisionId) || !Object.hasOwn(manifest.revisions, revisionId)) {
         fail('revision_not_found', 'The preview revision is unavailable.');
       }
@@ -473,6 +473,9 @@ function projectReader(files, manifest, source) {
           checkSize(index, MAX_PREVIEW_RECEIPT_BYTES, 'invalid_preview', 'The native preview receipt exceeds the browser limit.');
           const receipt = parseJson(await index.text(), 'invalid_preview', 'The native preview receipt');
           validatePreview(receipt, manifest, manifest.revisions[revisionId]);
+          if (Math.max(receipt.width, receipt.height) < minimumLongEdge) {
+            fail('preview_too_small', 'The native preview is too small for this display.');
+          }
           const file = await files.get(`${directory}/${receipt.digest}.png`);
           if (!file) fail('preview_missing', `Native preview ${receipt.digest} is missing.`);
           checkSize(file, MAX_ASSET_BYTES, 'invalid_preview', 'The native preview exceeds the browser input limit.');

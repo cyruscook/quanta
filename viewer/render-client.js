@@ -113,11 +113,12 @@ export class RenderClient {
     this.setProject(null);
   }
 
-  async render(revision, input = {}, { signal, priority = 'display' } = {}) {
+  async render(revision, input = {}, { signal, priority = 'display', preferNativePreview = false } = {}) {
     if (signal?.aborted) throw abortError();
     const project = this.#projectFor(revision);
     const settings = normalizeSettings(input);
-    const key = JSON.stringify([revision, settings]);
+    const nativeFirst = Boolean(preferNativePreview && settings.long_edge && !settings.overlay && !settings.coverage);
+    const key = JSON.stringify([revision, settings, nativeFirst]);
     const cached = this.#cache.get(key);
     if (cached) {
       this.#cache.delete(key);
@@ -128,7 +129,7 @@ export class RenderClient {
 
     let job = this.#jobs.get(key);
     if (!job) {
-      job = { type: 'render', key, project, revision, settings, priority, waiters: new Set() };
+      job = { type: 'render', key, project, revision, settings, priority, nativeFirst, waiters: new Set() };
       this.#jobs.set(key, job);
     } else if (priority === 'display') {
       job.priority = 'display';
@@ -345,6 +346,14 @@ export class RenderClient {
   }
 
   async #render(job) {
+    if (job.nativeFirst && typeof job.project.reader.readPreview === 'function') {
+      try {
+        return await this.#renderNative(job, undefined, job.settings.long_edge);
+      } catch {
+        this.#assertActive(job);
+        if (!job.waiters.size) throw abortError();
+      }
+    }
     try {
       const { long_edge, width, height } = job.settings;
       if (Math.max(long_edge ?? 0, width ?? 0, height ?? 0) > MAX_FRAME_EDGE || (width ?? 0) * (height ?? 0) > MAX_FRAME_PIXELS) {
@@ -464,15 +473,19 @@ export class RenderClient {
     this.#assertActive(job);
   }
 
-  async #renderNative(job, fallbackReason) {
+  async #renderNative(job, fallbackReason, minimumLongEdge = 0) {
     if (!job.waiters.size) throw abortError();
-    const { bytes, receipt, origin = 'cache' } = await job.project.reader.readPreview(job.revision);
+    const { bytes, receipt, origin = 'cache' } = await job.project.reader.readPreview(job.revision, { minimumLongEdge });
     this.#assertActive(job);
+    if (!job.waiters.size) throw abortError();
     const { width, height, renderer_version } = receipt;
     const frame = job.project.manifest.frames[receipt.frame];
     const renderer = job.project.manifest.revisions[job.revision].recipe.renderer_version;
     if (!frame || receipt.revision !== job.revision || renderer_version !== renderer || receipt.profile !== 'srgb-v1') {
       throw renderError('invalid_preview', 'The native preview does not match the requested revision and renderer.');
+    }
+    if (Math.max(width, height) < minimumLongEdge) {
+      throw renderError('preview_too_small', 'The native preview is too small for this display.');
     }
     const decoded = await this.#send('preview', { previewBytes: bytes, width, height }, [bytes]);
     const { settings } = job;
@@ -486,7 +499,7 @@ export class RenderClient {
       ...decoded, width, height, reduced, source: 'native',
       receipt: { frame, settings: { renderer_version, profile: 'srgb' }, native_preview: receipt },
       provenance: { kind: 'verified-native-review', origin, dimensionsMatch, requested: { ...settings } },
-      fallbackReason: { code: fallbackReason.code, message: fallbackReason.message },
+      fallbackReason: fallbackReason && { code: fallbackReason.code, message: fallbackReason.message },
     };
   }
 }

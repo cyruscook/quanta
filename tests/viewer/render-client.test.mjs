@@ -212,6 +212,35 @@ test('an unusable native preview leaves the original capability error visible', 
   });
 });
 
+test('a linked review uses a fitting verified preview before opening the source', async (t) => {
+  const worker = fakeWorker(t);
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const project = projectFixture();
+  const readPreview = project.reader.readPreview;
+  const requested = [];
+  project.reader.readPreview = async (revision, options) => {
+    requested.push(options.minimumLongEdge);
+    return readPreview(revision);
+  };
+  client.setProject(project);
+
+  const reviewing = { preferNativePreview: true };
+  const native = await client.render(A, { long_edge: 1 }, reviewing);
+  assert.equal(native.source, 'native');
+  assert.equal(native.fallbackReason, undefined);
+  assert.deepEqual(worker.calls, ['preview']);
+
+  const larger = await client.render(A, { long_edge: 32 }, reviewing);
+  const browsing = await client.render(A, { long_edge: 1 });
+  const actual = await client.exportImage(A, { profile: 'srgb', encoding: { format: 'png' } });
+  assert.equal(larger.source, 'wasm');
+  assert.equal(browsing.source, 'wasm');
+  assert.equal(actual.receipt.frame.width, 8192);
+  assert.deepEqual(requested, [1, 32]);
+  assert.deepEqual(worker.calls.slice(1, 5), ['open', 'manifest', A, A]);
+});
+
 test('export uses the requested output options and dependencies without the display cache', async (t) => {
   const worker = fakeWorker(t, { needBlob: true });
   const client = new RenderClient();
