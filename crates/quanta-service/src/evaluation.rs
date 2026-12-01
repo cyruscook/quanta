@@ -15,8 +15,8 @@ use quanta_render::output_working_bytes;
 use quanta_render::{
     CheckpointCache, CompiledRender, MaskResources, MeasureSpec, MeasureStage, Measurement,
     OutputProfile, REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, RasterCoverage,
-    RasterSource, RenderSpec, Rendered, SourceTraversal, compile, measure_observation,
-    output_dimensions, render_reference, write_packed_pixels,
+    RasterSource, RenderSpec, Rendered, SourceTraversal, blur_scratch_bytes, compile,
+    measure_observation, output_dimensions, render_reference, write_packed_pixels,
 };
 use quanta_store::{Manifest, Store};
 
@@ -547,6 +547,7 @@ impl Dependencies<'_> {
             .flat_map(|recipe| &recipe.operations)
             .map(|node| match node.kind.as_str() {
                 "denoise" => source_pixels * 32,
+                "blur" => blur_scratch_bytes(node, interpretation.width, interpretation.height),
                 "clone" | "heal" | "lens_chromatic_aberration" => source_pixels * 16,
                 "remove" => {
                     source_pixels * REMOVE_SCRATCH_BYTES_PER_PIXEL as u64

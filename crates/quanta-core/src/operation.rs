@@ -20,7 +20,7 @@ pub(crate) use adjustments::validate_retouch_coordinates;
 use adjustments::{
     ADJUSTMENT_OPERATIONS, adjustment_schema, normalize_adjustment, validate_adjustment,
 };
-pub use adjustments::{MAX_REMOVE_DONOR_REGIONS, RemoveDonorRegion};
+pub use adjustments::{MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, RemoveDonorRegion};
 
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
@@ -196,6 +196,7 @@ pub fn operation_schema_for_renderer(
         | "hue"
         | "monochrome"
         | "denoise"
+        | "blur"
         | "clone"
         | "heal"
         | "remove"

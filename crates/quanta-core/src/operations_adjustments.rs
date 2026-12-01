@@ -19,6 +19,7 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "monochrome",
     "rgb_matrix",
     "denoise",
+    "blur",
     "clone",
     "heal",
     "remove",
@@ -28,6 +29,7 @@ const MAX_GUIDES: usize = 16;
 const MAX_GUIDE_VERTICES: usize = 64;
 const MAX_TOTAL_GUIDE_VERTICES: usize = 256;
 pub const MAX_REMOVE_DONOR_REGIONS: usize = 15;
+pub const MAX_BLUR_SIGMA: f64 = 32.0;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -190,6 +192,18 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                 ),
                 number("amount", "blend fraction", 0.0, 1.0, Some(json!(0))),
             ],
+        ),
+        "blur" => (
+            "Soften linear working RGB with a separable Gaussian truncated at ceil(3 × sigma). Renormalize over in-bounds samples weighted by alpha, preserve destination alpha, and blend by mask coverage.",
+            Stage::Detail,
+            "square neighborhood in full-resolution source pixels; zero sigma is an identity",
+            vec![number(
+                "sigma",
+                "Gaussian standard deviation in full-resolution source pixels",
+                0.0,
+                MAX_BLUR_SIGMA,
+                Some(json!(2)),
+            )],
         ),
         "clone" | "heal" => (
             if kind == "clone" {

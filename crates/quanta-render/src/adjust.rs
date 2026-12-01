@@ -1,6 +1,6 @@
 use std::f64::consts::{PI, TAU};
 
-use quanta_core::{Error, Node, QResult};
+use quanta_core::{Error, MAX_BLUR_SIGMA, Node, QResult};
 
 use crate::{
     number, pixel_center,
@@ -22,6 +22,7 @@ pub(crate) fn apply(
     match node.kind.as_str() {
         "exposure" => exposure(node, pixels, coverage),
         "denoise" => denoise(node, pixels, width, height, coverage),
+        "blur" => blur(node, pixels, width, height, coverage),
         "clone" | "heal" => retouch(node, pixels, width, height, sample, coverage),
         _ => {
             if let Some(adjustment) = PointAdjustment::new(node)? {
@@ -363,6 +364,90 @@ fn denoise(
             Ok(())
         },
     )
+}
+
+fn blur_radius(sigma: f64) -> usize {
+    libm::ceil(3.0 * sigma) as usize
+}
+
+pub fn blur_scratch_bytes(node: &Node, width: u32, height: u32) -> u64 {
+    // Budgeting can precede recipe validation, so reserve for the largest kernel
+    // if the stored value is missing or invalid.
+    let sigma = node.params["sigma"]
+        .as_f64()
+        .filter(|sigma| (0.0..=MAX_BLUR_SIGMA).contains(sigma))
+        .unwrap_or(MAX_BLUR_SIGMA);
+    if sigma == 0.0 {
+        return 0;
+    }
+    let radius = blur_radius(sigma);
+    let rows = (2 * radius + 1).min(height as usize);
+    u64::from(width) * rows as u64 * size_of::<[f64; 4]>() as u64
+        + ((radius + 1) * size_of::<f64>()) as u64
+}
+
+fn blur(
+    node: &Node,
+    pixels: &mut [[f32; 4]],
+    width: u32,
+    height: u32,
+    coverage: impl Fn(usize) -> f32,
+) -> QResult<()> {
+    let sigma = number(node, "sigma")?;
+    if sigma == 0.0 {
+        return Ok(());
+    }
+    let (width, height) = (width as usize, height as usize);
+    let radius = blur_radius(sigma);
+    let weights: Vec<_> = (0..=radius)
+        .map(|offset| {
+            let distance = offset as f64 / sigma;
+            libm::exp(-0.5 * distance * distance)
+        })
+        .collect();
+    let rows = (2 * radius + 1).min(height);
+    let mut horizontal = Vec::new();
+    horizontal
+        .try_reserve_exact(width * rows)
+        .map_err(|_| allocation_error())?;
+    horizontal.resize(width * rows, [0.0; 4]);
+    let row = |y| y * width..(y + 1) * width;
+    let slot = |y| row(y % rows);
+
+    // Cache each horizontal row before its original pixels can be overwritten.
+    let mut next = 0;
+    for y in 0..height {
+        let top = y.saturating_sub(radius);
+        let bottom = (y + radius).min(height - 1);
+        while next <= bottom {
+            let source = &pixels[row(next)];
+            for (x, sum) in horizontal[slot(next)].iter_mut().enumerate() {
+                *sum = [0.0; 4];
+                let left = x.saturating_sub(radius);
+                let right = (x + radius).min(width - 1);
+                for (offset, &sample) in source[left..=right].iter().enumerate() {
+                    accumulate(sum, associated(sample), weights[x.abs_diff(left + offset)]);
+                }
+            }
+            next += 1;
+        }
+        for (x, pixel) in pixels[row(y)].iter_mut().enumerate() {
+            let weight = coverage(y * width + x);
+            if weight > 0.0 && pixel[3] > 0.0 {
+                let mut sum = [0.0; 4];
+                for sample_y in top..=bottom {
+                    accumulate(
+                        &mut sum,
+                        horizontal[slot(sample_y).start + x],
+                        weights[y.abs_diff(sample_y)],
+                    );
+                }
+                let rgb = [sum[0], sum[1], sum[2]].map(|channel| channel / sum[3]);
+                blend(node, pixel, rgb, weight)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn retouch(
