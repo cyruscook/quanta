@@ -4,8 +4,8 @@
   "request": {"plane": 0},
   "stage": "decoder_output_before_calibration",
   "frame": "unoriented_full_sensor_plane",
-  "sample_order": "row-major unsigned 16-bit little-endian. Bayer has one sample per site. Linear RGB is interleaved R, G, B.",
-  "comparison": "Exact sample SHA-256 and exact numeric metadata",
+  "sample_order": "row-major unsigned 16-bit little-endian. Bayer and X-Trans have one sample per site. Linear RGB is interleaved R, G, B.",
+  "comparison": "Exact sample SHA-256 and numeric metadata with case-specific calibration tolerances",
   "cases": [
     {
       "file": "portrait.dng",
@@ -127,6 +127,272 @@
       "credit": "raw.pixls.us Canon EOS 5D Mark III camera contributor",
       "sha256": "0608c9f277307b745530e61b589c465540611df22f9a1fe2d01237c5b2b4c13b",
       "expected_error": {"code": "unsupported_recording_mode", "field": "source"}
+    },
+    {
+      "file": "fuji-x30.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/1144/nice/Fujifilm%20-%20X30%20-%2012bit%2012bit%20uncompressed%20%284:3%29.RAF",
+      "source_revision": "raw.pixls.us record 1144, 2017-02-25",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X30 sample contributor",
+      "sha256": "1f65f680600c85a6f561d2b0ad7cd1f9d93ee7f733aafe4ecd37667d984dd6c4",
+      "sample_sha256": "5c2d7b7cd20200bcad801f746e61ce16a3ec2571178deec13271db222b17253f",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X30",
+        "pattern": [1, 2, 1, 1, 0, 1, 0, 1, 0, 2, 1, 2, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 1, 2, 1, 2, 0, 1, 0, 1, 0, 1, 1, 2, 1],
+        "active_area": [16, 6, 4016, 3006],
+        "bit_depth": 12,
+        "mode": "x-trans-uncompressed-v1",
+        "dimensions": [4096, 3012],
+        "black": [256, 256, 256],
+        "white": 4095,
+        "as_shot_gain": [1.7417218543046358, 1.0, 1.9271523178807948]
+      }
+    },
+    {
+      "file": "fuji-x-t20-uncompressed.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/1177/nice/Fujifilm%20-%20X-T20%20-%2014bit%2014bit%20uncompressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 1177, 2017-03-08",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T20 sample contributor",
+      "sha256": "afe552f4a2794c7aa2376dd826165354b243dcf6f2296b01505dded8c8e4be76",
+      "sample_sha256": "3dbdce8e81309aea649b06164ce89dcf220e0c20769526c6eac68b129f937a0e",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-T20",
+        "pattern": [0, 2, 1, 2, 0, 1, 1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2],
+        "active_area": [16, 16, 6016, 4016],
+        "bit_depth": 14,
+        "mode": "x-trans-uncompressed-v1",
+        "dimensions": [6160, 4032],
+        "black": [1022, 1022, 1022],
+        "white": 16383,
+        "as_shot_gain": [1.966887417218543, 1.0, 1.8443708609271523]
+      }
+    },
+    {
+      "file": "fuji-x-t20-lossless.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/1178/nice/Fujifilm%20-%20X-T20%20-%2014bit%2014bit%20compressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 1178, 2017-03-08",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T20 sample contributor",
+      "sha256": "a23045101b2912e64f154100d646c228c0d16585d21e95e0d1a006e537f7784c",
+      "sample_sha256": "fdc54dea77cc933b1bdb279380be89566a4384970c3d9c4a3c992293b2958bfb",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-T20",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [16, 21, 6016, 4021],
+        "bit_depth": 14,
+        "mode": "x-trans-lossless-compressed-v1",
+        "dimensions": [6048, 4038],
+        "black": [1022, 1022, 1022],
+        "white": 16383,
+        "as_shot_gain": [1.966887417218543, 1.0, 1.8443708609271523]
+      }
+    },
+    {
+      "file": "fuji-x-pro1.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/1191/nice/Fujifilm%20-%20X-Pro1%20-%2012bit%2012bit%20uncompressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 1191, 2017-03-19",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-Pro1 sample contributor",
+      "sha256": "0b1046c299d9eb222a8f003bd047f2a34f507da0d1704ac32cefbc82f799d121",
+      "sample_sha256": "d8a7542c288c9b4cd5e20dcb66c9a174bd2e028874cd82c7e44a86cadfc92a02",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-Pro1",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [28, 12, 4924, 3276],
+        "bit_depth": 12,
+        "mode": "x-trans-uncompressed-v1",
+        "dimensions": [5120, 3288],
+        "black": [255, 255, 255],
+        "white": 4095,
+        "as_shot_gain": [1.8311258278145695, 1.0, 1.728476821192053]
+      }
+    },
+    {
+      "file": "fuji-x-t200-bayer.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/3899/nice/Fujifilm%20-%20X-T200%20-%2014bit%2014bit%20uncompressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 3899, 2020-04-28",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T200 sample contributor",
+      "sha256": "8fc8dfa5b4741246287c430010d9699fe6f1e512ac03e14abea72e63cb022051",
+      "expected_error": {
+        "code": "unsupported_recording_mode",
+        "field": "source"
+      }
+    },
+    {
+      "file": "fuji-x-t4-lossy.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/3918/nice/Fujifilm%20-%20X-T4%20-%2014bit%2014bit%20compressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 3918, 2020-05-08",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T4 sample contributor",
+      "sha256": "871836938ffa695f4c41765ddb107c2703ce755f7f3ced7e10f9e04746f1734e",
+      "sample_sha256": "775608237691fe9c00619558978bcb7d208eea483b98aa08971255a2b88633ee",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-T4",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [6, 13, 6246, 4173],
+        "bit_depth": 14,
+        "mode": "x-trans-lossy-compressed-v1",
+        "dimensions": [6384, 4182],
+        "black": [1022, 1022, 1022],
+        "white": 16383,
+        "as_shot_gain": [1.9304635761589404, 1.0, 2.119205298013245]
+      }
+    },
+    {
+      "file": "fuji-x-t5-lossless.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/6122/nice/Fujifilm%20-%20X-T5%20-%2014bit%2014bit%20compressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 6122, 2022-11-20",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T5 sample contributor",
+      "sha256": "b2a067e7fda16338f15c2532caa12b238b2415dc1c75a96a6d24d3445cfd0ae3",
+      "sample_sha256": "e0224589abfd97ccd453fd3fed7f76766c39c252047b649645e46f29921eb908",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-T5",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [12, 21, 7740, 5173],
+        "bit_depth": 14,
+        "mode": "x-trans-lossless-compressed-v1",
+        "dimensions": [7872, 5196],
+        "black": [1020, 1020, 1020],
+        "white": 16383,
+        "as_shot_gain": [2.1026490066225167, 1.0, 1.619205298013245]
+      }
+    },
+    {
+      "file": "fuji-x-t5-lossy.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/6123/nice/Fujifilm%20-%20X-T5%20-%2014bit%2014bit%20compressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 6123, 2022-11-20",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T5 sample contributor",
+      "sha256": "cddd7ae0c43f9280876e5fdcbdf8878718972ebd3d034d8affc8cfc6752d33dc",
+      "sample_sha256": "0b19a4f1fb56a290f5aa6c9e7185c77b7484e31f6ea1cf40c31b428f0c894ca3",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-T5",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [12, 21, 7740, 5173],
+        "bit_depth": 14,
+        "mode": "x-trans-lossy-compressed-v1",
+        "dimensions": [7872, 5196],
+        "black": [1020, 1020, 1020],
+        "white": 16383,
+        "as_shot_gain": [2.0695364238410594, 1.0, 1.6456953642384107]
+      }
+    },
+    {
+      "file": "fuji-x-t5-uncompressed.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/6124/nice/Fujifilm%20-%20X-T5%20-%2014bit%2014bit%20uncompressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 6124, 2022-11-20",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T5 sample contributor",
+      "sha256": "8695176eec781eb0baa2d03cfcd4bf9b5884efb49b9455ab88406f14dda437fc",
+      "sample_sha256": "7ee1af041d363757a25d6c69e7b86eb2cf64951779b1eb48016d7948803b2878",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-T5",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [12, 21, 7740, 5173],
+        "bit_depth": 14,
+        "mode": "x-trans-uncompressed-v1",
+        "dimensions": [7872, 5196],
+        "black": [1020, 1020, 1020],
+        "white": 16383,
+        "as_shot_gain": [2.0728476821192054, 1.0, 1.6456953642384107]
+      }
+    },
+    {
+      "file": "fuji-x-t5-sports-finder.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/7271/nice/Fujifilm%20-%20X-T5%20-%2014bit%2014bit%20compressed%20%2816:9%29.RAF",
+      "source_revision": "raw.pixls.us record 7271, 2024-02-29",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-T5 sample contributor",
+      "sha256": "b77b0352a02c5a9272f5e4ee0bfb9ba270cf7482a727f5ffb91cf1d41a280e2c",
+      "sample_sha256": "f286f8434201446f6df583fe65fc718f4980a0a33ed95d2f6f1a69dd2d942ebd",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-T5",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [876, 21, 6876, 4021],
+        "bit_depth": 14,
+        "mode": "x-trans-lossless-compressed-v1",
+        "dimensions": [7872, 4044],
+        "black": [1020, 1020, 1020],
+        "white": 16383,
+        "as_shot_gain": [1.880794701986755, 1.0, 1.9105960264900663]
+      }
+    },
+    {
+      "file": "fuji-x100vi-portrait.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/7302/nice/Fujifilm%20-%20X100VI%20-%2014bit%2014bit%20compressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 7302, 2024-03-02",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X100VI sample contributor",
+      "sha256": "7f19c7c5914542b91829ac2e41c8d4c10e414b28b0f7a793001e1a979c8c6056",
+      "sample_sha256": "d6e3ee9a48f44f17a0ddeeb61182c0ba075669afd1fbe4fde31722e8db3d2769",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 8,
+        "model": "X100VI",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [12, 21, 7740, 5173],
+        "bit_depth": 14,
+        "mode": "x-trans-lossy-compressed-v1",
+        "dimensions": [7872, 5196],
+        "black": [1023, 1023, 1023],
+        "white": 16383,
+        "as_shot_gain": [2.2582781456953644, 1.0, 1.4834437086092715]
+      }
+    },
+    {
+      "file": "fuji-x-e5-lossy.RAF",
+      "cache_only": true,
+      "source_url": "https://raw.pixls.us/getfile.php/8509/nice/Fujifilm%20-%20X-E5%20-%2014bit%20lossy%20compressed%20%283:2%29.RAF",
+      "source_revision": "raw.pixls.us record 8509, 2025-08-20",
+      "license": "CC0-1.0",
+      "credit": "raw.pixls.us Fujifilm X-E5 sample contributor",
+      "sha256": "28f56cc9784164209e92fae209bdcc78267bd692aa2fb964595485f7e93692ab",
+      "sample_sha256": "4bf0e7e6bd20c554602e3aadcce30a6a902cca36d408fca722f4189c03d5fe37",
+      "reference": "LibRaw 0.22.2 via rawpy 0.28.0 for the entire sample plane, calibration and dimensions. EXIF orientation and camera crop and CFA from the RAF metadata.",
+      "expected": {
+        "orientation": 1,
+        "model": "X-E5",
+        "pattern": [1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1],
+        "active_area": [12, 21, 7740, 5173],
+        "bit_depth": 14,
+        "mode": "x-trans-lossy-compressed-v1",
+        "dimensions": [7872, 5196],
+        "black": [1023, 1023, 1023],
+        "white": 16383,
+        "as_shot_gain": [1.9635761589403973, 1.0, 1.8178807947019868]
+      }
     }
   ]
 }

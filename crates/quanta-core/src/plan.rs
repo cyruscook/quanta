@@ -100,7 +100,7 @@ pub struct PlanGrid {
 pub enum SignalConversion {
     /// Unassociate alpha and supply opaque alpha when the raster has no alpha channel.
     RasterToWorking,
-    /// Normalize the selected RAW active area and demosaic if the source is Bayer.
+    /// Normalize the selected RAW active area and demosaic if the source is mosaiced.
     SensorToCamera,
     /// Convert calibrated camera RGB through the pinned camera matrix into scene-linear sRGB.
     CameraToWorking,

@@ -19,7 +19,7 @@ use rawler::{
 use crate::{
     DecodedImage, DecodedPixels, ImageInfo, RawInfo, RawLayout, RawPlane,
     camera_dng::{self, CameraDng},
-    check_dimensions, decode_error, unsupported,
+    check_dimensions, decode_error, raf, unsupported, valid_xtrans_pattern,
 };
 
 pub(crate) const DECODER: &str = "rawler-0.8.0/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7";
@@ -33,6 +33,7 @@ enum Mode {
     DngBayer,
     DngLinear,
     CameraDng(CameraDng),
+    Raf(raf::Recording),
 }
 
 impl Mode {
@@ -42,6 +43,7 @@ impl Mode {
             Self::DngBayer => DNG_BAYER,
             Self::DngLinear => DNG_LINEAR,
             Self::CameraDng(camera) => camera.name(),
+            Self::Raf(recording) => recording.mode,
         }
     }
 }
@@ -54,6 +56,13 @@ pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedIm
 }
 
 fn decode_inner(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> {
+    if bytes.starts_with(raf::SIGNATURE) {
+        reject_raw_override(requested)?;
+        let recording = raf::preflight(bytes)?;
+        let source = RawSource::new_from_slice(bytes);
+        let raw = rawler::decode(&source, &RawDecodeParams::default()).map_err(decode_error)?;
+        return adapt(raw, Mode::Raf(recording), recording.orientation, None);
+    }
     let big_endian = bytes.starts_with(b"MM");
     let endian = if big_endian {
         Endian::Big
@@ -94,13 +103,7 @@ fn decode_inner(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> 
     } else {
         return super::linear_tiff::decode(bytes, requested);
     };
-    if requested.is_some() {
-        return Err(Error::new(
-            "unsupported_interpretation",
-            "RAW source interpretation is defined by its verified camera mode",
-        )
-        .field("interpretation"));
-    }
+    reject_raw_override(requested)?;
     let raw = rawler::decode(
         &RawSource::new_from_slice(bytes),
         &RawDecodeParams::default(),
@@ -112,6 +115,17 @@ fn decode_inner(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> 
         .filter(|n| (1..=8).contains(n))
         .ok_or_else(|| decode_error("Invalid RAW orientation"))?;
     adapt(raw, mode, orientation, forward)
+}
+
+fn reject_raw_override(requested: Option<&str>) -> QResult<()> {
+    if requested.is_some() {
+        return Err(Error::new(
+            "unsupported_interpretation",
+            "RAW source interpretation is defined by its verified camera mode",
+        )
+        .field("interpretation"));
+    }
+    Ok(())
 }
 
 fn preflight_cr2(root: &IFD, raw: &IFD, bytes: &[u8]) -> QResult<()> {
@@ -272,10 +286,17 @@ fn adapt(
     {
         return Err(invalid());
     }
+    if let Mode::Raf(recording) = mode {
+        if [width, height] != recording.dimensions {
+            return Err(invalid());
+        }
+        active_area = recording.crop.unwrap_or(active_area);
+    }
     let [left, top, right, bottom] = active_area;
     if left >= right || top >= bottom || right > width || bottom > height {
         return Err(invalid());
     }
+    let mut xtrans_black_levels = None;
     let (layout, black_levels, white_levels, bayer_black_levels, bayer_white_levels) =
         match (&raw.photometric, raw.cpp, mode) {
             (
@@ -321,6 +342,49 @@ fn adapt(
                     summarize_sites(pattern, white),
                     Some(black),
                     Some(white),
+                )
+            }
+            (RawPhotometricInterpretation::Cfa(config), 1, Mode::Raf(_))
+                if (config.cfa.width, config.cfa.height) == (6, 6)
+                    && right - left >= 6
+                    && bottom - top >= 6 =>
+            {
+                let pattern = std::array::from_fn(|y| {
+                    std::array::from_fn(|x| config.cfa.color_at(y, x) as u8)
+                });
+                if !valid_xtrans_pattern(pattern) || raw.whitelevel.0.len() != 1 {
+                    return Err(invalid());
+                }
+                let white = raw.whitelevel.0[0] as f32;
+                let black = raw.blacklevel.as_vec();
+                let black = match (
+                    raw.blacklevel.width,
+                    raw.blacklevel.height,
+                    raw.blacklevel.cpp,
+                    black.as_slice(),
+                ) {
+                    (1, 1, 1, [black]) => [[*black; 6]; 6],
+                    (6, 6, 1, black) if black.len() == 36 => {
+                        std::array::from_fn(|y| std::array::from_fn(|x| black[y * 6 + x]))
+                    }
+                    _ => return Err(invalid()),
+                };
+                if black.iter().flatten().any(|&black| !valid_levels(black, white)) {
+                    return Err(invalid());
+                }
+                let mut sums = [0.0; 3];
+                let mut counts = [0; 3];
+                for (color, value) in pattern.into_iter().flatten().zip(black.into_iter().flatten()) {
+                    sums[color as usize] += value;
+                    counts[color as usize] += 1;
+                }
+                xtrans_black_levels = Some(black);
+                (
+                    RawLayout::XTrans(pattern),
+                    std::array::from_fn(|c| sums[c] / counts[c] as f32),
+                    [white; 3],
+                    None,
+                    None,
                 )
             }
             (
@@ -382,6 +446,7 @@ fn adapt(
     }
     let (format, bit_depth) = match mode {
         Mode::Canon7d => ("cr2", 14),
+        Mode::Raf(recording) => ("raf", recording.bit_depth),
         Mode::CameraDng(camera) => ("dng", camera.bit_depth()),
         _ => ("dng", 16),
     };
@@ -394,7 +459,16 @@ fn adapt(
         layout,
         camera_to_xyz,
     );
-    let profile_digest = if forward.is_some() {
+    let profile_digest = if matches!(mode, Mode::Raf(_)) {
+        digest_json(&(
+            profile_identity,
+            active_area,
+            xtrans_black_levels,
+            white_levels,
+            as_shot_wb,
+            raf::DEMOSAIC,
+        ))
+    } else if forward.is_some() {
         digest_json(&(
             profile_identity,
             active_area,
@@ -413,6 +487,7 @@ fn adapt(
             "white_balance".into(),
             "exposure".into(),
         ],
+        RawLayout::XTrans(_) => vec![raf::DEMOSAIC.into(), "white_balance".into(), "exposure".into()],
         RawLayout::LinearRgb => vec!["white_balance".into(), "exposure".into()],
     };
     let metadata = RawInfo {
@@ -427,6 +502,7 @@ fn adapt(
         white_levels,
         bayer_black_levels,
         bayer_white_levels,
+        xtrans_black_levels,
         as_shot_wb,
         camera_to_xyz,
         profile_digest: profile_digest.clone(),
@@ -462,6 +538,7 @@ fn adapt(
             white_levels,
             bayer_black_levels,
             bayer_white_levels,
+            xtrans_black_levels,
             as_shot_wb,
             camera_to_xyz,
         }),

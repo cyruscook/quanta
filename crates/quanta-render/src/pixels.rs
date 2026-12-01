@@ -154,6 +154,9 @@ pub(crate) fn validate_raw(plane: &RawPlane, width: u32, height: u32) -> QResult
             "Decoded RAW active area does not match the recorded source",
         ));
     }
+    let valid_levels = |black: f32, white: f32| {
+        black.is_finite() && white.is_finite() && black >= 0.0 && white > black
+    };
     let channels = match plane.layout {
         RawLayout::Bayer(cfa) => {
             if width < 2
@@ -170,6 +173,24 @@ pub(crate) fn validate_raw(plane: &RawPlane, width: u32, height: u32) -> QResult
             }
             1
         }
+        RawLayout::XTrans(pattern) => {
+            if width < 6
+                || height < 6
+                || !quanta_io::valid_xtrans_pattern(pattern)
+                || !plane.xtrans_black_levels.is_some_and(|black| {
+                    black.into_iter().zip(pattern).all(|(levels, colors)| {
+                        levels.into_iter().zip(colors).all(|(black, color)| {
+                            valid_levels(black, plane.white_levels[color as usize])
+                        })
+                    })
+                })
+            {
+                return Err(invalid_source(
+                    "Invalid X-Trans pattern, active area, or site calibration",
+                ));
+            }
+            1
+        }
         RawLayout::LinearRgb => 3,
     };
     let expected = u64::from(plane.width)
@@ -180,9 +201,6 @@ pub(crate) fn validate_raw(plane: &RawPlane, width: u32, height: u32) -> QResult
             "Decoded RAW sample count does not match the plane layout",
         ));
     }
-    let valid_levels = |black: f32, white: f32| {
-        black.is_finite() && white.is_finite() && black >= 0.0 && white > black
-    };
     if let RawLayout::Bayer(cfa) = plane.layout {
         for (site, color) in cfa.into_iter().enumerate() {
             let (black, white) = levels(plane, color as usize, Some(site));
@@ -227,6 +245,11 @@ pub(crate) fn raw_site(plane: &RawPlane, x: u32, y: u32, channel: usize) -> (f32
     let index = y as usize * plane.width as usize + x as usize;
     let (index, site) = match plane.layout {
         RawLayout::Bayer(_) => (index, Some(site_index(x, y))),
+        RawLayout::XTrans(_) => {
+            let black =
+                plane.xtrans_black_levels.as_ref().unwrap()[(y % 6) as usize][(x % 6) as usize];
+            return (f32::from(plane.samples[index]), black, plane.white_levels[channel]);
+        }
         RawLayout::LinearRgb => (index * 3 + channel, None),
     };
     let (black, white) = levels(plane, channel, site);
@@ -259,14 +282,7 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
             ))
         })
         .collect::<QResult<Vec<_>>>()?;
-    let [left, top, _, _] = plane.active_area;
-    for (index, pixel) in output.iter_mut().enumerate() {
-        let x = left + (index % input.width as usize) as u32;
-        let y = top + (index / input.width as usize) as u32;
-        let mut camera = match plane.layout {
-            RawLayout::Bayer(cfa) => demosaic(plane, cfa, x, y),
-            RawLayout::LinearRgb => [0, 1, 2].map(|channel| calibrated(plane, x, y, channel)),
-        };
+    let finish = |pixel: &mut [f32; 4], mut camera: [f32; 3]| -> QResult<()> {
         let calibrated = camera;
         for (sample, gain) in camera.iter_mut().zip(white_balance) {
             *sample *= gain;
@@ -289,6 +305,31 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
             ));
         }
         *pixel = [rgb[0], rgb[1], rgb[2], 1.0];
+        Ok(())
+    };
+    let [left, top, _, _] = plane.active_area;
+    match plane.layout {
+        RawLayout::XTrans(pattern) => {
+            #[cfg(feature = "native")]
+            crate::xtrans::develop(plane, pattern, &mut output, finish)?;
+            #[cfg(not(feature = "native"))]
+            {
+                let _ = pattern;
+                return Err(invalid_source("X-Trans development requires the native renderer"));
+            }
+        }
+        layout => {
+            for (index, pixel) in output.iter_mut().enumerate() {
+                let x = left + (index % input.width as usize) as u32;
+                let y = top + (index / input.width as usize) as u32;
+                let camera = match layout {
+                    RawLayout::Bayer(cfa) => demosaic(plane, cfa, x, y),
+                    RawLayout::LinearRgb => [0, 1, 2].map(|channel| calibrated(plane, x, y, channel)),
+                    RawLayout::XTrans(_) => unreachable!(),
+                };
+                finish(pixel, camera)?;
+            }
+        }
     }
     Ok(output)
 }
@@ -325,7 +366,7 @@ fn matrix(matrix: [[f32; 3]; 3], [x, y, z]: [f32; 3]) -> [f32; 3] {
     matrix.map(|[a, b, c]| a * x + b * y + c * z)
 }
 
-fn calibrated(plane: &RawPlane, x: u32, y: u32, channel: usize) -> f32 {
+pub(crate) fn calibrated(plane: &RawPlane, x: u32, y: u32, channel: usize) -> f32 {
     let (value, black, white) = raw_site(plane, x, y, channel);
     ((value - black) / (white - black)).clamp(0.0, 1.0)
 }

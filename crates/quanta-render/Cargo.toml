@@ -6,7 +6,7 @@ rust-version.workspace = true
 
 [features]
 default = ["native"]
-native = ["quanta-io/native"]
+native = ["quanta-io/native", "dep:rawler"]
 
 [dependencies]
 quanta-core = { path = "../quanta-core" }
@@ -17,6 +17,7 @@ schemars.workspace = true
 sha2.workspace = true
 hex.workspace = true
 libm = "0.2"
+rawler = { version = "=0.8.0", optional = true }
 
 [build-dependencies]
 sha2.workspace = true

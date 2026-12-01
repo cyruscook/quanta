@@ -340,6 +340,7 @@ fn raw_display_view_rolls_off_textured_highlights_and_fits_saturated_patches() {
         white_levels: [1000.0; 3],
         bayer_black_levels: None,
         bayer_white_levels: None,
+        xtrans_black_levels: None,
         as_shot_wb: [4.0; 3],
         camera_to_xyz: [
             [0.412_456_4, 0.357_576_1, 0.180_437_5],
@@ -1108,6 +1109,7 @@ fn capture_saturation_counts_only_active_bayer_sites_at_their_own_threshold() {
         white_levels: [120.0; 3],
         bayer_black_levels: None,
         bayer_white_levels: Some([100.0, 90.0, 130.0, 100.0]),
+        xtrans_black_levels: None,
         as_shot_wb: [1.0; 3],
         camera_to_xyz: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     });
@@ -1458,6 +1460,7 @@ fn raw_highlight_reconstruction_uses_unclipped_channels_and_preserves_full_clipp
         white_levels: [100.0; 3],
         bayer_black_levels: None,
         bayer_white_levels: None,
+        xtrans_black_levels: None,
         as_shot_wb: [1.0, 2.0, 1.0],
         camera_to_xyz: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     });
