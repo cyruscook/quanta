@@ -218,3 +218,115 @@ fn assert_profile(actual: &[[f32; 3]; 3], expected: [[f32; 3]; 3]) {
         );
     }
 }
+
+#[test]
+fn raf_rejects_truncated_container_and_invalid_requests() {
+    let signature = b"FUJIFILMCCD-RAW ";
+    assert_eq!(
+        decode(signature, None, None).unwrap_err().code,
+        "decode_failed"
+    );
+    assert_eq!(
+        decode(signature, Some(1), None).unwrap_err().code,
+        "unsupported_plane"
+    );
+    assert_eq!(
+        decode(signature, None, Some("srgb")).unwrap_err().code,
+        "unsupported_interpretation"
+    );
+}
+
+#[test]
+#[ignore = "needs the checksum-verified raw.pixls.us X-Trans corpus"]
+fn fujifilm_xtrans_camera_corpus() {
+    let cache = PathBuf::from(
+        std::env::var_os("QUANTA_RAW_CACHE").expect("Set QUANTA_RAW_CACHE to the corpus directory"),
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/raw/manifest.json")).unwrap();
+    let cases = manifest["cases"].as_array().unwrap();
+    let mut count = 0;
+    for case in cases {
+        let Some(name) = case["file"].as_str().filter(|name| name.ends_with(".RAF")) else {
+            continue;
+        };
+        count += 1;
+        let bytes = fs::read(cache.join(name)).unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(sha256(&bytes), case["sha256"], "{name}");
+        let decoded = decode(&bytes, Some(0), None);
+        if let Some(expected_error) = case["expected_error"]["code"].as_str() {
+            assert_eq!(decoded.unwrap_err().code, expected_error, "{name}");
+            continue;
+        }
+        let expected = &case["expected"];
+        let expected_value = |key: &str| expected[key].clone();
+        let DecodedImage {
+            info,
+            pixels: DecodedPixels::Raw(plane),
+        } = decoded.unwrap_or_else(|err| panic!("{name}: {err:?}"))
+        else {
+            panic!("{name}: Expected an X-Trans RAW plane")
+        };
+        let metadata = info.raw.unwrap();
+        let RawLayout::XTrans(pattern) = plane.layout else {
+            panic!("{name}: Expected a 6×6 X-Trans mosaic")
+        };
+        assert_eq!(info.format, "raf", "{name}");
+        assert_eq!(info.interpretation.domain, InputDomain::Raw, "{name}");
+        assert_eq!(metadata.model, expected["model"], "{name}");
+        assert_eq!(metadata.mode, expected["mode"], "{name}");
+        assert_eq!(
+            serde_json::json!([plane.width, plane.height]),
+            expected["dimensions"],
+            "{name}"
+        );
+        assert_eq!(
+            serde_json::json!(plane.active_area),
+            expected["active_area"],
+            "{name}"
+        );
+        assert_eq!(
+            serde_json::json!(info.interpretation.orientation),
+            expected["orientation"],
+            "{name}"
+        );
+        assert_eq!(
+            serde_json::json!(info.interpretation.bit_depth),
+            expected["bit_depth"],
+            "{name}"
+        );
+        assert_eq!(
+            serde_json::json!(pattern.into_iter().flatten().collect::<Vec<_>>()),
+            expected["pattern"],
+            "{name}"
+        );
+        let black: [f32; 3] = serde_json::from_value(expected_value("black")).unwrap();
+        for (actual, reference) in plane.black_levels.into_iter().zip(black) {
+            assert!(
+                (actual - reference).abs() <= 1.0,
+                "{name}: black level {actual} != {reference}"
+            );
+        }
+        let white: f32 = serde_json::from_value(expected_value("white")).unwrap();
+        assert!(
+            (plane.white_levels[0] - white).abs() <= 1.0,
+            "{name}: white level"
+        );
+        let gain: [f32; 3] = serde_json::from_value(expected_value("as_shot_gain")).unwrap();
+        for (actual, expected) in plane.as_shot_wb.into_iter().zip(gain) {
+            assert!(
+                (actual - expected).abs() < 2e-6,
+                "{name}: white balance {actual} != {expected}"
+            );
+        }
+        assert_eq!(
+            plane_digest(&plane.samples),
+            case["sample_sha256"],
+            "{name}"
+        );
+    }
+    assert!(
+        count >= 8,
+        "Expected the generation and recording-mode matrix"
+    );
+}

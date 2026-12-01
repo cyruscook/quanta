@@ -10,6 +10,8 @@ mod optics;
 mod pixels;
 mod remove;
 mod view;
+#[cfg(feature = "native")]
+mod xtrans;
 
 use std::{
     collections::BTreeMap,
@@ -45,6 +47,11 @@ pub use measure::{
 };
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 pub use view::FilmicRgbSettings;
+
+#[cfg(feature = "native")]
+pub fn xtrans_scratch_bytes(width: u32, height: u32) -> u64 {
+    xtrans::scratch_bytes(width, height)
+}
 
 pub const PIXEL_FORMAT: &str = "rgba-f32-le";
 const BACKEND: &str = "scalar-cpu-v1";

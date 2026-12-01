@@ -8,6 +8,8 @@ mod color;
 mod export;
 #[cfg(feature = "native")]
 mod linear_tiff;
+#[cfg(feature = "native")]
+mod raf;
 mod raster;
 #[cfg(feature = "native")]
 mod raw;
@@ -66,8 +68,37 @@ pub enum DecodedPixels {
 pub enum RawLayout {
     /// Row-major pattern at the untrimmed plane origin. Red = 0, green = 1, blue = 2.
     Bayer([u8; 4]),
+    /// Row-major 6×6 pattern at the untrimmed plane origin.
+    XTrans([[u8; 6]; 6]),
     /// Interleaved RGB camera channels, no mosaic.
     LinearRgb,
+}
+
+impl RawLayout {
+    pub fn mosaic_channel(&self, x: u32, y: u32) -> Option<usize> {
+        match self {
+            Self::Bayer(pattern) => Some(pattern[((y % 2) * 2 + x % 2) as usize] as usize),
+            Self::XTrans(pattern) => Some(pattern[(y % 6) as usize][(x % 6) as usize] as usize),
+            Self::LinearRgb => None,
+        }
+    }
+}
+
+pub fn valid_xtrans_pattern(pattern: [[u8; 6]; 6]) -> bool {
+    // Markesteijn's hexagonal neighborhoods assume the Fuji pattern and its periodic shifts.
+    let base = [
+        [1, 1, 0, 1, 1, 2],
+        [1, 1, 2, 1, 1, 0],
+        [2, 0, 1, 0, 2, 1],
+        [1, 1, 2, 1, 1, 0],
+        [1, 1, 0, 1, 1, 2],
+        [0, 2, 1, 2, 0, 1],
+    ];
+    (0..36).any(|phase| {
+        (0..6).all(|y| {
+            (0..6).all(|x| pattern[y][x] == base[(y + phase / 6) % 6][(x + phase % 6) % 6])
+        })
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -82,6 +113,7 @@ pub struct RawPlane {
     pub white_levels: [f32; 3],
     pub bayer_black_levels: Option<[f32; 4]>,
     pub bayer_white_levels: Option<[f32; 4]>,
+    pub xtrans_black_levels: Option<[[f32; 6]; 6]>,
     pub as_shot_wb: [f32; 3],
     /// Maps white-balanced camera RGB to CIE XYZ with a D65 white point.
     pub camera_to_xyz: [[f32; 3]; 3],
@@ -100,6 +132,8 @@ pub struct RawInfo {
     pub white_levels: [f32; 3],
     pub bayer_black_levels: Option<[f32; 4]>,
     pub bayer_white_levels: Option<[f32; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xtrans_black_levels: Option<[[f32; 6]; 6]>,
     pub as_shot_wb: [f32; 3],
     pub camera_to_xyz: [[f32; 3]; 3],
     pub profile_digest: String,
@@ -114,7 +148,10 @@ pub fn decode(
     interpretation: Option<&str>,
 ) -> QResult<DecodedImage> {
     #[cfg(feature = "native")]
-    if bytes.starts_with(b"II\x2a\x00") || bytes.starts_with(b"MM\x00\x2a") {
+    if bytes.starts_with(b"II\x2a\x00")
+        || bytes.starts_with(b"MM\x00\x2a")
+        || bytes.starts_with(raf::SIGNATURE)
+    {
         check_plane(plane)?;
         return raw::decode(bytes, interpretation);
     }
@@ -160,6 +197,7 @@ pub fn codec_support() -> Value {
             {"format":"tiff", "bit_depths":[8,16], "profiles":[SRGB,"embedded_rgb_icc"], "layout":["chunky_rgb","chunky_rgba_unassociated"], "compression":["none","deflate"], "predictors":["none","horizontal_with_deflate"], "storage":"strips", "planes":1, "untagged_interpretation":"explicit", "decoder":linear_tiff::DECODER},
             {"format":"tiff", "bit_depths":[16], "profiles":[LINEAR_SRGB], "layout":["chunky_rgb","chunky_rgba_unassociated"], "compression":["none","deflate"], "predictors":["none","horizontal_with_deflate"], "storage":"strips", "planes":1, "embedded_linear_profile":"quanta_linear_srgb_v1", "untagged_interpretation":"explicit", "decoder":linear_tiff::DECODER},
             {"format":"tiff", "bit_depths":[16], "profiles":[DISPLAY_LINEAR_SRGB], "layout":["chunky_rgb","chunky_rgba_unassociated"], "compression":["none","deflate"], "predictors":["none","horizontal_with_deflate"], "storage":"strips", "planes":1, "embedded_linear_profile":"quanta_display_linear_srgb_v1", "untagged_interpretation":"explicit", "decoder":linear_tiff::DECODER},
+            {"format":"raf", "sensor":"fujifilm_x_trans", "modes":[raf::UNCOMPRESSED, raf::LOSSLESS, raf::LOSSY], "bit_depths":[12,14,16], "demosaic":raf::DEMOSAIC, "decoder":raw::DECODER},
             {"format":"cr2", "camera":"Canon EOS 7D", "mode":raw::CANON_MODE, "bit_depths":[14], "decoder":raw::DECODER},
             {"format":"dng", "camera":"Quanta Reference Camera", "modes":[raw::DNG_BAYER, raw::DNG_LINEAR], "bit_depths":[16], "decoder":raw::DECODER},
             {"format":"dng", "camera":"RaspberryPi RP_imx477", "mode":camera_dng::PI_MODE, "bit_depths":[12], "compression":"none", "storage":"single_tile", "decoder":raw::DECODER},

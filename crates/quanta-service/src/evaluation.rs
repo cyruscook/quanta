@@ -557,10 +557,15 @@ impl Dependencies<'_> {
             })
             .max()
             .unwrap_or(0);
+        let xtrans_scratch = if raw && source.metadata["format"] == "raf" {
+            quanta_render::xtrans_scratch_bytes(interpretation.width, interpretation.height)
+        } else {
+            0
+        };
         let develop = if settings.coverage.is_none() || !self.retained.is_empty() {
             (source_pixels * 16)
                 .saturating_add(retained)
-                .saturating_add(scratch)
+                .saturating_add(scratch.max(xtrans_scratch))
         } else {
             0
         };

@@ -77,9 +77,12 @@ def main():
             assert image.size==(48,32) and image.getexif().get(274,1)==1
             assert max(abs(a-b) for a,b in zip(image.getpixel((8,8)),(150,32,32)))<=4
         if args.raw_cache:
-            for name in ("raspberry-pi-hq-pydng", "canon-5d3-adobe-linear"):
+            sources=("raspberry-pi-hq-pydng.dng", "canon-5d3-adobe-linear.dng",
+                     "fuji-x-pro1.RAF", "fuji-x-t5-lossless.RAF", "fuji-x100vi-portrait.RAF")
+            for filename in sources:
+                source=(args.raw_cache/filename).resolve()
+                name=source.stem
                 doc=work/name
-                source=(args.raw_cache/(name+".dng")).resolve()
                 base=call(doc,"open",source=str(source))["head"]
                 node={"id":"lift","type":"exposure","version":1,"params":{"ev":0.25}}
                 changed=call(doc,"apply",base_revision=base,edits=[{"action":"insert","node":node}])["revision"]["id"]
@@ -91,6 +94,8 @@ def main():
                 assert hashlib.sha256(output.read_bytes()).hexdigest()==export["digest"]
                 with Image.open(output) as image:
                     assert max(image.size)==256 and image.tag_v2[258]==(16,)*4
+                    if name=="fuji-x100vi-portrait":
+                        assert image.height==256 and image.width<image.height
                     assert max(high-low for low,high in image.getextrema()[:3])>20
     print(json.dumps({"reader":"Pillow","version":Image.__version__,"libtiff":features.version_codec("libtiff"),
                       "jpeg":features.version_codec("jpg"),"lcms":ImageCms.core.littlecms_version,

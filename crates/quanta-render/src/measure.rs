@@ -1,5 +1,5 @@
 use quanta_core::{Affine, Error, Frame, QResult, Rect};
-use quanta_io::{DecodedImage, DecodedPixels, RawLayout, quantize_sample};
+use quanta_io::{DecodedImage, DecodedPixels, quantize_sample};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -400,12 +400,7 @@ pub fn measure_observation(
                         continue;
                     }
                     let local_weight = coverage(source);
-                    let mosaic_channel = match plane.layout {
-                        RawLayout::Bayer(pattern) => {
-                            Some(pattern[((y % 2) * 2 + (x % 2)) as usize] as usize)
-                        }
-                        RawLayout::LinearRgb => None,
-                    };
+                    let mosaic_channel = plane.layout.mosaic_channel(x, y);
                     for (channel, samples) in samples.iter_mut().enumerate() {
                         if mosaic_channel.is_none_or(|known| known == channel) {
                             let (value, _, white) = raw_site(plane, x, y, channel);
