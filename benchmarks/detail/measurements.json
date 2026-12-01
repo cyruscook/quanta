@@ -1,0 +1,131 @@
+{
+  "skin": {
+    "source_sha256": "752846bd7bc6496b66ee4aebf1799635b676ba15b2c06adb6cf7be6da1eb91bb",
+    "region": {
+      "x": 875,
+      "y": 665,
+      "width": 384,
+      "height": 250
+    },
+    "variants": {
+      "Base": {
+        "cheek_adjacent_luma_rms": 4.097,
+        "cheek_16_pixel_luma_rms": 15.549,
+        "eye_luma_p05_to_p95_spread": 178.162
+      },
+      "Denoise luminance 0.45, chroma 0.65": {
+        "cheek_adjacent_luma_rms": 3.807,
+        "cheek_16_pixel_luma_rms": 15.345,
+        "eye_luma_p05_to_p95_spread": 177.693
+      },
+      "Texture +0.65": {
+        "cheek_adjacent_luma_rms": 4.897,
+        "cheek_16_pixel_luma_rms": 16.01,
+        "eye_luma_p05_to_p95_spread": 178.526
+      },
+      "Local contrast -0.5": {
+        "cheek_adjacent_luma_rms": 4.266,
+        "cheek_16_pixel_luma_rms": 14.359,
+        "eye_luma_p05_to_p95_spread": 174.375
+      }
+    }
+  },
+  "fabric": {
+    "source_sha256": "752846bd7bc6496b66ee4aebf1799635b676ba15b2c06adb6cf7be6da1eb91bb",
+    "region": {
+      "x": 520,
+      "y": 1840,
+      "width": 384,
+      "height": 250
+    },
+    "variants": {
+      "Base": {
+        "adjacent_luma_rms": 13.013,
+        "16_pixel_luma_rms": 45.23
+      },
+      "Texture +0.65": {
+        "adjacent_luma_rms": 13.458,
+        "16_pixel_luma_rms": 45.445
+      },
+      "Local contrast +0.65": {
+        "adjacent_luma_rms": 13.088,
+        "16_pixel_luma_rms": 45.807
+      }
+    }
+  },
+  "foliage": {
+    "source_sha256": "aba228f255c3510c11b18a05d24cda4b7574c3f149020f23af0829b24f5465ce",
+    "region": {
+      "x": 400,
+      "y": 650,
+      "width": 384,
+      "height": 250
+    },
+    "variants": {
+      "Base": {
+        "adjacent_luma_rms": 27.937,
+        "16_pixel_luma_rms": 56.386
+      },
+      "Texture +0.65": {
+        "adjacent_luma_rms": 28.315,
+        "16_pixel_luma_rms": 56.661
+      },
+      "Local contrast +0.65": {
+        "adjacent_luma_rms": 28.223,
+        "16_pixel_luma_rms": 57.693
+      }
+    }
+  },
+  "skyline": {
+    "source_sha256": "59cfc1383e63ec2b012efa4fdfa9e954ecb418b5a2163b91bb02d92cc71fcb94",
+    "region": {
+      "x": 1300,
+      "y": 340,
+      "width": 384,
+      "height": 250
+    },
+    "variants": {
+      "Base": {
+        "sky_near_roof_mean_luma": 218.926,
+        "stone_adjacent_luma_rms": 26.627,
+        "stone_16_pixel_luma_rms": 58.023
+      },
+      "Local contrast +0.65": {
+        "sky_near_roof_mean_luma": 219.264,
+        "stone_adjacent_luma_rms": 27.368,
+        "stone_16_pixel_luma_rms": 58.961
+      },
+      "Local contrast +1": {
+        "sky_near_roof_mean_luma": 219.429,
+        "stone_adjacent_luma_rms": 27.871,
+        "stone_16_pixel_luma_rms": 59.544
+      }
+    }
+  },
+  "shadow": {
+    "source_sha256": "c7ff1f8900a4ee13469bda347847ee267109fb903b14404895a62b8421f02f26",
+    "region": {
+      "x": 1390,
+      "y": 1320,
+      "width": 384,
+      "height": 250
+    },
+    "variants": {
+      "Base": {
+        "adjacent_luma_rms": 9.667,
+        "adjacent_red_minus_luma_rms": 1.11,
+        "adjacent_blue_minus_luma_rms": 1.022
+      },
+      "Denoise chroma 0.9": {
+        "adjacent_luma_rms": 9.68,
+        "adjacent_red_minus_luma_rms": 0.81,
+        "adjacent_blue_minus_luma_rms": 0.791
+      },
+      "Denoise both, luma cutoff 0.07": {
+        "adjacent_luma_rms": 6.379,
+        "adjacent_red_minus_luma_rms": 0.806,
+        "adjacent_blue_minus_luma_rms": 1.218
+      }
+    }
+  }
+}

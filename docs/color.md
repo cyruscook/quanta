@@ -12,19 +12,29 @@ Embedded RGB or grayscale ICC in JPEG or PNG takes precedence over a raster fall
 
 Untagged TIFF requires `srgb-v1` or, for unsigned 16-bit data, the matching `scene-linear-srgb-v1` or `display-linear-srgb-v1` interpretation. Quanta's verified scene-linear and display-linear ICC profiles identify those two signals automatically. Other supported RGB ICC profiles enter display-referred development through a relative-colorimetric transform. The TIFF paths accept single-plane chunky RGB or unassociated RGBA in uncompressed or Deflate strips. Deflate can use the horizontal predictor. Multi-plane photographs, associated alpha and unverified layout or compression combinations return structured errors.
 
-RAW probing selects the supported recording mode from container and decoder metadata. The Canon 7D uses a pinned D65 matrix and the camera's embedded capture calibration. The Raspberry Pi HQ Bayer and Adobe-converted Canon 5D Mark III linear RGB DNGs use their D65 forward matrix, with Bradford adaptation from XYZ D50 to D65. Their active-area selection, sample values, black and white levels and as-shot gains are verified against the camera corpus. Bayer data uses the reference demosaic. Linear DNG carries an interleaved sensor RGB plane. A tagged reduced preview is outside the selected DNG photographic plane. [Camera corpus](../tests/fixtures/raw/manifest.json)
+RAW probing selects the supported recording mode from container and decoder metadata. The Canon 7D uses a pinned D65 matrix and the camera's embedded capture calibration. The Raspberry Pi HQ Bayer and Adobe-converted Canon 5D Mark III linear RGB DNGs use their D65 forward matrix, with Bradford adaptation from XYZ D50 to D65. Their active-area selection, sample values, black and white levels and as-shot gains are verified against the camera corpus. New Bayer projects pin edge-aware demosaicing in an editable `demosaic` node. Recipes without that node use the original bilinear development. Linear DNG carries an interleaved sensor RGB plane. A tagged reduced preview is outside the selected DNG photographic plane. [Camera corpus](../tests/fixtures/raw/manifest.json)
 
 ## Luminance curve
 
 `luminance_curve` version 1 maps linear Rec.709 luminance through `points`, the same piecewise-linear control points and unit-slope endpoint extensions as `tone_curve`. It scales the three channels by the same ratio of mapped to original luminance, preserving their proportions. For nonpositive or near-zero luminance, it adds the luminance change equally to all three channels. A smoothstep transitions between those behaviors from one to two times `0.000001 * max(1, abs(R), abs(G), abs(B))`. This keeps a black lift finite for black and signed working pixels. The operation preserves alpha and composites using the attached mask in linear RGB.
 
-## Selective hue and chroma
+## Selective hue, chroma, and lightness
 
 `hue_grade` version 1 works on D65 linear sRGB using OKLab. Set `center_degrees` to the OKLCh hue angle of the input color. The angle is `atan2(b, a)` in degrees, measured from the positive a axis toward positive b. For reference, linear sRGB red, green and blue primaries have angles of about 29°, 142° and 264°. Centers from −180° to 360° are accepted and stored from 0° inclusive to 360° exclusive. [OKLab reference](https://bottosson.github.io/posts/oklab/)
 
 `width_degrees` is the full angular width, from 1° to 360°. A raised cosine feathers the strength from full at the center to zero at half the width, using the shortest distance around the hue circle. Low chroma reduces the strength independently. Quanta uses `chroma / max(abs(lightness), 0.1)` and a smoothstep between 0.01 and 0.05. Ratios at or below 0.01 receive no adjustment.
 
 `shift_degrees` moves the hue by up to 180° in either direction at full strength. `chroma_factor` scales chroma from 0 to 4 at full strength. The defaults are a 0° center, a 90° width, zero shift and a chroma factor of 1, which leaves pixels unchanged. Positive shifts increase the OKLCh angle. The adjustment holds OKLab lightness and composites using the attached mask in linear RGB. It preserves alpha and retains signed and above-white working values for the output view.
+
+Version 2 adds `lightness_delta`, an additive OKLab lightness change from −1 to 1, defaulting to zero. It also adds `feather_fraction`, the fraction of the distance from the band center to its edge used for the cosine feather. A value of 0.5 gives a full-strength inner half and a smooth outer half. The default of 1 uses the whole half-width, matching version 1. Each band uses the same hue and near-neutral weights for its lightness, hue, and chroma controls.
+
+Use `discover` with `pale_sky_deeper_foliage` for two bands that lift and desaturate the sky while deepening foliage. Tune the centers to the actual colors. Widen the feathers so neighboring bands overlap when the hues need a gradual transition. Bands apply in recipe order. A hue shift in an earlier band can affect which colors match later bands.
+
+## Local color casts
+
+Use `neutral-patch` or `quanta_neutral_patch` with a retained correction `mask` and a small `region` or a `point` on an expected neutral surface. Pass the preview's `frame` to use its coordinates. Without a frame ID, coordinates are on the native canvas. Choose a visible patch away from clipping inside the mask's full-coverage interior.
+
+The picker calculates a diagonal `rgb_matrix` that scales each positive mean channel toward the patch's original Rec.709 luminance. It samples linear working RGB weighted by alpha and mask coverage. It returns the proposed `edit` and the actual `before` and `after` means from the base and a temporary candidate. Partial coverage or later operations can leave a residual cast. Apply the edit to the reported base `revision` when the result is suitable. Discover `correct_local_color_cast` to run the mask, patch, and aligned comparison workflow.
 
 ## Clone sampling and grades
 

@@ -5,7 +5,8 @@ use quanta_core::{
     operation_masks, retouch_sample_revision,
 };
 use quanta_render::{
-    REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, blur_scratch_bytes,
+    REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, REPAIR_SCRATCH_BYTES_PER_PIXEL,
+    TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL, blur_scratch_bytes,
 };
 
 use crate::{
@@ -71,11 +72,14 @@ pub(super) struct Dependencies<'a> {
     mask_pins: BTreeMap<String, MaskPins>,
     active_revisions: BTreeSet<String>,
     active_masks: BTreeSet<String>,
+    mask_guides: BTreeSet<String>,
     luminance: BTreeSet<String>,
+    selection_planes: u64,
+    refinement: bool,
     retouch: BTreeSet<(String, String)>,
     scratch_bytes_per_pixel: u64,
     fixed_scratch_bytes: u64,
-    blur_scratch_bytes: u64,
+    neighborhood_scratch_bytes: u64,
 }
 
 struct MaskPins {
@@ -94,11 +98,14 @@ impl<'a> Dependencies<'a> {
             mask_pins: BTreeMap::new(),
             active_revisions: BTreeSet::new(),
             active_masks: BTreeSet::new(),
+            mask_guides: BTreeSet::new(),
             luminance: BTreeSet::new(),
+            selection_planes: 0,
+            refinement: false,
             retouch: BTreeSet::new(),
             scratch_bytes_per_pixel: 0,
             fixed_scratch_bytes: 0,
-            blur_scratch_bytes: 0,
+            neighborhood_scratch_bytes: 0,
         }
     }
 
@@ -138,17 +145,19 @@ impl<'a> Dependencies<'a> {
                     .insert((sample.to_owned(), recipe.baseline.working_space.clone()));
             }
             let scratch = match node.kind.as_str() {
-                "denoise" => 32,
-                "blur" => {
+                "tone_equalizer" => TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL,
+                "denoise" | "texture" | "local_contrast" | "blur" => {
                     let source = &recipe.source.interpretation;
-                    self.blur_scratch_bytes = self.blur_scratch_bytes.max(blur_scratch_bytes(
-                        node,
-                        source.width,
-                        source.height,
-                    ));
+                    let bytes = if node.kind == "blur" {
+                        blur_scratch_bytes(node, source.width, source.height)
+                    } else {
+                        quanta_render::detail_scratch_bytes(node, source.width, source.height)
+                    };
+                    self.neighborhood_scratch_bytes = self.neighborhood_scratch_bytes.max(bytes);
                     0
                 }
                 "clone" | "heal" | "lens_chromatic_aberration" => 16,
+                "repair" => REPAIR_SCRATCH_BYTES_PER_PIXEL as u64,
                 "remove" => {
                     self.fixed_scratch_bytes = REMOVE_FIXED_SCRATCH_BYTES as u64;
                     REMOVE_SCRATCH_BYTES_PER_PIXEL as u64
@@ -211,67 +220,65 @@ impl<'a> Dependencies<'a> {
             digests: BTreeSet::from([id.to_owned()]),
             upstream_digests: BTreeSet::new(),
         };
-        match &mask.kind {
-            MaskKind::Combine { left, right, .. } => {
-                for child in [left, right] {
-                    self.add_mask(child, depth + 1)?;
-                    let child_pins = &self.mask_pins[child];
-                    pins.digests.extend(child_pins.digests.iter().cloned());
-                    pins.upstream_digests
-                        .extend(child_pins.upstream_digests.iter().cloned());
-                }
+        for (_, child) in mask.kind.child_masks() {
+            self.add_mask(child, depth + 1)?;
+            let child_pins = &self.mask_pins[child];
+            pins.digests.extend(child_pins.digests.iter().cloned());
+            pins.upstream_digests
+                .extend(child_pins.upstream_digests.iter().cloned());
+        }
+        if let Some(revision) = mask.kind.upstream_revision() {
+            self.add_revision(revision, depth + 1)?;
+            if mask.kind.uses_working_pixels() {
+                self.mask_guides.insert(revision.to_owned());
             }
-            MaskKind::LuminanceRange {
-                upstream_revision, ..
-            } => {
-                self.add_revision(upstream_revision, depth + 1)?;
-                self.luminance.insert(upstream_revision.clone());
-                pins.upstream_digests.insert(
-                    self.manifest.revisions[upstream_revision]
-                        .recipe_digest
-                        .clone(),
+            if matches!(mask.kind, MaskKind::LuminanceRange { .. }) {
+                self.luminance.insert(revision.to_owned());
+            }
+            pins.upstream_digests
+                .insert(self.manifest.revisions[revision].recipe_digest.clone());
+        }
+        self.selection_planes += u64::from(mask.kind.has_selection_plane());
+        self.refinement |= matches!(mask.kind, MaskKind::Refine { .. });
+        if let MaskKind::Raster {
+            digest,
+            width,
+            height,
+        } = &mask.kind
+        {
+            let pixels = u64::from(*width) * u64::from(*height);
+            if pixels == 0 || pixels > MAX_SOURCE_PIXELS {
+                return Err(
+                    memory_limit("Raster coverage exceeds the browser pixel limit")
+                        .field("mask")
+                        .detail("mask", id)
+                        .detail("digest", digest.as_str()),
                 );
             }
-            MaskKind::Raster {
-                digest,
-                width,
-                height,
-            } => {
-                let pixels = u64::from(*width) * u64::from(*height);
-                if pixels == 0 || pixels > MAX_SOURCE_PIXELS {
-                    return Err(
-                        memory_limit("Raster coverage exceeds the browser pixel limit")
-                            .field("mask")
-                            .detail("mask", id)
-                            .detail("digest", digest.as_str()),
-                    );
-                }
-                if !valid_digest(digest) {
-                    return Err(
-                        Error::new("invalid_digest", "Invalid raster coverage digest")
-                            .field("mask")
-                            .detail("mask", id),
-                    );
-                }
-                if let Some(prior) = self.rasters.insert(digest.clone(), pixels)
-                    && prior != pixels
-                {
-                    return Err(Error::new(
-                        "invalid_mask_data",
-                        "Raster coverage has inconsistent recorded dimensions",
-                    )
-                    .field("mask")
-                    .detail("digest", digest.as_str()));
-                }
-                if self.rasters.len() > MAX_RASTER_DEPENDENCIES {
-                    return Err(
-                        memory_limit("This revision exceeds the browser dependency limit")
-                            .field("mask"),
-                    );
-                }
-                pins.digests.insert(digest.clone());
+            if !valid_digest(digest) {
+                return Err(
+                    Error::new("invalid_digest", "Invalid raster coverage digest")
+                        .field("mask")
+                        .detail("mask", id),
+                );
             }
-            _ => {}
+            if let Some(prior) = self.rasters.insert(digest.clone(), pixels)
+                && prior != pixels
+            {
+                return Err(Error::new(
+                    "invalid_mask_data",
+                    "Raster coverage has inconsistent recorded dimensions",
+                )
+                .field("mask")
+                .detail("digest", digest.as_str()));
+            }
+            if self.rasters.len() > MAX_RASTER_DEPENDENCIES {
+                return Err(
+                    memory_limit("This revision exceeds the browser dependency limit")
+                        .field("mask"),
+                );
+            }
+            pins.digests.insert(digest.clone());
         }
         self.active_masks.remove(id);
         self.mask_pins.insert(id.to_owned(), pins);
@@ -290,7 +297,9 @@ impl<'a> Dependencies<'a> {
         let source_pixels = u64::from(plan.source_grid.width) * u64::from(plan.source_grid.height);
         let resident = raster_bytes
             + source_pixels
-                * (16 + self.retouch.len() as u64 * 16 + self.luminance.len() as u64 * 4);
+                * (16
+                    + self.retouch.len() as u64 * 16
+                    + (self.luminance.len() as u64 + self.selection_planes) * 4);
         let geometry = &plan.geometry;
         let geometry_peak = if geometry.explicit_map && !coverage_only {
             geometry
@@ -308,12 +317,17 @@ impl<'a> Dependencies<'a> {
         } else {
             0
         };
-        let develop_peak = if coverage_only && self.luminance.is_empty() {
-            0
+        let selection_scratch = source_pixels
+            * quanta_render::SELECTION_SCRATCH_BYTES_PER_PIXEL
+            * u64::from(self.refinement);
+        let develop_peak = if coverage_only && self.mask_guides.is_empty() {
+            selection_scratch
         } else {
-            let working_planes = 1 + u64::from(!self.luminance.is_empty() && !coverage_only);
+            let working_planes = self.mask_guides.len() as u64 + u64::from(!coverage_only);
             let scratch = source_pixels * self.scratch_bytes_per_pixel + self.fixed_scratch_bytes;
-            source_pixels * 16 * working_planes + scratch.max(self.blur_scratch_bytes)
+            source_pixels * 16 * working_planes
+                + scratch.max(self.neighborhood_scratch_bytes)
+                + selection_scratch
         };
         let output_peak = (source_pixels * 16 + output_pixels * 16).max(output_pixels * 48);
         let render_peak = geometry_peak.max(develop_peak);

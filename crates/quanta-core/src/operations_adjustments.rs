@@ -12,6 +12,7 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "black_white_points",
     "tone_curve",
     "luminance_curve",
+    "tone_equalizer",
     "contrast",
     "saturation",
     "hue",
@@ -19,10 +20,13 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "monochrome",
     "rgb_matrix",
     "denoise",
+    "texture",
+    "local_contrast",
     "blur",
     "clone",
     "heal",
     "remove",
+    "repair",
 ];
 
 const MAX_GUIDES: usize = 16;
@@ -39,10 +43,36 @@ pub struct RemoveDonorRegion {
 }
 
 pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSchema> {
-    if !(version == 1 || kind == "remove" && version == 2) {
+    if !(version == 1
+        || matches!(
+            kind,
+            "remove" | "hue_grade" | "denoise" | "highlight_reconstruction"
+        ) && version == 2)
+    {
         return None;
     }
-    let (description, stage, neighborhood, mut parameters) = match kind {
+    let (mut description, stage, neighborhood, mut parameters) = match kind {
+        "highlight_reconstruction" if version == 2 => (
+            "Estimate clipped RAW channels from neighboring unclipped camera colors and the surviving local channels. Preserve unsupported estimates and fully clipped detail.",
+            Stage::SensorRecovery,
+            "six full-resolution pixels in calibrated camera RGB; uses the original RAW clipping evidence",
+            vec![
+                choice(
+                    "method",
+                    "algorithm",
+                    &["neighbor-color-v2"],
+                    Some("neighbor-color-v2"),
+                ),
+                number(
+                    "threshold",
+                    "normalized calibrated RAW level",
+                    0.5,
+                    1.0,
+                    Some(json!(0.99)),
+                ),
+                number("strength", "blend fraction", 0.0, 1.0, Some(json!(1))),
+            ],
+        ),
         "highlight_reconstruction" => (
             "Estimate clipped camera channels from the mean of the unclipped white-balanced channels before converting to working RGB.",
             Stage::SensorRecovery,
@@ -82,6 +112,42 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                 ParameterType::Curve,
                 Some(json!([[0.0, 0.0], [1.0, 1.0]])),
             )],
+        ),
+        "tone_equalizer" => (
+            "Dodge or burn a luminance band selected from an edge-aware scene-linear base. Apply the resulting gain to the original RGB so the edit retains fine local contrast and channel ratios. The middle half of the band receives the full adjustment, with smooth falloff to either edge.",
+            Stage::Light,
+            "edge-aware log-luminance base within radius full-resolution source pixels along each axis",
+            vec![
+                number("ev", "exposure stops", -4.0, 4.0, Some(json!(0))),
+                number(
+                    "center_ev",
+                    "stops relative to 18% scene gray",
+                    -16.0,
+                    16.0,
+                    Some(json!(-2)),
+                ),
+                number(
+                    "width_ev",
+                    "full tonal band width in stops",
+                    0.5,
+                    16.0,
+                    Some(json!(4)),
+                ),
+                integer(
+                    "radius",
+                    "full-resolution source pixels",
+                    1.0,
+                    512.0,
+                    Some(64),
+                ),
+                number(
+                    "edge_ev",
+                    "stop difference at which a filter tap is excluded",
+                    0.125,
+                    4.0,
+                    Some(json!(0.75)),
+                ),
+            ],
         ),
         "contrast" => (
             "Scale working RGB distances from the selected pivot without clipping.",
@@ -172,7 +238,7 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                 },
             ],
         ),
-        "denoise" => (
+        "denoise" if version == 1 => (
             "Blend with an alpha-weighted box average in working RGB. Exclude samples outside the source.",
             Stage::Detail,
             "square neighborhood in full-resolution source pixels",
@@ -192,6 +258,54 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                 ),
                 number("amount", "blend fraction", 0.0, 1.0, Some(json!(0))),
             ],
+        ),
+        "denoise" => (
+            "Reduce fine luminance noise and color speckling independently. Local luminance and color differences limit smoothing across edges. Set either amount to zero to leave that component untouched.",
+            Stage::Detail,
+            "separable square neighborhood with the stated radius in full-resolution source pixels; excludes transparent samples",
+            vec![
+                integer("radius", "full-resolution source pixels", 1.0, 4.0, Some(2)),
+                number("luminance", "blend fraction", 0.0, 1.0, Some(json!(0))),
+                number("chroma", "blend fraction", 0.0, 1.0, Some(json!(0))),
+                number(
+                    "luma_threshold",
+                    "edge cutoff in square-root-compressed working luminance",
+                    0.005,
+                    0.25,
+                    Some(json!(0.035)),
+                ),
+                number(
+                    "chroma_threshold",
+                    "edge cutoff in compressed working color difference",
+                    0.005,
+                    0.25,
+                    Some(json!(0.075)),
+                ),
+            ],
+        ),
+        "texture" => (
+            "Accentuate or soften fine luminance detail such as pores, threads and leaf veins. Strong edges stop smoothing and very small differences get less boost. Preserves working RGB chromaticity away from zero luminance.",
+            Stage::Detail,
+            "edge-aware one-pixel luminance band in full-resolution source pixels; excludes transparent samples",
+            vec![number(
+                "amount",
+                "signed fine-detail gain",
+                -1.0,
+                1.0,
+                Some(json!(0)),
+            )],
+        ),
+        "local_contrast" => (
+            "Increase or reduce broad luminance contrast while keeping fine texture separate. Strong edges stop smoothing. Preserves working RGB chromaticity away from zero luminance.",
+            Stage::Detail,
+            "edge-aware luminance band between radii 3 and 31 in full-resolution source pixels; excludes transparent samples",
+            vec![number(
+                "amount",
+                "signed broad-detail gain",
+                -1.0,
+                1.0,
+                Some(json!(0)),
+            )],
         ),
         "blur" => (
             "Soften linear working RGB with a separable Gaussian truncated at ceil(3 × sigma). Renormalize over in-bounds samples weighted by alpha, preserve destination alpha, and blend by mask coverage.",
@@ -295,8 +409,49 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                 number("grain", "texture strength", 0.0, 1.0, Some(json!(1))),
             ],
         ),
+        "repair" => (
+            "Reconstruct marked scratches and small spots by interpolating along nearby structures from unmarked pixels. Destination alpha is preserved.",
+            Stage::Detail,
+            "opposing directional samples within search_radius, with up to five additional source pixels for local texture",
+            vec![
+                integer(
+                    "search_radius",
+                    "maximum directional search in full-resolution source pixels",
+                    2.0,
+                    32.0,
+                    Some(12),
+                ),
+                number("amount", "blend fraction", 0.0, 1.0, Some(json!(1))),
+                number(
+                    "grain",
+                    "local texture compensation",
+                    0.0,
+                    1.0,
+                    Some(json!(1)),
+                ),
+            ],
+        ),
         _ => return None,
     };
+    if kind == "hue_grade" && version == 2 {
+        description = "Adjust hue, chroma, and lightness independently in a feathered OKLCh hue range. Protect near-neutral colors.";
+        parameters.extend([
+            number(
+                "lightness_delta",
+                "additive OKLab lightness at full strength",
+                -1.0,
+                1.0,
+                Some(json!(0)),
+            ),
+            number(
+                "feather_fraction",
+                "fraction of half the hue range width used to fade each edge, from the outside in",
+                0.01,
+                1.0,
+                Some(json!(1)),
+            ),
+        ]);
+    }
     if kind == "remove" && version == 2 {
         parameters.push(ParameterSchema {
             required: false,
@@ -313,10 +468,10 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
         kind: kind.into(),
         version,
         description: description.into(),
-        domains: if raw {
-            vec![InputDomain::Raw]
-        } else {
-            DOMAINS.into()
+        domains: match kind {
+            "highlight_reconstruction" => vec![InputDomain::Raw],
+            "tone_equalizer" => vec![InputDomain::SceneLinear, InputDomain::Raw],
+            _ => DOMAINS.into(),
         },
         stage,
         supports_mask: !raw,

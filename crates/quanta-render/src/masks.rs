@@ -179,6 +179,34 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
                 ));
             }
         }
+        MaskKind::SampledColor {
+            version,
+            include,
+            exclude,
+            tolerance,
+            upstream_revision,
+        } => {
+            crate::selection::validate_version(*version)?;
+            crate::selection::validate_samples(include, exclude, *tolerance)?;
+            for (field, points) in [("include", include), ("exclude", exclude)] {
+                valid_points(points).map_err(|error| error.field(field))?;
+            }
+            validate_observed_revision(frame, upstream_revision)?;
+        }
+        MaskKind::Refine {
+            version,
+            mask,
+            upstream_revision,
+            offset,
+            edge_radius,
+        } => {
+            crate::selection::validate_version(*version)?;
+            if mask.is_empty() {
+                return Err(invalid("mask", "Refinement requires a retained input mask"));
+            }
+            crate::selection::validate_refinement(*offset, *edge_radius)?;
+            validate_observed_revision(frame, upstream_revision)?;
+        }
         MaskKind::Combine { left, right, .. } => {
             if left.is_empty() || right.is_empty() {
                 return Err(invalid("kind", "Mask composition requires two mask IDs"));
@@ -225,6 +253,19 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
         geometry: frame.geometry.clone(),
         kind,
     })
+}
+
+fn validate_observed_revision(frame: &Frame, upstream_revision: &str) -> QResult<()> {
+    if upstream_revision != frame.revision {
+        return Err(Error::new(
+            "frame_mismatch",
+            "Use the revision of the observation frame",
+        )
+        .field("upstream_revision")
+        .detail("frame", frame.id.as_str())
+        .detail("revision", frame.revision.as_str()));
+    }
+    Ok(())
 }
 
 pub(crate) fn load_mask<'a>(
@@ -277,6 +318,7 @@ pub(crate) fn validate_raster(
 pub(crate) struct MaskEvaluator<'a> {
     pub resources: MaskResources<'a>,
     pub luminance: &'a BTreeMap<String, Vec<f32>>,
+    pub selections: &'a BTreeMap<String, Vec<f32>>,
     pub width: u32,
     pub height: u32,
 }
@@ -287,7 +329,10 @@ impl MaskEvaluator<'_> {
         let mask = &self.resources.masks[id];
         let p = if matches!(
             mask.kind,
-            MaskKind::Combine { .. } | MaskKind::LuminanceRange { .. }
+            MaskKind::Combine { .. }
+                | MaskKind::LuminanceRange { .. }
+                | MaskKind::SampledColor { .. }
+                | MaskKind::Refine { .. }
         ) {
             // These definitions refer directly to source-stage coverage.
             source
@@ -381,6 +426,12 @@ impl MaskEvaluator<'_> {
                     luma >= *min && luma <= *max,
                 )
             }
+            MaskKind::SampledColor { .. } | MaskKind::Refine { .. } => f64::from(sample_coverage(
+                RasterCoverage::Float(&self.selections[id]),
+                self.width,
+                self.height,
+                source,
+            )),
             MaskKind::Combine {
                 operation,
                 left,

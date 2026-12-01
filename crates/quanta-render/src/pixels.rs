@@ -248,7 +248,11 @@ pub(crate) fn raw_site(plane: &RawPlane, x: u32, y: u32, channel: usize) -> (f32
         RawLayout::XTrans(_) => {
             let black =
                 plane.xtrans_black_levels.as_ref().unwrap()[(y % 6) as usize][(x % 6) as usize];
-            return (f32::from(plane.samples[index]), black, plane.white_levels[channel]);
+            return (
+                f32::from(plane.samples[index]),
+                black,
+                plane.white_levels[channel],
+            );
         }
         RawLayout::LinearRgb => (index * 3 + channel, None),
     };
@@ -277,18 +281,37 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
         .filter(|node| node.kind == "highlight_reconstruction")
         .map(|node| {
             Ok((
+                node.version,
                 number(node, "threshold")? as f32,
                 number(node, "strength")? as f32,
             ))
         })
         .collect::<QResult<Vec<_>>>()?;
-    let finish = |pixel: &mut [f32; 4], mut camera: [f32; 3]| -> QResult<()> {
-        let calibrated = camera;
-        for (sample, gain) in camera.iter_mut().zip(white_balance) {
-            *sample *= gain;
-        }
-        for &(threshold, strength) in &highlights {
-            reconstruct_highlight(&mut camera, calibrated, threshold, strength);
+    let demosaic_node = recipe
+        .operations
+        .iter()
+        .find(|node| node.kind == "demosaic");
+    let recover_neighbors = highlights
+        .iter()
+        .any(|&(version, _, strength)| version == 2 && strength > 0.0);
+    let [left, top, _, _] = plane.active_area;
+    let coords = |index: usize| {
+        (
+            left + (index % input.width as usize) as u32,
+            top + (index / input.width as usize) as u32,
+        )
+    };
+    let finish = |pixel: &mut [f32; 4],
+                  calibrated: [f32; 3],
+                  neighborhood: Option<crate::raw_highlight::Neighborhood<'_>>|
+     -> QResult<()> {
+        let mut camera = std::array::from_fn(|c| calibrated[c] * white_balance[c]);
+        for &(version, threshold, strength) in &highlights {
+            if version == 1 {
+                reconstruct_highlight(&mut camera, calibrated, threshold, strength);
+            } else if let Some(neighborhood) = &neighborhood {
+                neighborhood.reconstruct(&mut camera, white_balance, threshold, strength);
+            }
         }
         let xyz = matrix(plane.camera_to_xyz, camera);
         let rgb = matrix(
@@ -307,29 +330,61 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
         *pixel = [rgb[0], rgb[1], rgb[2], 1.0];
         Ok(())
     };
-    let [left, top, _, _] = plane.active_area;
-    match plane.layout {
-        RawLayout::XTrans(pattern) => {
+    let camera_to_output = |pixel: &mut [f32; 4], camera: [f32; 3]| {
+        if recover_neighbors {
+            *pixel = [camera[0], camera[1], camera[2], 1.0];
+            Ok(())
+        } else {
+            finish(pixel, camera, None)
+        }
+    };
+    match (plane.layout, demosaic_node) {
+        (RawLayout::Bayer(pattern), Some(node)) => {
+            let suppression = number(node, "false_color_suppression")? as f32;
+            crate::bayer::develop(plane, pattern, suppression, &mut output)?;
+            if !recover_neighbors {
+                for pixel in &mut output {
+                    finish(pixel, [pixel[0], pixel[1], pixel[2]], None)?;
+                }
+            }
+        }
+        (_, Some(node)) => {
+            return Err(Error::new(
+                "unsupported_operation",
+                "Demosaic requires a Bayer RAW source",
+            )
+            .field("type")
+            .node(&node.id));
+        }
+        (RawLayout::XTrans(pattern), None) => {
             #[cfg(feature = "native")]
-            crate::xtrans::develop(plane, pattern, &mut output, finish)?;
+            crate::xtrans::develop(plane, pattern, &mut output, camera_to_output)?;
             #[cfg(not(feature = "native"))]
             {
                 let _ = pattern;
-                return Err(invalid_source("X-Trans development requires the native renderer"));
+                return Err(invalid_source(
+                    "X-Trans development requires the native renderer",
+                ));
             }
         }
-        layout => {
+        (layout, None) => {
             for (index, pixel) in output.iter_mut().enumerate() {
-                let x = left + (index % input.width as usize) as u32;
-                let y = top + (index / input.width as usize) as u32;
+                let (x, y) = coords(index);
                 let camera = match layout {
                     RawLayout::Bayer(cfa) => demosaic(plane, cfa, x, y),
-                    RawLayout::LinearRgb => [0, 1, 2].map(|channel| calibrated(plane, x, y, channel)),
+                    RawLayout::LinearRgb => {
+                        [0, 1, 2].map(|channel| calibrated(plane, x, y, channel))
+                    }
                     RawLayout::XTrans(_) => unreachable!(),
                 };
-                finish(pixel, camera)?;
+                camera_to_output(pixel, camera)?;
             }
         }
+    }
+    if recover_neighbors {
+        crate::raw_highlight::finish_rows(plane, &mut output, |pixel, camera, neighborhood| {
+            finish(pixel, camera, Some(neighborhood))
+        })?;
     }
     Ok(output)
 }

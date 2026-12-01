@@ -444,12 +444,13 @@ fn operation_discovery_declares_renderer_specific_signal_constraints() {
 #[test]
 fn hue_grade_normalizes_centers_and_validates_limits() {
     let base = recipe(InputDomain::SceneLinear, 1);
-    let grade = |params: Value| {
+    let grade_version = |version, params: Value| {
         base.patch(&[edit(json!({
             "action": "insert",
-            "node": {"id": "paint", "type": "hue_grade", "version": 1, "params": params, "mask": "region"}
+            "node": {"id": "paint", "type": "hue_grade", "version": version, "params": params, "mask": "region"}
         }))])
     };
+    let grade = |params| grade_version(1, params);
     let signed = grade(json!({"center_degrees": -95, "shift_degrees": 10})).unwrap();
     let canonical = grade(json!({"center_degrees": 265, "shift_degrees": 10})).unwrap();
     assert_eq!(signed.operations[0].params["center_degrees"], json!(265.0));
@@ -469,6 +470,23 @@ fn hue_grade_normalizes_centers_and_validates_limits() {
         let error = grade(params).unwrap_err();
         assert_eq!(error.code, "invalid_parameter");
         assert_eq!(error.field.as_deref(), Some(field));
+    }
+    assert!(
+        !grade(json!({})).unwrap().operations[0]
+            .params
+            .contains_key("lightness_delta")
+    );
+    let grade_v2 = grade_version(2, json!({})).unwrap();
+    assert_eq!(grade_v2.operations[0].params["lightness_delta"], json!(0.0));
+    assert_eq!(
+        grade_v2.operations[0].params["feather_fraction"],
+        json!(1.0)
+    );
+    for (field, value) in [("lightness_delta", 1.01), ("feather_fraction", 0.0)] {
+        let error = grade_version(2, json!({(field): value})).unwrap_err();
+        assert_eq!(error.code, "invalid_parameter");
+        let expected = format!("params.{field}");
+        assert_eq!(error.field.as_deref(), Some(expected.as_str()));
     }
 }
 

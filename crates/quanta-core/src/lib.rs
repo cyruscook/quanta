@@ -9,7 +9,7 @@ mod plan;
 mod recipe;
 
 pub use error::{Error, QResult, Result};
-pub use frame::{Frame, Mask, MaskKind, MaskOperation, Rect};
+pub use frame::{ColorTolerance, Frame, Mask, MaskKind, MaskOperation, Rect};
 pub use geometry::{Affine, CanvasGeometry, GeometryMap, GeometryStep, GeometryTransform};
 pub use operation::{
     MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, OperationSchema, OperationSignalContract,

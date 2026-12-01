@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use quanta_core::{Error, Frame, Mask, OperationSchema, ResolvedPlan, Revision, Source};
+use quanta_core::{Edit, Error, Frame, Mask, OperationSchema, ResolvedPlan, Revision, Source};
 use quanta_io::ExportReceipt;
 use quanta_ml::Model;
 use quanta_render::{Comparison, ExecutionGraph, Measurement, PhysicalPlan, RenderSettings};
@@ -217,6 +217,25 @@ pub struct MeasureResult {
     pub frame: Frame,
     pub settings: RenderSettings,
     pub measurement: Measurement,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct NeutralPatchSample {
+    /// Alpha- and mask-weighted mean in linear working sRGB.
+    pub rgb: [f64; 3],
+    pub luminance: f64,
+    pub weight: f64,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct NeutralPatchResult {
+    pub revision: String,
+    pub mask: String,
+    pub before: NeutralPatchSample,
+    /// Measured from a temporary render with the proposed edit in its actual recipe position.
+    pub after: NeutralPatchSample,
+    /// Submit this edit to apply using revision as the base.
+    pub edit: Edit,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]

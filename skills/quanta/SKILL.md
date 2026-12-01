@@ -22,6 +22,18 @@ If no recipe matches, use `describe` to find the operations and compose the edit
 
 For RAW or scene-linear sources with bright detail, discover `roll_off_highlights` to try Filmic RGB. If the revision already has a `filmic_rgb` node, use `set` on its ID. Set scene exposure for the midtones, then compare highlight texture and shadow separation. Raise `white_ev` for more highlight headroom or lower `black_ev` to retain deeper shadows. Adjust `highlight_desaturation` while inspecting saturated highlights.
 
+Discover `pale_sky_deeper_foliage` to try separate hue ranges for the sky and foliage. Use `describe` with `operation: "hue_grade"` and `version: 2` to inspect the lightness and feather controls. Check the transition between hues in the aligned comparison.
+
+Discover `correct_local_color_cast` for mixed lighting. Sample a surface expected to be neutral under the affected light, within the correction mask. Use `neutral-patch` or `quanta_neutral_patch` to get the measured working RGB before and after and the proposed edit. Check the corrected patch and areas under different light before saving.
+
+Discover `dodge_and_burn` to lift or darken a broad tonal region in RAW or scene-linear working color. Measure working RGB to place the target band in stops from 18% scene gray, then adjust `ev` and confirm the change in a native-resolution comparison that includes both fine texture and the nearest strong tonal edge.
+
+On RAW, measure the same highlight patch with `measurement.stage` set to `capture`, `working`, and `output`. For example, on a white shirt under magenta stage light, inspect the capture `channels[].clipped_fraction` for red and blue, then check the working and output renders for the folds and their color. If the capture channels are intact, adjust exposure or Filmic RGB to fit the recorded highlight detail into SDR. If red and blue are clipped but green still records the folds, try `highlight_reconstruction` version 2. Compare the shirt with nearby unclipped areas under the same light. Keep the magenta illumination if it belongs to the scene. Where all channels saturate at capture, the original detail is unavailable.
+
+On Bayer RAW, look for a `demosaic` node in the recipe. New Bayer imports include it. On an older revision, branch and insert the version 1 operation to compare against bilinear development. View repeating fabric or narrow lines at full resolution and adjust `false_color_suppression` if the pattern shows colored artifacts.
+
+Discover `refine_detail` for independent noise reduction, fine texture and broad local contrast. Pass a native output rectangle as `detail_region`. Use `describe` with `denoise` version 2 for the luminance and chroma controls. Compare skin, fabric, foliage, smooth shadows and strong edges at native size before selecting a candidate.
+
 ## Try an edit
 
 The following request bodies work with either transport. Substitute actual filesystem paths and replace uppercase placeholders with IDs copied from replies.
@@ -119,10 +131,14 @@ To make a preview available when the browser cannot render a candidate, run the 
 Use the frame ID from the preview on which you chose the region. Coordinates are continuous pixels measured from the upper-left edge of that frame, with the first pixel center at (0.5, 0.5). A cropped preview has its own local coordinates. Polygon vertices must satisfy `0 ≤ x < width` and `0 ≤ y < height`. For a vertex on the last pixel of a 720-pixel-wide frame, use its center at `x = 719.5`.
 
 - For a geometric selection, pass the frame ID and a schema-supported `geometry` to `mask`. Read `mask.id`.
+- For a sampled color selection, use the `sampled_color` geometry with `version: 1`. Set `upstream_revision` to the observation frame's revision and sample several representative colors in `include`. Use `exclude` to suppress neighboring colors such as a hedge. Adjust the OKLCh tolerances and feather using the mask schema. Use `combine` with `operation: "intersection"` to restrict the color selection to a retained spatial mask.
+- Use `refine` geometry with `version: 1`, the retained input `mask` ID and the observation's `upstream_revision`. A positive or negative `offset` grows or shrinks coverage in source pixels. Set `edge_radius` to trace mixed foreground and background pixels near the boundary. Check see-through details and fine edges in a full-resolution coverage render.
 - For a point-guided selection, call `segment` with the observed revision, frame ID, an available model ID, an idempotency key and foreground points in `positive_points`. Supply `negative_points` for background when needed. Reuse the key for an identical retry and use a fresh key for changed prompts. Choose a returned ID from `mask_ids`.
 - Render the mask as an overlay to check its boundaries, then attach its ID to an edit node using the node's `mask` field. If the frame is incompatible, render the target revision again and select points in the new frame.
 
 ## Sample a clone donor
+
+For fine scratches or repeated sensor spots, discover `repair_fine_defects` and inspect brush overlays at native scale. For an intact textured blemish that needs a local tone change, discover `even_blemish_tone`.
 
 Set `clone.params.sample_revision` to `"upstream"` to sample the candidate immediately before the clone, including its Light-stage grade. A retained revision ID supplies that revision's developed working color. If `apply` returns `clone_sample_grade_mismatch`, the repair may differ from its graded surroundings. Switch to `"upstream"` or pin a revision with the intended donor colors, then inspect the repair and its surroundings.
 

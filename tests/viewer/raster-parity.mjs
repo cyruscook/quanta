@@ -57,9 +57,9 @@ await browser.default({ module_or_path: await readFile(join(site, 'wasm/quanta_w
 
 const temp = await mkdtemp(join(tmpdir(), 'quanta-viewer-raster-'));
 
-async function checkRemoval(version) {
+async function checkRemoval(version, operation = 'remove') {
   const source = join(temp, 'blemish.png');
-  const document = join(temp, `blemish-v${version}.quanta`);
+  const document = join(temp, `blemish-${operation}-v${version}.quanta`);
   const original = makePng(8, null, (x, y) => (
     x >= 210 && x < 228 && y >= 27 && y < 35 ? 215 : 74 + x % 5 + y % 3
   ));
@@ -84,14 +84,15 @@ async function checkRemoval(version) {
     document,
     base_revision: head,
     edits: [{ action: 'insert', node: {
-      id: 'clear-blemish', type: 'remove', version, mask: target, params,
+      id: 'clear-blemish', type: operation, version, mask: target,
+      params: operation === 'repair' ? { search_radius: 20, grain: 0.85 } : params,
     } }],
   });
   const settings = { long_edge: 256 };
   const native = cli(binary, 'render', { document, revision: revision.id, ...settings });
   const unchanged = cli(binary, 'render', { document, revision: head, ...settings });
   assert.notEqual(native.pixel_digest, unchanged.pixel_digest);
-  const destination = join(temp, `blemish-v${version}-repaired.png`);
+  const destination = join(temp, `blemish-${operation}-v${version}-repaired.png`);
   const encoding = { format: 'png' };
   const exported = cli(binary, 'export', { document, revision: revision.id, destination, ...encoding });
   const { manifestText: manifest } = await readProject(document);
@@ -123,7 +124,67 @@ async function checkRemoval(version) {
   } finally {
     renderer.free();
   }
-  console.log(`Remove v${version} preview and full-resolution PNG export parity passed`);
+  console.log(`${operation} v${version} preview and full-resolution PNG export parity passed`);
+}
+
+// Exercise masks pinned to an earlier revision through project reload and the WASM renderer.
+async function checkPhotographicEdits() {
+  const source = join(temp, 'lawn.png');
+  const document = join(temp, 'lawn.quanta');
+  const original = makePng(8, 100000, (sample, y) => {
+    const x = Math.floor(sample / 3);
+    const rgb = x < 256 ? [18, 52, 12] : [7, 22, 13];
+    return rgb[sample % 3] + (x + 3 * y) % 5;
+  });
+  await writeFile(source, original);
+  const { head } = cli(binary, 'open', { document, source, interpretation: 'scene-linear-srgb-v1' });
+  const base = cli(binary, 'render', { document, revision: head });
+  const mask = geometry => cli(binary, 'mask', { document, frame: base.frame.id, geometry }).mask.id;
+  const color = mask({
+    type: 'sampled_color', version: 1, upstream_revision: head,
+    include: [[16.5, 28.5], [56.5, 21.5]], exclude: [[265.5, 32.5]],
+  });
+  const refined = mask({ type: 'refine', version: 1, mask: color, upstream_revision: head, edge_radius: 2 });
+  const spatial = mask({ type: 'rectangle', x: 12, y: 12, width: 488, height: 40, feather: 1 });
+  const selection = mask({ type: 'combine', operation: 'intersection', left: refined, right: spatial });
+  const edit = (type, version, params) => ({
+    action: 'insert', node: { id: type, type, version, params, mask: selection },
+  });
+  const { revision } = cli(binary, 'apply', {
+    document, base_revision: head, edits: [
+      edit('tone_equalizer', 1, { ev: 0.5 }),
+      edit('hue_grade', 2, { center_degrees: 145, width_degrees: 90, lightness_delta: -0.08 }),
+      edit('denoise', 2, { luminance: 0.4, chroma: 0.6 }),
+      edit('texture', 1, { amount: 0.25 }),
+      edit('local_contrast', 1, { amount: -0.25 }),
+    ],
+  });
+  const native = cli(binary, 'render', { document, revision: revision.id });
+  const decode = async result => browser.decodePreview(
+    await readFile(result.preview.path), result.frame.width, result.frame.height,
+  );
+  const before = await decode(base);
+  const after = await decode(native);
+  const pixel = (samples, x, y) => samples.slice((y * 512 + x) * 4, (y * 512 + x + 1) * 4);
+  assert.notDeepEqual(pixel(after, 64, 32), pixel(before, 64, 32));
+  assert.deepEqual(pixel(after, 64, 4), pixel(before, 64, 4));
+  assert.deepEqual(pixel(after, 320, 32), pixel(before, 320, 32));
+
+  const { manifestText: manifest } = await readProject(document);
+  const renderer = new browser.ViewerRenderer(JSON.stringify(JSON.parse(manifest).source), original);
+  try {
+    renderer.setManifest(manifest);
+    const frame = renderer.render(JSON.stringify({ revision: revision.id, settings: {} }));
+    try {
+      assert.deepEqual(JSON.parse(frame.receipt).frame, native.frame);
+      assert.deepEqual(frame.takePixels(), after);
+    } finally {
+      frame.free();
+    }
+  } finally {
+    renderer.free();
+  }
+  console.log('Sampled, refined and intersected photographic edits match the native preview');
 }
 
 try {
@@ -176,8 +237,10 @@ try {
       renderer.free();
     }
   }
+  await checkPhotographicEdits();
   await checkRemoval(1);
   await checkRemoval(2);
+  await checkRemoval(1, 'repair');
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

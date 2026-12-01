@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
+pub(crate) const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
 pub(crate) fn apply(
     node: &Node,
@@ -21,7 +21,12 @@ pub(crate) fn apply(
 ) -> QResult<()> {
     match node.kind.as_str() {
         "exposure" => exposure(node, pixels, coverage),
-        "denoise" => denoise(node, pixels, width, height, coverage),
+        "tone_equalizer" => crate::tone_equalizer::apply(node, pixels, width, height, coverage),
+        "denoise" if node.version == 1 => denoise(node, pixels, width, height, coverage),
+        "denoise" => crate::detail::denoise(node, pixels, width, height, coverage),
+        "texture" | "local_contrast" => {
+            crate::detail::adjust_detail(node, pixels, width, height, coverage)
+        }
         "blur" => blur(node, pixels, width, height, coverage),
         "clone" | "heal" => retouch(node, pixels, width, height, sample, coverage),
         _ => {
@@ -44,7 +49,7 @@ pub(crate) fn apply(
 // Propagate a conservative absolute channel bound so that skipping pixels cannot
 // hide a nonfinite result from an operation outside the requested region.
 pub(crate) fn regional_bound(node: &Node, bound: f64) -> QResult<Option<f64>> {
-    if node.mask.is_some() {
+    if node.mask.is_some() || node.kind == "tone_equalizer" {
         return Ok(None);
     }
     let high = if node.kind == "exposure" {
@@ -169,7 +174,15 @@ impl PointAdjustment {
             "hue_grade" => {
                 let shift = parameter("shift_degrees")?.to_radians();
                 let chroma_delta = parameter("chroma_factor")? - 1.0;
-                if shift == 0.0 && chroma_delta == 0.0 {
+                let (lightness_delta, feather_fraction) = if node.version == 2 {
+                    (
+                        parameter("lightness_delta")?,
+                        parameter("feather_fraction")?,
+                    )
+                } else {
+                    (0.0, 1.0)
+                };
+                if shift == 0.0 && chroma_delta == 0.0 && lightness_delta == 0.0 {
                     return Ok(None);
                 }
                 Self::HueGrade(HueGrade {
@@ -177,6 +190,8 @@ impl PointAdjustment {
                     half_width: parameter("width_degrees")?.to_radians() * 0.5,
                     shift,
                     chroma_delta,
+                    lightness_delta,
+                    feather_fraction,
                 })
             }
             "monochrome" => {
@@ -201,11 +216,11 @@ impl PointAdjustment {
             Self::LuminanceCurve(points) => return luminance_curve(points, input),
             Self::Contrast { factor, pivot } => input.map(|value| pivot + (value - pivot) * factor),
             Self::Saturation(factor) => {
-                let y = dot(input, LUMA);
+                let y = linear_srgb_luminance(input);
                 input.map(|value| y + (value - y) * factor)
             }
             Self::Hue { sine, cosine } => {
-                let y = dot(input, LUMA);
+                let y = linear_srgb_luminance(input);
                 let cr = input[0] - y;
                 let cb = input[2] - y;
                 let red = y + cr * cosine - cb * sine;
@@ -225,6 +240,8 @@ struct HueGrade {
     half_width: f64,
     shift: f64,
     chroma_delta: f64,
+    lightness_delta: f64,
+    feather_fraction: f64,
 }
 
 impl HueGrade {
@@ -243,7 +260,10 @@ impl HueGrade {
         if distance >= self.half_width {
             return None;
         }
-        let angular = 0.5 * (1.0 + libm::cos(PI * distance / self.half_width));
+        let feather_start = self.half_width * (1.0 - self.feather_fraction);
+        let feather_width = self.half_width - feather_start;
+        let offset = (distance - feather_start).max(0.0);
+        let angular = 0.5 * (1.0 + libm::cos(PI * offset / feather_width));
         let neutral = neutral_fade * neutral_fade * (3.0 - 2.0 * neutral_fade);
         let strength = angular * neutral;
         if strength == 0.0 {
@@ -253,6 +273,11 @@ impl HueGrade {
         let shift = self.shift * strength;
         let scale = 1.0 + self.chroma_delta * strength;
         let (sine, cosine) = libm::sincos(shift);
+        let lightness = if self.lightness_delta == 0.0 {
+            lightness
+        } else {
+            lightness + self.lightness_delta * strength
+        };
         Some(oklab_to_linear_srgb([
             lightness,
             scale * (a * cosine - b * sine),
@@ -262,7 +287,7 @@ impl HueGrade {
 }
 
 // Standard D65 linear sRGB matrices from the OKLab definition.
-fn linear_srgb_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
+pub(crate) fn linear_srgb_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
     let lms = [
         [0.4122214708, 0.5363325363, 0.0514459929],
         [0.2119034982, 0.6806995451, 0.1073969566],
@@ -311,17 +336,21 @@ fn curve(points: &[[f64; 2]], value: f64) -> f64 {
 }
 
 fn luminance_curve(points: &[[f64; 2]], rgb: [f64; 3]) -> Option<[f64; 3]> {
-    let luminance = dot(rgb, LUMA);
+    let luminance = linear_srgb_luminance(rgb);
     let mapped = curve(points, luminance);
     let change = mapped - luminance;
     if change == 0.0 {
         return None;
     }
+    Some(with_luminance(rgb, luminance, mapped))
+}
 
+pub(crate) fn with_luminance(rgb: [f64; 3], luminance: f64, mapped: f64) -> [f64; 3] {
+    let change = mapped - luminance;
     // A signed RGB sample can have almost no luminance despite large channel values.
     let floor = 0.000_001 * rgb.into_iter().map(f64::abs).fold(1.0, f64::max);
     if luminance <= floor {
-        return Some(rgb.map(|channel| channel + change));
+        return rgb.map(|channel| channel + change);
     }
 
     // Both the proportional and neutral adjustments reach the mapped luminance.
@@ -330,11 +359,15 @@ fn luminance_curve(points: &[[f64; 2]], rgb: [f64; 3]) -> Option<[f64; 3]> {
     let neutral = 1.0 - proportional;
     let scale = neutral + proportional * (mapped / luminance);
     let offset = neutral * change;
-    Some(rgb.map(|channel| channel * scale + offset))
+    rgb.map(|channel| channel * scale + offset)
 }
 
-fn dot(input: [f64; 3], weights: [f64; 3]) -> f64 {
+pub(crate) fn dot(input: [f64; 3], weights: [f64; 3]) -> f64 {
     input[0] * weights[0] + input[1] * weights[1] + input[2] * weights[2]
+}
+
+pub fn linear_srgb_luminance(rgb: [f64; 3]) -> f64 {
+    dot(rgb, LUMA)
 }
 
 fn denoise(
@@ -571,7 +604,12 @@ fn local_mean(
     }
 }
 
-fn blend(node: &Node, pixel: &mut [f32; 4], adjusted: [f64; 3], weight: f32) -> QResult<()> {
+pub(crate) fn blend(
+    node: &Node,
+    pixel: &mut [f32; 4],
+    adjusted: [f64; 3],
+    weight: f32,
+) -> QResult<()> {
     for (channel, adjusted) in pixel[..3].iter_mut().zip(adjusted) {
         *channel = if weight == 1.0 {
             adjusted as f32
@@ -606,4 +644,42 @@ fn nonfinite(node: &Node) -> Error {
         "Adjustment produced a nonfinite working sample",
     )
     .node(&node.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hue_grade_controls_lightness_independently_and_feathers_band_edges() {
+        let mut grade = HueGrade {
+            center: 0.0,
+            half_width: 40.0_f64.to_radians(),
+            shift: 0.0,
+            chroma_delta: 0.0,
+            lightness_delta: 0.1,
+            feather_fraction: 0.5,
+        };
+        let grade_at = |grade: &HueGrade, angle: f64| {
+            let (sine, cosine) = libm::sincos(angle.to_radians());
+            let rgb = oklab_to_linear_srgb([0.65, 0.12 * cosine, 0.12 * sine]);
+            linear_srgb_to_oklab(grade.evaluate(rgb).unwrap_or(rgb))
+        };
+        for (angle, expected) in [(350.0, 0.75), (20.0, 0.75), (30.0, 0.70), (41.0, 0.65)] {
+            let [lightness, a, b] = grade_at(&grade, angle);
+            assert!((lightness - expected).abs() < 1e-6);
+            assert!((libm::hypot(a, b) - 0.12).abs() < 1e-6);
+        }
+        for boundary in [20.0, 40.0] {
+            let center = grade_at(&grade, boundary)[0];
+            for nearby in [boundary - 0.01, boundary + 0.01] {
+                assert!((center - grade_at(&grade, nearby)[0]).abs() < 1e-6);
+            }
+        }
+        assert!(grade.evaluate([0.4; 3]).is_none());
+        grade.chroma_delta = -0.2;
+        let [lightness, a, b] = grade_at(&grade, 0.0);
+        assert!((lightness - 0.75).abs() < 1e-6);
+        assert!((libm::hypot(a, b) - 0.096).abs() < 1e-6);
+    }
 }

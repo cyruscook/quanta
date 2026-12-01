@@ -21,6 +21,8 @@ The same JSON request works through CLI and MCP. CLI produces one JSON reply on 
 
 Native Quanta develops supported Fujifilm X-Trans RAFs from the recorded photosites, including uncompressed, lossless-compressed and lossy-compressed modes. It uses the camera crop, site-level black calibration, as-shot white balance and a camera D65 profile, with three-pass Markesteijn demosaicing. Use `describe` to inspect the recording mode and calibration. The browser can review these projects through native preview receipts.
 
+Quanta 6.4 chooses edge-aware demosaicing when opening a new Bayer photograph. Existing recipes without a `demosaic` node retain their bilinear reconstruction. The recipe also identifies the versions of highlight reconstruction, denoising and hue grading, so reopening an earlier edit keeps its original settings and rendering behavior. Use Quanta 6.4 or later to replay recipes that use its new operation versions or sampled and refined masks.
+
 ## Browser review
 
 The browser decodes JPEG and PNG originals with the shared renderer and presents an 8-bit sRGB preview. For a linked project, select the external photograph when prompted. The Viewer checks the selected file against the recorded digest. A working-memory budget covers decoded samples, raster masks, graph checkpoints and the running operation. JPEG and PNG full-resolution exports use the revision’s output geometry and remain subject to the browser’s pixel and memory limits.

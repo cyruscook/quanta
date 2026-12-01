@@ -59,14 +59,129 @@ impl Service {
     }
 }
 
-pub(crate) fn intent_recipes() -> [IntentRecipe; 5] {
+pub(crate) fn intent_recipes() -> [IntentRecipe; 11] {
     [
         warm_highlights(),
         quiet_greens(),
         make_silhouette(),
         remove_distraction(),
         roll_off_highlights(),
+        pale_sky_deeper_foliage(),
+        correct_local_color_cast(),
+        dodge_and_burn(),
+        refine_detail(),
+        repair_fine_defects(),
+        even_blemish_tone(),
     ]
+}
+
+fn pale_sky_deeper_foliage() -> IntentRecipe {
+    IntentRecipe {
+        intent: PhotographicIntent::PaleSkyDeeperFoliage,
+        title: "Make the sky paler and foliage deeper",
+        description: "Lift OKLab lightness and reduce chroma in the blue sky. Lower lightness in the foliage with a separate hue range. Tune both center angles to the photograph, inspect color transitions in the aligned comparison, and use wider feathers or spatial masks when needed.",
+        operation: operation_schema("hue_grade", 2).expect("registered hue grade operation"),
+        mask_type: None,
+        inputs: inputs(),
+        steps: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision", "edits": [{
+                        "action": "insert", "node": {
+                            "id": "pale_sky", "type": "hue_grade", "version": 2,
+                            "params": {"center_degrees": 250.0, "width_degrees": 130.0,
+                                "feather_fraction": 0.75, "lightness_delta": 0.06, "chroma_factor": 0.8}
+                        }
+                    }, {
+                        "action": "insert", "node": {
+                            "id": "deeper_foliage", "type": "hue_grade", "version": 2,
+                            "params": {"center_degrees": 135.0, "width_degrees": 130.0,
+                                "feather_fraction": 0.75, "lightness_delta": -0.05}
+                        }
+                    }]
+                }),
+                [("graded_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$graded_revision"),
+        ],
+        half_strength: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$graded_revision", "edits": [{
+                        "action": "set", "node_id": "pale_sky",
+                        "params": {"lightness_delta": 0.03, "chroma_factor": 0.9}
+                    }, {
+                        "action": "set", "node_id": "deeper_foliage",
+                        "params": {"lightness_delta": -0.025}
+                    }]
+                }),
+                [("half_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$half_revision"),
+        ],
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn correct_local_color_cast() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "correction_geometry",
+            "Mask geometry for the affected light, traced in the base preview at long edge 800. Feather where the lighting changes.",
+        ),
+        (
+            "neutral_region",
+            "Small rectangle on the base preview covering an expected neutral surface under the affected light. Pick an unclipped patch inside the mask's full-coverage interior.",
+        ),
+    ]);
+    IntentRecipe {
+        intent: PhotographicIntent::CorrectLocalColorCast,
+        title: "Correct a local color cast",
+        description: "Use an expected neutral patch under the affected light to propose a masked RGB correction. Compare the patch's working RGB before and after, then check the mask boundary and colors under other lighting in the aligned comparison. Save only after reviewing the result.",
+        operation: operation_schema("rgb_matrix", 1).expect("registered RGB matrix operation"),
+        mask_type: Some("polygon"),
+        inputs,
+        steps: vec![
+            step(
+                Command::Render,
+                json!({"document": "$document", "revision": "$base_revision", "long_edge": 800}),
+                [("frame", "/frame/id")],
+            ),
+            step(
+                Command::Mask,
+                json!({"document": "$document", "frame": "$frame", "geometry": "$correction_geometry"}),
+                [("correction_mask", "/mask/id")],
+            ),
+            step(
+                Command::Render,
+                json!({"document": "$document", "revision": "$base_revision", "long_edge": 800, "overlay": "$correction_mask"}),
+                [],
+            ),
+            step(
+                Command::NeutralPatch,
+                json!({"document": "$document", "revision": "$base_revision", "frame": "$frame",
+                    "region": "$neutral_region", "mask": "$correction_mask"}),
+                [
+                    ("cast_edit", "/edit"),
+                    ("patch_before", "/before"),
+                    ("patch_after", "/after"),
+                ],
+            ),
+            step(
+                Command::Apply,
+                json!({"document": "$document", "base_revision": "$base_revision", "edits": ["$cast_edit"]}),
+                [("corrected_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$corrected_revision"),
+        ],
+        half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
 }
 
 fn roll_off_highlights() -> IntentRecipe {
@@ -90,6 +205,83 @@ fn roll_off_highlights() -> IntentRecipe {
             compare("$base_revision", "$filmic_revision"),
         ],
         half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn dodge_and_burn() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "target_geometry",
+            "Feathered polygon traced in the base preview (long edge 800) around the area to dodge or burn",
+        ),
+        (
+            "edge_region",
+            "Rectangle on the native output grid including the selected area, visible texture and an adjacent bright or dark boundary",
+        ),
+    ]);
+    IntentRecipe {
+        intent: PhotographicIntent::DodgeAndBurn,
+        title: "Dodge or burn a tonal region",
+        description: "Lift a shadowed area by half a stop with a masked tone equalizer. Set center_ev and width_ev to match the local scene luminance, and use a negative ev to burn. Inspect the aligned comparison at native resolution for retained fine texture, a smooth transition and unchanged tones across strong edges.",
+        operation: operation_schema("tone_equalizer", 1).expect("registered tone equalizer"),
+        mask_type: Some("polygon"),
+        inputs,
+        steps: vec![
+            step(
+                Command::Render,
+                json!({"document": "$document", "revision": "$base_revision", "long_edge": 800}),
+                [("frame", "/frame/id")],
+            ),
+            step(
+                Command::Mask,
+                json!({"document": "$document", "frame": "$frame", "geometry": "$target_geometry"}),
+                [("target_mask", "/mask/id")],
+            ),
+            step(
+                Command::Render,
+                json!({
+                    "document": "$document", "revision": "$base_revision", "long_edge": 800,
+                    "overlay": "$target_mask"
+                }),
+                [],
+            ),
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision", "edits": [{
+                        "action": "insert", "node": {
+                            "id": "local_tone", "type": "tone_equalizer", "version": 1,
+                            "params": {"ev": 0.5}, "mask": "$target_mask"
+                        }
+                    }]
+                }),
+                [("tone_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$tone_revision"),
+            step(
+                Command::Compare,
+                json!({
+                    "document": "$document", "revision": "$base_revision",
+                    "other_revision": "$tone_revision", "mode": "aligned", "region": "$edge_region"
+                }),
+                [],
+            ),
+        ],
+        half_strength: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$tone_revision", "edits": [{
+                        "action": "set", "node_id": "local_tone", "params": {"ev": 0.25}
+                    }]
+                }),
+                [("half_revision", "/revision/id")],
+            ),
+            compare("$tone_revision", "$half_revision"),
+        ],
         texture_preserving: Vec::new(),
         save: save_selected(),
     }
@@ -444,4 +636,173 @@ fn step<const N: usize>(
         arguments,
         captures: BTreeMap::from(captures),
     }
+}
+
+fn refine_detail() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.insert(
+        "detail_region",
+        "Native output rectangle {x, y, width, height} showing fine detail, a smooth area or a strong edge",
+    );
+    let review = |revision| {
+        step(
+            Command::Compare,
+            json!({
+                "document": "$document", "revision": "$base_revision",
+                "other_revision": revision, "region": "$detail_region", "mode": "aligned"
+            }),
+            [],
+        )
+    };
+    IntentRecipe {
+        intent: PhotographicIntent::RefineDetail,
+        title: "Refine detail and reduce noise",
+        description: "Reduce color speckling and luminance noise before adjusting fine texture and broader local contrast. Lower luminance denoising if pores, eyelashes or fabric weave soften too far. Lower texture if grain becomes prominent, and lower local contrast if a strong edge picks up a light or dark rim. Review each affected area at native resolution and tune the three nodes independently.",
+        operation: operation_schema("denoise", 2).expect("registered edge-aware denoise operation"),
+        mask_type: None,
+        inputs,
+        steps: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision", "edits": [
+                        {"action": "insert", "node": {"id": "detail_noise", "type": "denoise", "version": 2,
+                            "params": {"luminance": 0.35, "chroma": 0.6}}},
+                        {"action": "insert", "after": "detail_noise", "node": {"id": "detail_texture", "type": "texture", "version": 1,
+                            "params": {"amount": 0.25}}},
+                        {"action": "insert", "after": "detail_texture", "node": {"id": "detail_contrast", "type": "local_contrast", "version": 1,
+                            "params": {"amount": 0.3}}}
+                    ]
+                }),
+                [("detail_revision", "/revision/id")],
+            ),
+            review("$detail_revision"),
+        ],
+        half_strength: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$detail_revision", "edits": [
+                        {"action": "set", "node_id": "detail_noise", "params": {"luminance": 0.175, "chroma": 0.3}},
+                        {"action": "set", "node_id": "detail_texture", "params": {"amount": 0.125}},
+                        {"action": "set", "node_id": "detail_contrast", "params": {"amount": 0.15}}
+                    ]
+                }),
+                [("soft_detail_revision", "/revision/id")],
+            ),
+            review("$soft_detail_revision"),
+        ],
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn repair_fine_defects() -> IntentRecipe {
+    let mut recipe = local_retouch(
+        PhotographicIntent::RepairFineDefects,
+        "Repair fine scratches and spots",
+        "Trace each thin scratch with a brush in a native-scale regional preview. Place a one-point brush over each small spot and union disconnected marks when they share a repair. Reuse spot geometry across matching sensor grids with the same orientation and framing, creating new masks per document. Inspect coverage over the entire mark and its fringe before applying. Compare at native scale for remaining ends, continuous edges and matching grain. Retrace a missed segment or raise search_radius for a spot with no nearby clean pixels. For a wider object with missing structures, use Remove a distraction.",
+        "repair",
+        "brush",
+        "Brush geometry with narrowly traced points in the regional observation frame. For one spot, use a single point and choose a radius that covers its fringe.",
+        json!({"search_radius": 12, "grain": 1}),
+    );
+    recipe.half_strength = vec![
+        step(
+            Command::Apply,
+            json!({
+                "document": "$document", "base_revision": "$retouched_revision",
+                "edits": [{"action":"set", "node_id":"local_retouch", "params":{"amount":0.5}}]
+            }),
+            [("half_revision", "/revision/id")],
+        ),
+        compare_local_retouch("$half_revision"),
+    ];
+    recipe
+}
+
+fn even_blemish_tone() -> IntentRecipe {
+    let mut recipe = local_retouch(
+        PhotographicIntent::EvenBlemishTone,
+        "Even the tone of a blemish",
+        "Use a feathered local exposure correction when surface detail is intact and a blemish is primarily lighter or darker than its surroundings. Match neighboring tone with a small gain and compare at native scale. Check that pores or other fine detail remain visible and that the transition has no halo.",
+        "exposure",
+        "ellipse",
+        "Feathered ellipse or brush geometry in the regional observation frame that follows the tone change.",
+        json!({"ev": "$tone_ev"}),
+    );
+    recipe.inputs.insert("tone_ev", "Exposure correction in stops. Start around +0.15 for a dark mark or -0.15 for a bright mark, then tune against intact nearby tone.");
+    recipe
+}
+
+fn local_retouch(
+    intent: PhotographicIntent,
+    title: &'static str,
+    description: &'static str,
+    operation: &'static str,
+    mask_type: &'static str,
+    geometry_help: &'static str,
+    params: Value,
+) -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "review_region",
+            "Rectangle on the native output grid containing the defect and clean surroundings",
+        ),
+        ("target_geometry", geometry_help),
+    ]);
+    IntentRecipe {
+        intent,
+        title,
+        description,
+        operation: operation_schema(operation, 1).expect("registered local retouch operation"),
+        mask_type: Some(mask_type),
+        inputs,
+        steps: vec![
+            step(
+                Command::Render,
+                json!({"document":"$document", "revision":"$base_revision", "region":"$review_region"}),
+                [("frame", "/frame/id")],
+            ),
+            step(
+                Command::Mask,
+                json!({"document":"$document", "frame":"$frame", "geometry":"$target_geometry"}),
+                [("target_mask", "/mask/id")],
+            ),
+            step(
+                Command::Render,
+                json!({
+                    "document":"$document", "revision":"$base_revision", "region":"$review_region",
+                    "overlay":"$target_mask"
+                }),
+                [],
+            ),
+            step(
+                Command::Apply,
+                json!({
+                    "document":"$document", "base_revision":"$base_revision",
+                    "edits":[{"action":"insert", "node":{
+                        "id":"local_retouch", "type":operation, "version":1, "params":params, "mask":"$target_mask"
+                    }}]
+                }),
+                [("retouched_revision", "/revision/id")],
+            ),
+            compare_local_retouch("$retouched_revision"),
+        ],
+        half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn compare_local_retouch(revision: &'static str) -> IntentStep {
+    step(
+        Command::Compare,
+        json!({
+            "document":"$document", "revision":"$base_revision", "other_revision":revision,
+            "mode":"aligned", "region":"$review_region"
+        }),
+        [],
+    )
 }

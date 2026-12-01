@@ -517,6 +517,13 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
         {
             return Err(invalid("Invalid mask identity, geometry or frame"));
         }
+        if mask.kind.has_selection_plane()
+            && mask.kind.upstream_revision() != Some(frame.revision.as_str())
+        {
+            return Err(invalid(
+                "Selection mask revision differs from its observation frame",
+            ));
+        }
         if let MaskKind::Raster {
             digest,
             width,
@@ -592,18 +599,16 @@ fn validate_edges(manifest: &Manifest, path: &Path) -> Result<()> {
                         }
                     }
                 }
-                Edge::Mask(id) => match &manifest.mask(id)?.kind {
-                    MaskKind::Combine { left, right, .. } => {
-                        pending.push((Edge::Mask(left), false));
-                        pending.push((Edge::Mask(right), false));
+                Edge::Mask(id) => {
+                    let kind = &manifest.mask(id)?.kind;
+                    pending.extend(
+                        kind.child_masks()
+                            .map(|(_, child)| (Edge::Mask(child), false)),
+                    );
+                    if let Some(upstream) = kind.upstream_revision() {
+                        pending.push((Edge::Revision(upstream), false));
                     }
-                    MaskKind::LuminanceRange {
-                        upstream_revision, ..
-                    } => {
-                        pending.push((Edge::Revision(upstream_revision), false));
-                    }
-                    _ => {}
-                },
+                }
             }
         }
     }

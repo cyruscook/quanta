@@ -16,6 +16,7 @@ pub enum Command {
     Segment,
     Render,
     Measure,
+    NeutralPatch,
     Compare,
     Save,
     Label,
@@ -31,7 +32,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Open,
         Self::Describe,
         Self::Discover,
@@ -40,6 +41,7 @@ impl Command {
         Self::Segment,
         Self::Render,
         Self::Measure,
+        Self::NeutralPatch,
         Self::Compare,
         Self::Save,
         Self::Label,
@@ -64,6 +66,7 @@ impl Command {
             Self::Segment => "segment",
             Self::Render => "render",
             Self::Measure => "measure",
+            Self::NeutralPatch => "neutral-patch",
             Self::Compare => "compare",
             Self::Save => "save",
             Self::Label => "label",
@@ -101,6 +104,9 @@ impl Command {
             Self::Segment => "Run an installed segmentation model with explicit prompts.",
             Self::Render => "Render a named revision and return pixels as a preview artifact.",
             Self::Measure => "Measure capture, working, or output samples of a named revision.",
+            Self::NeutralPatch => {
+                "Sample an expected neutral patch and preview a masked color-cast correction."
+            }
             Self::Compare => {
                 "Compare two revisions from one source and return aligned differences."
             }
@@ -205,6 +211,7 @@ impl Command {
             Self::Segment => serialized_schema::<SegmentResult>(),
             Self::Render => serialized_schema::<RenderResult>(),
             Self::Measure => serialized_schema::<MeasureResult>(),
+            Self::NeutralPatch => serialized_schema::<NeutralPatchResult>(),
             Self::Compare => serialized_schema::<CompareResult>(),
             Self::Export => serialized_schema::<ExportResult>(),
             Self::ReviewLink => serialized_schema::<ReviewLinkResult>(),
@@ -227,6 +234,7 @@ impl Command {
             Self::Segment => schemars::schema_for!(SegmentRequest),
             Self::Render => schemars::schema_for!(RenderRequest),
             Self::Measure => schemars::schema_for!(MeasureRequest),
+            Self::NeutralPatch => schemars::schema_for!(NeutralPatchRequest),
             Self::Compare => schemars::schema_for!(CompareRequest),
             Self::Save => schemars::schema_for!(SaveRequest),
             Self::Label => schemars::schema_for!(LabelRequest),
@@ -263,6 +271,7 @@ impl Command {
                 | Self::Segment
                 | Self::Render
                 | Self::Measure
+                | Self::NeutralPatch
                 | Self::Compare
                 | Self::Export
                 | Self::Verify

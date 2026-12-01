@@ -1367,6 +1367,113 @@ fn box_denoise_excludes_transparency_and_truncates_at_source_edges() {
 }
 
 #[test]
+fn edge_aware_denoise_controls_luminance_and_chroma_independently() {
+    let weights = [0.2126_f32, 0.7152, 0.0722];
+    let luma = |pixel: [f32; 4]| {
+        pixel[..3]
+            .iter()
+            .zip(weights)
+            .map(|(c, w)| c * w)
+            .sum::<f32>()
+    };
+    let noisy = |index: usize| {
+        let y = [0.08, 0.09][index % 2];
+        let r = [0.02, -0.02][index % 2];
+        [y + r, y - r * weights[0] / weights[1], y, 1.0]
+    };
+    let source = (0..48)
+        .map(|x| match x {
+            0..=18 => noisy(x),
+            19 => [20.0, 0.0, 8.0, 0.0],
+            20..=25 => [0.08, 0.08, 0.08, 1.0],
+            _ => [0.9, 0.9, 0.9, 0.5],
+        })
+        .collect::<Vec<_>>();
+    let image = raster(48, 1, 1, source.clone());
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let render_noise = |params: Value| {
+        let Edit::Insert { mut node, after } = insert("noise", "denoise", params, None) else {
+            unreachable!()
+        };
+        node.version = 2;
+        let recipe = base.patch(&[Edit::Insert { node, after }]).unwrap();
+        render(&image, &recipe, "noise", &working(), resources)
+            .unwrap()
+            .pixels
+    };
+    assert_eq!(render_noise(json!({})), source);
+    let chroma = render_noise(json!({"chroma": 1, "chroma_threshold": 0.25}));
+    let luminance = render_noise(json!({"luminance": 1}));
+    let source_variation = (luma(source[9]) - luma(source[8])).abs();
+    let filtered_variation = (luma(luminance[9]) - luma(luminance[8])).abs();
+    assert!(filtered_variation < 0.45 * source_variation);
+    assert!((luminance[8][0] / luminance[8][2] - source[8][0] / source[8][2]).abs() < 1e-6);
+    for (original, filtered) in source.iter().zip(&chroma) {
+        assert!((luma(*original) - luma(*filtered)).abs() < 1e-6);
+        assert_eq!(original[3], filtered[3]);
+    }
+    assert!((chroma[8][0] - chroma[8][2]).abs() < 0.01);
+    assert_eq!(&luminance[22..], &source[22..]);
+    assert_eq!(chroma[19], source[19]);
+    assert_eq!(&chroma[22..], &source[22..]);
+}
+
+#[test]
+fn detail_bands_distinguish_fine_from_broad_structure_and_hold_strong_edges() {
+    let source = (0..256)
+        .map(|x| {
+            let y = match x {
+                0..=95 => [0.19, 0.21][x % 2],
+                96..=191 => 0.4 + 0.04 * (x as f32 * std::f32::consts::TAU / 32.0).cos(),
+                192..=223 => 0.82,
+                _ => 0.12,
+            };
+            [y, y, y, 1.0]
+        })
+        .collect::<Vec<_>>();
+    let image = raster(256, 1, 1, source.clone());
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let adjust = |kind, amount| {
+        let recipe = base
+            .patch(&[insert(kind, kind, json!({"amount": amount}), None)])
+            .unwrap();
+        let full = render(&image, &recipe, kind, &working(), resources).unwrap();
+        let region = RenderSpec {
+            region: Some(Rect {
+                x: 112,
+                y: 0,
+                width: 32,
+                height: 1,
+            }),
+            ..working()
+        };
+        let crop = render(&image, &recipe, kind, &region, resources).unwrap();
+        assert_eq!(crop.pixels, full.pixels[112..144]);
+        full.pixels
+    };
+    let fine = adjust("texture", 1.0);
+    let soft = adjust("texture", -1.0);
+    let broad = adjust("local_contrast", 1.0);
+    assert_eq!(&broad[32..64], &source[32..64]);
+    assert!((fine[49][0] - fine[48][0]) > 0.025);
+    assert!((soft[49][0] - soft[48][0]).abs() < 0.005);
+    assert!(broad[128][0] - source[128][0] > 0.01);
+    assert!((fine[128][0] - source[128][0]).abs() < 0.001);
+    assert_eq!(&broad[192..], &source[192..]);
+    assert_eq!(broad, adjust("local_contrast", 1.0));
+}
+
+#[test]
 fn gaussian_blur_matches_masked_alpha_weighted_convolution_at_edges_and_interior() {
     let (width, height) = (5, 11);
     let source: Vec<_> = (0..width * height)
@@ -1484,6 +1591,247 @@ fn raw_highlight_reconstruction_uses_unclipped_channels_and_preserves_full_clipp
     assert!((recovered.pixels[0][0] - expected_red).abs() < 0.000_001);
     assert_ne!(recovered.pixels[0], before.pixels[0]);
     assert_eq!(recovered.pixels[1..], before.pixels[1..]);
+}
+
+fn raw_chart(
+    layout: RawLayout,
+    width: u32,
+    height: u32,
+    scene: impl Fn(u32, u32) -> [f32; 3],
+) -> DecodedImage {
+    let mut image = raster(width, height, 1, vec![]);
+    image.info.interpretation.domain = InputDomain::Raw;
+    image.info.interpretation.alpha = Alpha::None;
+    let mut samples = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let encode = |value: f32| (value.clamp(0.0, 1.0) * 16_000.0).round() as u16 + 64;
+            let rgb = scene(x, y);
+            if let Some(c) = layout.mosaic_channel(x, y) {
+                samples.push(encode(rgb[c]));
+            } else {
+                samples.extend(rgb.map(encode));
+            }
+        }
+    }
+    image.pixels = DecodedPixels::Raw(RawPlane {
+        samples,
+        width,
+        height,
+        active_area: [0, 0, width, height],
+        layout,
+        black_levels: [64.0; 3],
+        white_levels: [16_064.0; 3],
+        bayer_black_levels: matches!(layout, RawLayout::Bayer(_)).then_some([64.0; 4]),
+        bayer_white_levels: matches!(layout, RawLayout::Bayer(_)).then_some([16_064.0; 4]),
+        xtrans_black_levels: matches!(layout, RawLayout::XTrans(_)).then_some([[64.0; 6]; 6]),
+        as_shot_wb: [1.0; 3],
+        camera_to_xyz: [
+            [0.412_456_4, 0.357_576_1, 0.180_437_5],
+            [0.212_672_9, 0.715_152_2, 0.072_175],
+            [0.019_333_9, 0.119_192, 0.950_304_1],
+        ],
+    });
+    image
+}
+
+#[test]
+fn bayer_demosaic_preserves_fine_repeating_detail_and_suppresses_false_color() {
+    let width = 72;
+    let height = 64;
+    let scene = |x, y| {
+        let (thread, cross_thread) = if y < height / 2 { (x, y) } else { (y, x) };
+        let primary = [0.18, 0.25, 0.72, 0.61, 0.4][(thread % 5) as usize];
+        let weave = [0.0, 0.04, -0.03, 0.06, 0.02, -0.02][(cross_thread % 6) as usize];
+        [primary + weave; 3]
+    };
+    let image = raw_chart(RawLayout::Bayer([2, 1, 1, 0]), width, height, scene);
+    let base = baseline(&image);
+    let edge_aware = base
+        .patch(&[insert(
+            "bayer",
+            "demosaic",
+            json!({"false_color_suppression": 0.0}),
+            None,
+        )])
+        .unwrap();
+    let suppressed = edge_aware
+        .patch(&[Edit::Set {
+            node_id: "bayer".into(),
+            params: BTreeMap::from([("false_color_suppression".into(), json!(1.0))]),
+        }])
+        .unwrap();
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let errors = |recipe| {
+        let rendered = render(&image, recipe, "chart", &working(), resources).unwrap();
+        let mut color_error = 0.0;
+        let mut detail_error = 0.0;
+        for (i, pixel) in rendered.pixels.iter().enumerate() {
+            let x = i as u32 % width;
+            let y = i as u32 / width;
+            if x < 4 || x + 4 >= width || y < 4 || y + 4 >= height || y.abs_diff(height / 2) < 4 {
+                continue;
+            }
+            let avg = (pixel[0] + pixel[1] + pixel[2]) / 3.0;
+            detail_error += (avg - scene(x, y)[0]).powi(2);
+            color_error += pixel[..3].iter().map(|c| (c - avg).powi(2)).sum::<f32>();
+        }
+        (detail_error, color_error)
+    };
+    let (old_detail, old_color) = errors(&base);
+    let (_, residual_color) = errors(&edge_aware);
+    let (detail, color) = errors(&suppressed);
+    assert!(detail < old_detail / 2.0, "{detail} vs {old_detail}");
+    assert!(color < old_color / 2.0, "{color} vs {old_color}");
+    assert!(color < residual_color, "{color} vs {residual_color}");
+    let restored = suppressed
+        .patch(&[Edit::Remove {
+            node_id: "bayer".into(),
+        }])
+        .unwrap();
+    assert_eq!(restored.digest(), base.digest());
+    assert!(
+        suppressed
+            .patch(&[insert("second", "demosaic", json!({}), None)])
+            .is_err()
+    );
+}
+
+#[test]
+fn bayer_demosaic_preserves_color_in_the_minimum_active_area() {
+    let rgb = [0.73, 0.18, 0.39];
+    let image = raw_chart(RawLayout::Bayer([1, 2, 0, 1]), 2, 2, |_, _| rgb);
+    let recipe = baseline(&image)
+        .patch(&[insert("bayer", "demosaic", json!({}), None)])
+        .unwrap();
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let pixels = render(&image, &recipe, "minimum", &working(), resources)
+        .unwrap()
+        .pixels;
+    for pixel in pixels {
+        for (actual, expected) in pixel[..3].iter().zip(rgb) {
+            assert!((actual - expected).abs() < 0.000_001, "{pixel:?}");
+        }
+    }
+}
+
+#[test]
+fn neighboring_raw_colors_recover_magenta_stage_light_on_white_fabric() {
+    let stage_light = |x: u32, _| {
+        let intensity = match x {
+            0..=2 => 0.35,
+            3 | 4 => 0.48,
+            5 => 0.56,
+            6 => 0.62,
+            7..=9 => 0.42,
+            10..=12 => 0.46,
+            _ => 2.0,
+        };
+        [2.25 * intensity, intensity, 2.1 * intensity]
+    };
+    for layout in [
+        RawLayout::LinearRgb,
+        RawLayout::Bayer([0, 1, 1, 2]),
+        #[cfg(feature = "native")]
+        RawLayout::XTrans([
+            [1, 1, 0, 1, 1, 2],
+            [1, 1, 2, 1, 1, 0],
+            [2, 0, 1, 0, 2, 1],
+            [1, 1, 2, 1, 1, 0],
+            [1, 1, 0, 1, 1, 2],
+            [0, 2, 1, 2, 0, 1],
+        ]),
+    ] {
+        let image = raw_chart(layout, 28, 28, stage_light);
+        let mut base = baseline(&image);
+        if matches!(layout, RawLayout::Bayer(_)) {
+            base = base
+                .patch(&[insert("bayer", "demosaic", json!({}), None)])
+                .unwrap();
+        }
+        let mut recovery = insert("recover", "highlight_reconstruction", json!({}), None);
+        if let Edit::Insert { node, .. } = &mut recovery {
+            node.version = 2;
+        }
+        let recovered = base.patch(&[recovery]).unwrap();
+        let filmic = base
+            .patch(&[insert("view", "filmic_rgb", json!({}), None)])
+            .unwrap();
+        let resources = MaskResources {
+            masks: &BTreeMap::new(),
+            rasters: &BTreeMap::new(),
+            recipes: &BTreeMap::new(),
+        };
+        let original = render(&image, &base, "original", &working(), resources).unwrap();
+        let improved = render(&image, &recovered, "reconstructed", &working(), resources).unwrap();
+        let with_filmic = render(&image, &filmic, "filmic", &working(), resources).unwrap();
+        let clipping = |rendered| {
+            measure(
+                &image,
+                rendered,
+                &MeasureSpec {
+                    stage: MeasureStage::Capture,
+                    region: Some(Rect {
+                        x: 4,
+                        y: 8,
+                        width: 3,
+                        height: 9,
+                    }),
+                    ..MeasureSpec::default()
+                },
+                resources,
+            )
+            .unwrap()
+            .channels
+            .map(|c| c.clipped_fraction)
+        };
+        assert_eq!(clipping(&original), [Some(1.0), Some(0.0), Some(1.0)]);
+        assert_eq!(clipping(&original), clipping(&improved));
+        let output = RenderSpec::default();
+        let sdr = render(&image, &base, "original", &output, resources).unwrap();
+        let filmic_sdr = render(&image, &filmic, "filmic", &output, resources).unwrap();
+        assert_ne!(sdr.pixels, filmic_sdr.pixels);
+        assert_eq!(original.pixels, with_filmic.pixels);
+        let full_clip = 14 * 28 + 23;
+        assert_eq!(original.pixels[full_clip], improved.pixels[full_clip]);
+        let error = |pixels: &[[f32; 4]]| {
+            (12..16)
+                .flat_map(|y| {
+                    (5..=6).map(move |x| {
+                        let expected = stage_light(x, y);
+                        pixels[(y * 28 + x) as usize][..3]
+                            .iter()
+                            .zip(expected)
+                            .map(|(actual, expected)| (actual - expected).powi(2))
+                            .sum::<f32>()
+                    })
+                })
+                .sum::<f32>()
+        };
+        let old = error(&original.pixels);
+        let new = error(&improved.pixels);
+        assert!(new < old, "{layout:?}: {new} vs {old}");
+        let unchanged = recovered
+            .patch(&[Edit::Set {
+                node_id: "recover".into(),
+                params: BTreeMap::from([("strength".into(), json!(0.0))]),
+            }])
+            .unwrap();
+        assert_eq!(
+            original.pixels,
+            render(&image, &unchanged, "zero", &working(), resources)
+                .unwrap()
+                .pixels
+        );
+    }
 }
 
 #[test]

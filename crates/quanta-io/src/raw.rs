@@ -369,12 +369,20 @@ fn adapt(
                     }
                     _ => return Err(invalid()),
                 };
-                if black.iter().flatten().any(|&black| !valid_levels(black, white)) {
+                if black
+                    .iter()
+                    .flatten()
+                    .any(|&black| !valid_levels(black, white))
+                {
                     return Err(invalid());
                 }
                 let mut sums = [0.0; 3];
                 let mut counts = [0; 3];
-                for (color, value) in pattern.into_iter().flatten().zip(black.into_iter().flatten()) {
+                for (color, value) in pattern
+                    .into_iter()
+                    .flatten()
+                    .zip(black.into_iter().flatten())
+                {
                     sums[color as usize] += value;
                     counts[color as usize] += 1;
                 }
@@ -484,11 +492,22 @@ fn adapt(
     let supported_development = match layout {
         RawLayout::Bayer(_) => vec![
             "bilinear-demosaic-v1".into(),
+            "demosaic".into(),
+            "highlight_reconstruction".into(),
             "white_balance".into(),
             "exposure".into(),
         ],
-        RawLayout::XTrans(_) => vec![raf::DEMOSAIC.into(), "white_balance".into(), "exposure".into()],
-        RawLayout::LinearRgb => vec!["white_balance".into(), "exposure".into()],
+        RawLayout::XTrans(_) => vec![
+            raf::DEMOSAIC.into(),
+            "highlight_reconstruction".into(),
+            "white_balance".into(),
+            "exposure".into(),
+        ],
+        RawLayout::LinearRgb => vec![
+            "highlight_reconstruction".into(),
+            "white_balance".into(),
+            "exposure".into(),
+        ],
     };
     let metadata = RawInfo {
         make: raw.make,
