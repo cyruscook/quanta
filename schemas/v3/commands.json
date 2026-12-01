@@ -819,6 +819,33 @@
             ],
             "type": "object"
           },
+          "FilmicRgbSettings": {
+            "properties": {
+              "black_ev": {
+                "format": "double",
+                "type": "number"
+              },
+              "contrast": {
+                "format": "double",
+                "type": "number"
+              },
+              "highlight_desaturation": {
+                "format": "double",
+                "type": "number"
+              },
+              "white_ev": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "black_ev",
+              "white_ev",
+              "contrast",
+              "highlight_desaturation"
+            ],
+            "type": "object"
+          },
           "Frame": {
             "properties": {
               "full_height": {
@@ -1150,6 +1177,16 @@
               },
               "edge_handling": {
                 "type": "string"
+              },
+              "filmic_rgb": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilmicRgbSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "full_height": {
                 "format": "uint32",
@@ -2692,6 +2729,7 @@
               "detail",
               "projection",
               "geometry",
+              "view",
               "output"
             ],
             "type": "string"
@@ -2707,7 +2745,8 @@
             "enum": [
               "srgb",
               "scene-clip-v1",
-              "raw-sdr-v1"
+              "raw-sdr-v1",
+              "filmic-rgb-v1"
             ],
             "type": "string"
           },
@@ -2853,7 +2892,8 @@
               "warm_highlights",
               "quiet_greens",
               "make_silhouette",
-              "remove_distraction"
+              "remove_distraction",
+              "roll_off_highlights"
             ],
             "type": "string"
           }
@@ -3151,7 +3191,8 @@
               "warm_highlights",
               "quiet_greens",
               "make_silhouette",
-              "remove_distraction"
+              "remove_distraction",
+              "roll_off_highlights"
             ],
             "type": "string"
           },
@@ -3221,6 +3262,7 @@
               "detail",
               "projection",
               "geometry",
+              "view",
               "output"
             ],
             "type": "string"
@@ -3424,6 +3466,33 @@
             "required": [
               "nodes",
               "root"
+            ],
+            "type": "object"
+          },
+          "FilmicRgbSettings": {
+            "properties": {
+              "black_ev": {
+                "format": "double",
+                "type": "number"
+              },
+              "contrast": {
+                "format": "double",
+                "type": "number"
+              },
+              "highlight_desaturation": {
+                "format": "double",
+                "type": "number"
+              },
+              "white_ev": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "black_ev",
+              "white_ev",
+              "contrast",
+              "highlight_desaturation"
             ],
             "type": "object"
           },
@@ -3852,6 +3921,16 @@
               },
               "edge_handling": {
                 "type": "string"
+              },
+              "filmic_rgb": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilmicRgbSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "full_height": {
                 "format": "uint32",
@@ -4299,6 +4378,33 @@
             ],
             "type": "string"
           },
+          "FilmicRgbSettings": {
+            "properties": {
+              "black_ev": {
+                "format": "double",
+                "type": "number"
+              },
+              "contrast": {
+                "format": "double",
+                "type": "number"
+              },
+              "highlight_desaturation": {
+                "format": "double",
+                "type": "number"
+              },
+              "white_ev": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "black_ev",
+              "white_ev",
+              "contrast",
+              "highlight_desaturation"
+            ],
+            "type": "object"
+          },
           "Frame": {
             "properties": {
               "full_height": {
@@ -4591,6 +4697,16 @@
               },
               "edge_handling": {
                 "type": "string"
+              },
+              "filmic_rgb": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilmicRgbSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "full_height": {
                 "format": "uint32",
@@ -6249,6 +6365,33 @@
             ],
             "type": "object"
           },
+          "FilmicRgbSettings": {
+            "properties": {
+              "black_ev": {
+                "format": "double",
+                "type": "number"
+              },
+              "contrast": {
+                "format": "double",
+                "type": "number"
+              },
+              "highlight_desaturation": {
+                "format": "double",
+                "type": "number"
+              },
+              "white_ev": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "black_ev",
+              "white_ev",
+              "contrast",
+              "highlight_desaturation"
+            ],
+            "type": "object"
+          },
           "Frame": {
             "properties": {
               "full_height": {
@@ -6646,6 +6789,16 @@
               },
               "edge_handling": {
                 "type": "string"
+              },
+              "filmic_rgb": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilmicRgbSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "full_height": {
                 "format": "uint32",
@@ -8181,6 +8334,7 @@
               "detail",
               "projection",
               "geometry",
+              "view",
               "output"
             ],
             "type": "string"
@@ -8196,7 +8350,8 @@
             "enum": [
               "srgb",
               "scene-clip-v1",
-              "raw-sdr-v1"
+              "raw-sdr-v1",
+              "filmic-rgb-v1"
             ],
             "type": "string"
           },
@@ -8489,6 +8644,33 @@
       "mcp_tool": "quanta_render",
       "output_schema": {
         "$defs": {
+          "FilmicRgbSettings": {
+            "properties": {
+              "black_ev": {
+                "format": "double",
+                "type": "number"
+              },
+              "contrast": {
+                "format": "double",
+                "type": "number"
+              },
+              "highlight_desaturation": {
+                "format": "double",
+                "type": "number"
+              },
+              "white_ev": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "black_ev",
+              "white_ev",
+              "contrast",
+              "highlight_desaturation"
+            ],
+            "type": "object"
+          },
           "Frame": {
             "properties": {
               "full_height": {
@@ -8839,6 +9021,16 @@
               },
               "edge_handling": {
                 "type": "string"
+              },
+              "filmic_rgb": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FilmicRgbSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "full_height": {
                 "format": "uint32",
@@ -11092,6 +11284,145 @@
         }
       ],
       "title": "Remove a distraction"
+    },
+    {
+      "description": "Map RAW or scene-linear highlights into SDR with Filmic RGB. Set exposure for the midtones first. In the comparison, check highlight texture and saturated lights, and raise white_ev if bright detail still reaches pure white. Lower black_ev if shadows lose detail.",
+      "half_strength": [],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step"
+      },
+      "intent": "roll_off_highlights",
+      "operation": {
+        "description": "Map scene-linear RGB to SDR with a smooth toe and shoulder, preserving middle gray and fitting colors into the display gamut.",
+        "domains": [
+          "scene_linear",
+          "raw"
+        ],
+        "neighborhood": "point on the resized output grid; replaces the default view; one per recipe",
+        "parameters": [
+          {
+            "default": -8.0,
+            "maximum": -1.0,
+            "minimum": -16.0,
+            "name": "black_ev",
+            "required": false,
+            "type": "number",
+            "units": "EV relative to 18% scene gray"
+          },
+          {
+            "default": 4.0,
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "name": "white_ev",
+            "required": false,
+            "type": "number",
+            "units": "EV relative to 18% scene gray"
+          },
+          {
+            "default": 1.0,
+            "maximum": 2.0,
+            "minimum": 0.5,
+            "name": "contrast",
+            "required": false,
+            "type": "number",
+            "units": "slope multiplier at middle gray"
+          },
+          {
+            "default": 0.25,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "highlight_desaturation",
+            "required": false,
+            "type": "number",
+            "units": "highlight chroma reduction fraction"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "canvas",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "scene_linear"
+          },
+          {
+            "grid": "canvas",
+            "input": {
+              "alpha": "straight",
+              "intent": "scene",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "raw"
+          }
+        ],
+        "stage": "view",
+        "supports_mask": false,
+        "type": "filmic_rgb",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "base_revision": "$base_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "insert",
+                "node": {
+                  "id": "filmic_view",
+                  "type": "filmic_rgb",
+                  "version": 1
+                }
+              }
+            ]
+          },
+          "captures": {
+            "filmic_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$filmic_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Roll off bright highlights"
     }
   ],
   "operations": [
@@ -11756,6 +12087,94 @@
       "stage": "light",
       "supports_mask": true,
       "type": "exposure",
+      "version": 1
+    },
+    {
+      "description": "Map scene-linear RGB to SDR with a smooth toe and shoulder, preserving middle gray and fitting colors into the display gamut.",
+      "domains": [
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "point on the resized output grid; replaces the default view; one per recipe",
+      "parameters": [
+        {
+          "default": -8.0,
+          "maximum": -1.0,
+          "minimum": -16.0,
+          "name": "black_ev",
+          "required": false,
+          "type": "number",
+          "units": "EV relative to 18% scene gray"
+        },
+        {
+          "default": 4.0,
+          "maximum": 16.0,
+          "minimum": 1.0,
+          "name": "white_ev",
+          "required": false,
+          "type": "number",
+          "units": "EV relative to 18% scene gray"
+        },
+        {
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.5,
+          "name": "contrast",
+          "required": false,
+          "type": "number",
+          "units": "slope multiplier at middle gray"
+        },
+        {
+          "default": 0.25,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "highlight_desaturation",
+          "required": false,
+          "type": "number",
+          "units": "highlight chroma reduction fraction"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "canvas",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "view",
+      "supports_mask": false,
+      "type": "filmic_rgb",
       "version": 1
     },
     {
