@@ -108,12 +108,10 @@ class ReconstructionTests(unittest.TestCase):
 
     def test_methods_only_filters_intent_guidance(self):
         skill = SKILL.read_text()
-        intent_headings = {
-            "## Warm the highlights", "## Quiet green foliage", "## Make a silhouette",
-        }
         blocks = re.split(r"(?m)(?=^## )", skill)
-        self.assertTrue(intent_headings <= {block.splitlines()[0] for block in blocks})
-        common_guidance = "".join(block for block in blocks if block.splitlines()[0] not in intent_headings)
+        discovery = "## Discover photographic intents"
+        self.assertIn(discovery, {block.splitlines()[0] for block in blocks})
+        common_guidance = "".join(block for block in blocks if block.splitlines()[0] != discovery)
         for arm, options, expected in (
             ("full", [], skill),
             ("methods", ["--methods-only"], common_guidance),
@@ -123,6 +121,21 @@ class ReconstructionTests(unittest.TestCase):
                 self.runner("prepare", "--binary", sys.executable, "--editor", "test", "--arm", arm,
                             "--case", "photo-01", "--skill", SKILL, *options, stage=stage)
                 self.assertEqual((stage / "editor/photo-01/quanta-skill.md").read_text(), expected)
+
+    def test_methods_only_filters_legacy_intent_headings(self):
+        legacy = self.root / "legacy.md"
+        intro = "# Develop a photograph with Quanta\n\n"
+        common = "## Try an edit\nGeneral guidance.\n"
+        legacy.write_text(intro + "".join(
+            f"## {title}\nRecipe instructions.\n\n"
+            for title in (
+                "Warm the highlights", "Quiet green foliage",
+                "Make a silhouette", "Remove a distraction",
+            )
+        ) + common)
+        self.runner("prepare", "--binary", sys.executable, "--editor", "test", "--arm", "methods",
+                    "--case", "photo-01", "--skill", legacy, "--methods-only")
+        self.assertEqual((self.stage / "editor/photo-01/quanta-skill.md").read_text(), intro + common)
 
 
 if __name__ == "__main__":
