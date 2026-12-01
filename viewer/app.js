@@ -82,6 +82,7 @@ const reviewSession = createReviewSession({
   showItem: (item) => {
     setReviewItem(item);
     renderReviewControls();
+    fitReviewPair();
     requestPair();
     renderVisible();
   },
@@ -283,6 +284,7 @@ function useProject(project, status) {
       renderReviewControls();
       if (review) reviewSession.render();
       else if (project) { buildRail(true); renderInspector(); }
+      if (linkedItem) fitReviewPair();
       requestPair();
     }
     renderVisible();
@@ -351,7 +353,8 @@ function useProject(project, status) {
     thumbSlots.clear();
   }
   if (sameProject && linkedSelection) selectRevision(linkedSelection, false, true);
-  if (!sameProject) state.longEdge = fitEdge();
+  if (linkedItem) fitReviewPair();
+  else if (!sameProject) state.longEdge = fitEdge();
   else if (sourceChanged) state.longEdge = Math.max(state.longEdge, fitEdge());
   if (sameProject && state.pair?.settled && Object.keys(state.pair.errors).length) {
     requestPair(true);
@@ -1210,6 +1213,12 @@ function fitEdge() {
   if (!bounds) return state.longEdge;
   const density = Math.min(2, window.devicePixelRatio || 1);
   return Math.max(192, Math.min(1984, Math.ceil(bounds * density / 64) * 64));
+}
+
+function fitReviewPair() {
+  show("comparison-photos", true);
+  show("photo-inner", false);
+  state.longEdge = fitEdge();
 }
 
 function layoutChanged() {
