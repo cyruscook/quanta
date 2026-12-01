@@ -20,6 +20,8 @@ Run `printf '%s\n' '{}' | quanta discover --json -` or call `quanta_discover` wi
 
 If no recipe matches, use `describe` to find the operations and compose the edit directly.
 
+For RAW or scene-linear sources with bright detail, discover `roll_off_highlights` to try Filmic RGB. If the revision already has a `filmic_rgb` node, use `set` on its ID. Set scene exposure for the midtones, then compare highlight texture and shadow separation. Raise `white_ev` for more highlight headroom or lower `black_ev` to retain deeper shadows. Adjust `highlight_desaturation` while inspecting saturated highlights.
+
 ## Try an edit
 
 The following request bodies work with either transport. Substitute actual filesystem paths and replace uppercase placeholders with IDs copied from replies.

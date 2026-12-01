@@ -22,6 +22,12 @@ impl Service {
             recipes.retain(|recipe| {
                 (recipe.intent != PhotographicIntent::MakeSilhouette
                     || revision.recipe.renderer_version == RENDERER_VERSION)
+                    && (recipe.intent != PhotographicIntent::RollOffHighlights
+                        || !revision
+                            .recipe
+                            .operations
+                            .iter()
+                            .any(|node| node.kind == "filmic_rgb"))
                     && operation_schema_for_renderer(
                         &recipe.operation.kind,
                         recipe.operation.version,
@@ -53,13 +59,40 @@ impl Service {
     }
 }
 
-pub(crate) fn intent_recipes() -> [IntentRecipe; 4] {
+pub(crate) fn intent_recipes() -> [IntentRecipe; 5] {
     [
         warm_highlights(),
         quiet_greens(),
         make_silhouette(),
         remove_distraction(),
+        roll_off_highlights(),
     ]
+}
+
+fn roll_off_highlights() -> IntentRecipe {
+    IntentRecipe {
+        intent: PhotographicIntent::RollOffHighlights,
+        title: "Roll off bright highlights",
+        description: "Map RAW or scene-linear highlights into SDR with Filmic RGB. Set exposure for the midtones first. In the comparison, check highlight texture and saturated lights, and raise white_ev if bright detail still reaches pure white. Lower black_ev if shadows lose detail.",
+        operation: operation_schema("filmic_rgb", 1).expect("registered Filmic RGB operation"),
+        mask_type: None,
+        inputs: inputs(),
+        steps: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision", "edits": [{
+                        "action": "insert", "node": { "id": "filmic_view", "type": "filmic_rgb", "version": 1 }
+                    }]
+                }),
+                [("filmic_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$filmic_revision"),
+        ],
+        half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
 }
 
 fn warm_highlights() -> IntentRecipe {

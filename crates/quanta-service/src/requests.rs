@@ -96,6 +96,7 @@ pub enum PhotographicIntent {
     QuietGreens,
     MakeSilhouette,
     RemoveDistraction,
+    RollOffHighlights,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

@@ -127,19 +127,30 @@ async function checkRemoval(version) {
 }
 
 try {
-  for (const { bitDepth, gamma } of [{ bitDepth: 1 }, { bitDepth: 2 }, { bitDepth: 4 }, { bitDepth: 8, gamma: 65000 }]) {
-    const source = join(temp, `source-${bitDepth}.png`);
-    const document = join(temp, `png-${bitDepth}.quanta`);
+  for (const { bitDepth, gamma, filmic } of [
+    { bitDepth: 1 }, { bitDepth: 2 }, { bitDepth: 4 }, { bitDepth: 8, gamma: 65000 },
+    { bitDepth: 8, gamma: 100000, filmic: true },
+  ]) {
+    const name = filmic ? 'filmic' : `png-${bitDepth}`;
+    const source = join(temp, `${name}.png`);
+    const document = join(temp, `${name}.quanta`);
     const original = makePng(bitDepth, gamma);
     await writeFile(source, original);
-    const { head } = cli(binary, 'open', { document, source });
+    const { head } = cli(binary, 'open', {
+      document, source, ...(filmic ? { interpretation: 'scene-linear-srgb-v1' } : {}),
+    });
+    const edits = [{ action: 'insert', node: { id: 'exposure', type: 'exposure', version: 1, params: { ev: 0.45 } } }];
+    if (filmic) edits.push({ action: 'insert', node: {
+      id: 'filmic', type: 'filmic_rgb', version: 1, params: { white_ev: 5, highlight_desaturation: 0.5 },
+    } });
     const { revision } = cli(binary, 'apply', {
       document,
       base_revision: head,
-      edits: [{ action: 'insert', node: { id: 'exposure', type: 'exposure', version: 1, params: { ev: 0.45 } } }],
+      edits,
     });
     const settings = { long_edge: 160 };
     const native = cli(binary, 'render', { document, revision: revision.id, ...settings });
+    if (filmic) assert.equal(native.settings.view, 'filmic-rgb-v1');
 
     const { manifestText: manifest } = await readProject(document);
     const renderer = new browser.ViewerRenderer(JSON.stringify(JSON.parse(manifest).source), original);
@@ -156,8 +167,8 @@ try {
         const matchingFloatDigest = receipt.pixel_digest === native.pixel_digest;
         // The recorded gamma decoder uses platform powf. Its float digest can differ while
         // every quantized display sample agrees.
-        if (!gamma) assert.ok(matchingFloatDigest);
-        console.log(`PNG ${bitDepth}-bit display parity passed`, { gamma, matchingFloatDigest });
+        if (!gamma || filmic) assert.ok(matchingFloatDigest);
+        console.log(`${name} display parity passed`, { gamma, matchingFloatDigest });
       } finally {
         frame.free();
       }

@@ -44,6 +44,7 @@ pub use measure::{
     Measurement, compare, measure, measure_observation, measure_with_checkpoints,
 };
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
+pub use view::FilmicRgbSettings;
 
 pub const PIXEL_FORMAT: &str = "rgba-f32-le";
 const BACKEND: &str = "scalar-cpu-v1";
@@ -85,6 +86,8 @@ pub struct RenderSettings {
     pub quality: Quality,
     pub working_domain: String,
     pub view: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filmic_rgb: Option<FilmicRgbSettings>,
     pub full_width: u32,
     pub full_height: u32,
     pub region: Rect,
@@ -290,6 +293,29 @@ pub fn compile<'a>(
         .map(|calibration| calibration.digest)
         .collect();
     let sharpening = sharpening_settings(&plan, spec, full_width, full_height)?;
+    let filmic_rgb = if spec.profile != OutputProfile::Working && spec.coverage.is_none() {
+        plan.steps.iter().find_map(|step| match &step.kind {
+            PlanStepKind::Operation {
+                node,
+                stage: Stage::View,
+            } => {
+                let value = |name| {
+                    node.params[name]
+                        .as_f64()
+                        .expect("normalized Filmic RGB parameter")
+                };
+                Some(FilmicRgbSettings {
+                    black_ev: value("black_ev"),
+                    white_ev: value("white_ev"),
+                    contrast: value("contrast"),
+                    highlight_desaturation: value("highlight_desaturation"),
+                })
+            }
+            _ => None,
+        })
+    } else {
+        None
+    };
     let settings = RenderSettings {
         renderer_version: recipe.renderer_version.clone(),
         profile: spec.profile,
@@ -300,6 +326,7 @@ pub fn compile<'a>(
             (OutputProfile::Working, _) => "working-identity".into(),
             _ => plan.view.as_str().into(),
         },
+        filmic_rgb,
         full_width,
         full_height,
         region,
@@ -597,7 +624,7 @@ impl CompiledRender<'_> {
                 }
             };
             if settings.profile != OutputProfile::Working {
-                apply_view(&mut output, plan.view);
+                apply_view(&mut output, plan.view, settings.filmic_rgb);
             }
             for sharpen_settings in &settings.sharpening {
                 sharpen(

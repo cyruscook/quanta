@@ -42,6 +42,21 @@ RAW uses `raw-sdr-v1`. The transform computes luminance from linear sRGB with we
 
 Scene-linear raster sources, including explicit scene-linear TIFF, use `scene-clip-v1`. This view bounds RGB to the display interval. Display-referred raster sources use `srgb` to bound RGB after explicit edits while preserving the input display intent.
 
+### Filmic RGB
+
+Add one `filmic_rgb` version 1 node to a RAW or scene-linear recipe to select the `filmic-rgb-v1` SDR view. It runs after geometry and resizing, before output sharpening and the delivery transfer. An empty `params` object uses the defaults below. Removing the node restores the source's default view.
+
+| Parameter | Default | Effect |
+| --- | --- | --- |
+| `black_ev` | −8 | Scene exposure that maps to display black, from −16 to −1 EV relative to 18% gray. Lower it to retain deeper shadows. |
+| `white_ev` | +4 | Scene exposure that maps to display white, from +1 to +16 EV relative to 18% gray. Raise it to give brighter detail more headroom. |
+| `contrast` | 1 | Multiplier on the slope at 18% gray, from 0.5 to 2. |
+| `highlight_desaturation` | 0.25 | Additional chroma reduction from 0 to 1. The effect starts at 50% linear output luminance and increases smoothly toward white. |
+
+The curve maps Rec.709 working luminance in stops around 18% gray. Its toe and shoulder meet at gray with the same slope, then flatten at their black and white endpoints. The transform scales RGB together, reduces highlight chroma, and fits remaining out-of-gamut colors toward a neutral of the same output luminance. This keeps the linear RGB hue direction for signed or saturated inputs. The render and export settings record the resolved parameters. `working` still returns the pre-view scene signal.
+
+The scene endpoints and contrast controls follow the photographic workflow used by darktable and Ansel. Blender's AgX, darktable's AgX, and Ansel's Filmic v8 instead apply their tone scale within a dedicated rendering color space, which can trade hue shifts for more gradual bleaching of saturated light sources. Quanta uses its existing luminance-preserving sRGB gamut fit so that the highlight desaturation control can reduce chroma independently of the tone curve. [Blender color management](https://docs.blender.org/manual/en/4.5/render/color_management.html), [darktable Filmic RGB](https://docs.darktable.org/usermanual/5.6/en/module-reference/processing-modules/filmic-rgb/), [darktable AgX](https://docs.darktable.org/usermanual/5.6/en/module-reference/processing-modules/agx/), [Ansel Filmic](https://ansel.photos/en/doc/views/darkroom/modules/filmic/)
+
 ## Black measurements
 
 For `measure` with `stage` set to `output` and `profile` set to `srgb`, set `measurement.black_threshold_srgb8` to a code from 0 to 255. The result at `measurement.black` reports `exact_weight`, `exact_fraction`, `near_weight`, and `near_fraction` alongside the requested `threshold_srgb8`. Exact black requires all three delivered RGB codes to equal zero. Near black includes every pixel whose three codes are each at or below the threshold, including exact black. The codes use the same clamping and rounding as an 8-bit straight-alpha sRGB export.

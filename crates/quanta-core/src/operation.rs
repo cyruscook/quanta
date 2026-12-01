@@ -34,6 +34,7 @@ pub enum Stage {
     Detail,
     Projection,
     Geometry,
+    View,
     Output,
 }
 
@@ -100,7 +101,7 @@ const DOMAINS: [InputDomain; 3] = [
     InputDomain::SceneLinear,
     InputDomain::Raw,
 ];
-const OPERATIONS: &[&str] = &["white_balance", "exposure", "sharpen"];
+const OPERATIONS: &[&str] = &["white_balance", "exposure", "filmic_rgb", "sharpen"];
 
 pub fn available_operations(domain: InputDomain) -> Vec<OperationSchema> {
     available_operations_for_renderer(domain, RENDERER_VERSION)
@@ -207,6 +208,7 @@ pub fn operation_schema_for_renderer(
             SignalRequirement::GeometryRgb
         }
         "sharpen" => SignalRequirement::DisplayRgb,
+        "filmic_rgb" => SignalRequirement::SceneToDisplay,
         _ => {
             return Err(
                 Error::new("unsupported_operation", "Operation has no signal contract")
@@ -234,6 +236,7 @@ enum SignalRequirement {
     WorkingRgb,
     GeometryRgb,
     DisplayRgb,
+    SceneToDisplay,
 }
 
 impl SignalRequirement {
@@ -241,13 +244,18 @@ impl SignalRequirement {
         let (input, grid) = match self {
             Self::Camera => (SignalState::camera(), GridSpace::Source),
             Self::WorkingRgb => (SignalState::working(source_domain), GridSpace::Source),
-            Self::GeometryRgb => (SignalState::working(source_domain), GridSpace::Canvas),
+            Self::GeometryRgb | Self::SceneToDisplay => {
+                (SignalState::working(source_domain), GridSpace::Canvas)
+            }
             Self::DisplayRgb => (SignalState::display(Transfer::Linear), GridSpace::Canvas),
         };
         OperationSignalContract {
             source_domain,
             input,
-            output: input,
+            output: match self {
+                Self::SceneToDisplay => SignalState::display(Transfer::Linear),
+                _ => input,
+            },
             grid,
         }
     }
@@ -298,6 +306,42 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
             "point",
             vec![number("ev", "EV", -16.0, 16.0, Some(json!(0.0)))],
         ),
+        "filmic_rgb" => (
+            "Map scene-linear RGB to SDR with a smooth toe and shoulder, preserving middle gray and fitting colors into the display gamut.",
+            Stage::View,
+            false,
+            "point on the resized output grid; replaces the default view; one per recipe",
+            vec![
+                number(
+                    "black_ev",
+                    "EV relative to 18% scene gray",
+                    -16.0,
+                    -1.0,
+                    Some(json!(-8.0)),
+                ),
+                number(
+                    "white_ev",
+                    "EV relative to 18% scene gray",
+                    1.0,
+                    16.0,
+                    Some(json!(4.0)),
+                ),
+                number(
+                    "contrast",
+                    "slope multiplier at middle gray",
+                    0.5,
+                    2.0,
+                    Some(json!(1.0)),
+                ),
+                number(
+                    "highlight_desaturation",
+                    "highlight chroma reduction fraction",
+                    0.0,
+                    1.0,
+                    Some(json!(0.25)),
+                ),
+            ],
+        ),
         "sharpen" => (
             "Sharpen the resized output using an unsharp mask.",
             Stage::Output,
@@ -310,10 +354,10 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
         ),
         _ => return Err(unsupported()),
     };
-    let domains = if kind == "white_balance" {
-        vec![InputDomain::Raw]
-    } else {
-        DOMAINS.into()
+    let domains = match kind {
+        "white_balance" => vec![InputDomain::Raw],
+        "filmic_rgb" => vec![InputDomain::SceneLinear, InputDomain::Raw],
+        _ => DOMAINS.into(),
     };
     Ok(OperationSchema {
         kind: kind.into(),

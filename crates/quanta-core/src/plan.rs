@@ -116,6 +116,8 @@ pub enum ViewTransform {
     SceneClipV1,
     #[serde(rename = "raw-sdr-v1")]
     RawSdrV1,
+    #[serde(rename = "filmic-rgb-v1")]
+    FilmicRgbV1,
 }
 
 impl ViewTransform {
@@ -124,6 +126,7 @@ impl ViewTransform {
             Self::Srgb => "srgb",
             Self::SceneClipV1 => "scene-clip-v1",
             Self::RawSdrV1 => "raw-sdr-v1",
+            Self::FilmicRgbV1 => "filmic-rgb-v1",
         }
     }
 
@@ -137,6 +140,11 @@ impl ViewTransform {
                 "luminance with 0.75 + 0.25 * (Y - 0.75) / (Y - 0.50). Scale RGB by ",
                 "the ratio of mapped to input luminance. For RGB outside [0, 1], ",
                 "reduce chroma uniformly toward the mapped neutral until RGB fits."
+            ),
+            Self::FilmicRgbV1 => concat!(
+                "Map log2 scene luminance with a smooth toe and shoulder around 18% gray. ",
+                "Scale RGB by the luminance ratio and reduce highlight chroma. ",
+                "Fit the result into linear sRGB at the mapped luminance."
             ),
         }
     }
@@ -250,6 +258,14 @@ pub(crate) fn validate(
         }
         let (stage, contract) =
             operation::normalize(node, interpretation.domain, &recipe.renderer_version)?;
+        if stage == Stage::View && previous == Stage::View {
+            return Err(Error::new(
+                "invalid_order",
+                "A recipe can contain only one display view",
+            )
+            .field("operations")
+            .node(&node.id));
+        }
         if stage < previous {
             return Err(
                 Error::new("invalid_order", "Operation stage is out of order")
@@ -344,7 +360,7 @@ fn resolve(
         SignalState::srgb(intent, interpretation.transfer, interpretation.alpha)
     };
     let working = SignalState::working(interpretation.domain);
-    let view = match interpretation.domain {
+    let default_view = match interpretation.domain {
         InputDomain::Raw => ViewTransform::RawSdrV1,
         InputDomain::SceneLinear => ViewTransform::SceneClipV1,
         InputDomain::DisplayReferred => ViewTransform::Srgb,
@@ -403,12 +419,22 @@ fn resolve(
     builder.orient(interpretation.orientation, orientation.clone());
     while operations
         .peek()
-        .is_some_and(|(_, operation)| operation.stage < Stage::Output)
+        .is_some_and(|(_, operation)| operation.stage < Stage::View)
     {
         let (node, operation) = operations.next().expect("checked operation");
         builder.operation(node, operation)?;
     }
-    builder.view(view);
+    let view = if operations
+        .peek()
+        .is_some_and(|(_, operation)| operation.stage == Stage::View)
+    {
+        let (node, operation) = operations.next().expect("checked operation");
+        builder.operation(node, operation)?;
+        ViewTransform::FilmicRgbV1
+    } else {
+        builder.view(default_view);
+        default_view
+    };
     for (node, operation) in operations {
         builder.operation(node, operation)?;
     }

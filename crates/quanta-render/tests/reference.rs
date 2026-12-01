@@ -67,6 +67,114 @@ fn working() -> RenderSpec {
 }
 
 #[test]
+fn filmic_rgb_replaces_the_view_and_only_changes_output_actions() {
+    let image = raster(
+        4,
+        1,
+        1,
+        vec![
+            [0.18, 0.18, 0.18, 0.5],
+            [1.1, 1.1, 1.1, 0.75],
+            [1.7, 1.7, 1.7, 1.0],
+            [2.3, 2.3, 2.3, 1.0],
+        ],
+    );
+    let base = baseline(&image);
+    let filmic = base
+        .patch(&[insert("filmic", "filmic_rgb", json!({}), None)])
+        .unwrap();
+    let expanded = &filmic.operations[0].params;
+    assert_eq!(expanded["white_ev"], json!(4.0));
+    let more_headroom = filmic
+        .patch(&[Edit::Set {
+            node_id: "filmic".into(),
+            params: BTreeMap::from([("white_ev".into(), json!(6.0))]),
+        }])
+        .unwrap();
+    let removed = filmic
+        .patch(&[Edit::Remove {
+            node_id: "filmic".into(),
+        }])
+        .unwrap();
+    assert_eq!(removed.digest(), base.digest());
+    assert!(
+        filmic
+            .patch(&[insert("duplicate", "filmic_rgb", json!({}), None)])
+            .is_err()
+    );
+    assert!(
+        base.patch(&[insert(
+            "masked",
+            "filmic_rgb",
+            json!({}),
+            Some("mask".into())
+        )])
+        .is_err()
+    );
+    assert!(
+        base.patch(&[insert("bad", "filmic_rgb", json!({"white_ev": 0}), None)])
+            .is_err()
+    );
+    let mut display_image = image.clone();
+    display_image.info.interpretation.domain = InputDomain::DisplayReferred;
+    assert!(
+        baseline(&display_image)
+            .patch(&[insert("filmic", "filmic_rgb", json!({}), None)])
+            .is_err()
+    );
+
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let linear = RenderSpec {
+        profile: OutputProfile::LinearSrgb,
+        ..Default::default()
+    };
+    let base_output = quanta_render::compile(&base, "base", &linear, resources).unwrap();
+    let filmic_output = quanta_render::compile(&filmic, "filmic", &linear, resources).unwrap();
+    let changed_output =
+        quanta_render::compile(&more_headroom, "headroom", &linear, resources).unwrap();
+    assert_ne!(base_output.action_key(), filmic_output.action_key());
+    assert_ne!(filmic_output.action_key(), changed_output.action_key());
+    let base_pixels = base_output.execute(&image, None).unwrap().pixels;
+    assert_eq!(base_pixels[1][0], 1.0);
+    assert_eq!(base_pixels[2][0], 1.0);
+    let result = filmic_output.execute(&image, None).unwrap();
+    assert_eq!(result.settings.view, "filmic-rgb-v1");
+    assert_eq!(result.settings.filmic_rgb.unwrap().white_ev, 4.0);
+    assert_eq!(result.pixels[0], [0.18, 0.18, 0.18, 0.5]);
+    assert_eq!(result.pixels[1][3], 0.75);
+    assert!(result.pixels[1][0] < result.pixels[2][0]);
+    assert!(result.pixels[2][0] < result.pixels[3][0] && result.pixels[3][0] < 1.0);
+    assert!(changed_output.execute(&image, None).unwrap().pixels[2][0] < result.pixels[2][0]);
+    let region = RenderSpec {
+        region: Some(Rect {
+            x: 1,
+            y: 0,
+            width: 2,
+            height: 1,
+        }),
+        ..linear
+    };
+    assert_eq!(
+        render(&image, &filmic, "filmic", &region, resources)
+            .unwrap()
+            .pixels,
+        result.pixels[1..3]
+    );
+
+    let base_working = quanta_render::compile(&base, "base", &working(), resources).unwrap();
+    let filmic_working = quanta_render::compile(&filmic, "filmic", &working(), resources).unwrap();
+    assert_eq!(base_working.action_key(), filmic_working.action_key());
+    assert_eq!(
+        filmic_working.execute(&image, None).unwrap().pixels[2][0],
+        1.7
+    );
+}
+
+#[test]
 fn jpeg_round_trip_keeps_appearance_and_exposure_and_resize_mix_light() {
     let chart: Vec<_> = (0..8)
         .flat_map(|_| {
