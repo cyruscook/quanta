@@ -103,7 +103,7 @@ To make a preview available when the browser cannot render a candidate, run the 
 
 ## Make a local adjustment
 
-Use the frame ID from the preview on which you chose the region. Coordinates are continuous pixels measured from the upper-left edge of that frame, with the first pixel center at (0.5, 0.5). A cropped preview has its own local coordinates.
+Use the frame ID from the preview on which you chose the region. Coordinates are continuous pixels measured from the upper-left edge of that frame, with the first pixel center at (0.5, 0.5). A cropped preview has its own local coordinates. Polygon vertices must satisfy `0 ≤ x < width` and `0 ≤ y < height`. For a vertex on the last pixel of a 720-pixel-wide frame, use its center at `x = 719.5`.
 
 - For a geometric selection, pass the frame ID and a schema-supported `geometry` to `mask`. Read `mask.id`.
 - For a point-guided selection, call `segment` with the observed revision, frame ID, an available model ID, an idempotency key and foreground points in `positive_points`. Supply `negative_points` for background when needed. Reuse the key for an identical retry and use a fresh key for changed prompts. Choose a returned ID from `mask_ids`.
