@@ -481,3 +481,19 @@ dialog::backdrop { background: rgb(13 19 12 / .55); }
   #studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2rem; }
   #studio > :not(section), #brief-panel { grid-column: 1 / -1; }
 }
+#project-panel, #project-decision { grid-column: 1 / -1; }
+#project-panel label, #export-dialog label { display: block; margin-top: .8rem; }
+#project-panel input[type=range], #project-panel textarea, #project-choice, #export-format { display: block; width: 100%; }
+#project-panel input[type=range] { accent-color: var(--accent); }
+#project-panel output { float: right; font-variant-numeric: tabular-nums; }
+#project-help, #decision-description, #export-source, #delivery-path { color: var(--muted); }
+#project-progress:not(:empty), #decision-status:not(:empty), #agent-progress, #export-status:not(:empty) { margin: .65rem 0; }
+.project-actions, #project-reviews { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .75rem; }
+#quick-adjust { margin-block: .8rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 8px; }
+#quick-adjust summary { cursor: pointer; }
+#quick-adjust button { margin-top: .65rem; }
+#project-decision { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; }
+#export-dialog { max-width: min(29rem, 94vw); overflow-wrap: anywhere; }
+#export-format, #export-create { margin-bottom: .8rem; }
+#delivery-path { font-size: .86rem; margin-block: .4rem .8rem; user-select: all; }
+#delivery-link { color: var(--accent); }

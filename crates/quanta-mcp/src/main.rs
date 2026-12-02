@@ -1,4 +1,5 @@
 mod history;
+mod project;
 mod review_app;
 mod studio;
 
@@ -52,6 +53,7 @@ impl ToolCall {
             })
             .or_else(|| {
                 [
+                    project::TOOL,
                     studio::HOME,
                     studio::FILE,
                     studio::RESUME,
@@ -133,6 +135,7 @@ impl ServerHandler for Quanta {
                 })
                 .chain(AppTool::ALL.into_iter().map(AppTool::definition))
                 .chain(studio::tools())
+                .chain([project::definition()])
                 .collect(),
         ))
     }
@@ -199,6 +202,12 @@ impl ServerHandler for Quanta {
             )
         })?;
         let arguments = Value::Object(request.arguments.unwrap_or_default());
+        let host_file = context
+            .meta
+            .get("openai/resource")
+            .and_then(|r| r.get("path"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let slots = match tool {
             ToolCall::Command(Command::ReviewWait) => &self.review_waits,
             _ => &self.requests,
@@ -217,6 +226,13 @@ impl ServerHandler for Quanta {
         // A running command may finish persisting its result after the client disconnects.
         let result = tokio::task::spawn_blocking(move || {
             let _request_slot = request_slot;
+            if matches!(tool, ToolCall::Studio(project::TOOL))
+                && arguments["action"] == "import_file"
+            {
+                return project::import_host_file(host_file.as_deref(), &service).unwrap_or_else(
+                    |error| CallToolResult::structured_error(json!(ErrorEnvelope { error })),
+                );
+            }
             let command = match tool {
                 ToolCall::Command(command) => command,
                 ToolCall::Studio(name) => {

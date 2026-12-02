@@ -55,8 +55,8 @@ function updateWorkflow() {
   byId("workflow-description").textContent = sentences.shift();
   byId("workflow-guidance").textContent = sentences.join(" ");
   byId("workflow-details").hidden = !sentences.length;
-  byId("workflow-draft").disabled = studioBusy || !selected || !host.canShareFeedback;
-  byId("workflow-draft").textContent = host.shareMode === "send" ? "Send to chat" : "Add to chat draft";
+  byId("workflow-draft").disabled = studioBusy || !selected || (!projectUI.hasProject() && !host.canShareFeedback);
+  byId("workflow-draft").textContent = projectUI.hasProject() ? "Use in editing brief" : host.shareMode === "send" ? "Send to chat" : "Add to chat draft";
 }
 
 async function loadPhoto() {
@@ -132,6 +132,7 @@ function renderStudio(data) {
   applyDeepLink();
   updateWorkflow();
   registerWorkflowTool();
+  projectUI.showStudio(file);
 }
 
 let workflowToolRegistered = false;
@@ -219,6 +220,7 @@ byId("studio-back").onclick = () => studioAction(async () => {
   byId("refresh-library").focus();
 });
 byId("workflow-draft").onclick = () => studioAction(async () => {
+  if (projectUI.hasProject()) { projectUI.useWorkflow(selectedWorkflow()); return; }
   await bridge.draftWorkflow(selectedWorkflow(), library.file?.name.toLowerCase().endsWith(".quantabrief") ? byId("brief-text").value : "");
   showMessage("studio-status", host.shareMode === "draft" ? "Workflow added to your chat draft." : "Workflow sent to chat.");
 });
@@ -330,6 +332,7 @@ function updateNotice() {
 
 function receiveStatus(status) {
   host = status;
+  projectUI?.hostChanged(status);
   updateWorkflow();
   if (!session) {
     if (status.state === "read-only" || status.state === "closed") {
@@ -361,6 +364,7 @@ function persistDraft() {
 function select(index) {
   if (!session || session.saving || index < 0 || index >= session.review.items.length) return;
   session.index = index;
+  projectUI.showReview(session);
   const active = session.review.items[index];
   const labels = session.labels[index];
   const alreadyShown = session.pair?.itemId === active.id;
@@ -910,4 +914,5 @@ const bridge = globalThis.quantaReviewBridge?.create({
   onToolCancelled: () => { byId("connection-message").textContent = "The photo review was cancelled."; },
 });
 
+const projectUI = globalThis.quantaProject.create(bridge, () => studioAction(refreshStudio));
 if (!bridge) byId("connection-message").textContent = "A compatible chat host is required to open this review.";

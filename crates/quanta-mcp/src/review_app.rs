@@ -152,6 +152,7 @@ fn bundled_html() -> &'static str {
     const STYLE: &str = include_str!("../../../viewer/mcp/app.css");
     const BRIDGE: &str = include_str!("../../../viewer/mcp/bridge.js");
     const MODEL: &str = include_str!("../../../viewer/mcp/review-model.js");
+    const PROJECT: &str = include_str!("../../../viewer/mcp/project.js");
     const APP: &str = include_str!("../../../viewer/mcp/app.js");
     static BUNDLE: OnceLock<String> = OnceLock::new();
     BUNDLE.get_or_init(|| {
@@ -175,6 +176,10 @@ fn bundled_html() -> &'static str {
                     "../../../viewer/site/assets/coast-original.webp"
                 ))
             ),
+        )
+        .replace(
+            "<script src=\"./project.js\"></script>",
+            &format!("<script>\n{PROJECT}\n</script>"),
         )
         .replace("<img src=\"../site/assets/quanta.svg\" alt=\"\">", LOGO)
         .replace(
@@ -290,7 +295,7 @@ impl Sessions {
         }
     }
 
-    fn launch_meta(&self, launch: ReviewAppLaunch) -> Result<MetaObject> {
+    pub(crate) fn launch_meta(&self, launch: ReviewAppLaunch) -> Result<MetaObject> {
         let mut entropy = [0; 32];
         getrandom::fill(&mut entropy).map_err(|_| unavailable_session())?;
         let token = URL_SAFE_NO_PAD.encode(entropy);

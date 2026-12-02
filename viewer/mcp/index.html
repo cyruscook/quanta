@@ -27,6 +27,35 @@
         <img id="studio-photo" src="../site/assets/coast-original.webp" alt="Sea stacks and surf at dusk">
         <div class="studio-caption"><h1 id="studio-title">Photo studio</h1><span id="studio-photo-name"></span></div>
       </div>
+      <section id="project-panel" aria-labelledby="project-heading" hidden>
+        <div class="studio-section"><h2 id="project-heading">Develop a photograph</h2>
+          <button type="button" id="use-current-photo" hidden>Edit this photo</button><button type="button" id="choose-photo" class="primary">Upload photo</button>
+          <input id="photo-upload" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,.raf" hidden>
+        </div>
+        <p id="project-help">Choose a photograph to edit, compare and export. Your original stays untouched.</p>
+        <details id="import-options"><summary>TIFF import options</summary>
+          <label for="source-interpretation">Interpret untagged TIFF as</label>
+          <select id="source-interpretation"><option value="">Use embedded profile</option><option value="srgb-v1">sRGB</option><option value="scene-linear-srgb-v1">Scene-linear sRGB</option><option value="display-linear-srgb-v1">Display-linear sRGB</option></select>
+        </details>
+        <label id="project-selector" hidden>Studio project<select id="project-choice"></select></label>
+        <p id="project-progress" role="status"></p>
+        <div id="project-controls" hidden>
+          <label for="edit-brief">Editing brief</label>
+          <textarea id="edit-brief" maxlength="4000" rows="3" placeholder="Lift the shadows and keep the warmth in the sky."></textarea>
+          <div class="project-actions"><button id="develop-brief" class="primary" type="button">Develop from brief</button>
+            <button id="check-candidates" type="button">Check for reviews</button></div>
+          <p id="agent-progress" role="status" hidden></p>
+          <details id="quick-adjust"><summary>Adjust exposure and color directly</summary>
+            <label for="edit-exposure">Exposure <output id="exposure-value" for="edit-exposure">+0.35 EV</output></label>
+            <input id="edit-exposure" type="range" min="-4" max="4" step="0.05" value="0.35">
+            <label for="edit-saturation">Saturation <output id="saturation-value" for="edit-saturation">100%</output></label>
+            <input id="edit-saturation" type="range" min="0" max="200" step="1" value="100">
+            <button id="adjust-photo" type="button">Compare adjustment</button>
+          </details>
+          <div id="project-reviews"></div>
+          <button id="export-head" type="button">Export saved version</button>
+        </div>
+      </section>
       <p id="photo-status" class="notice" role="status" hidden></p>
       <button id="open-original" type="button" hidden>Open file in desktop</button>
       <section id="brief-panel" aria-labelledby="brief-heading" hidden>
@@ -42,8 +71,8 @@
         <div id="studio-reviews"></div>
       </section>
       <section aria-labelledby="workflow-heading">
-        <div class="studio-section"><h2 id="workflow-heading">Start an edit</h2></div>
-        <label for="workflow-choice">Photographic workflow</label>
+        <div class="studio-section"><h2 id="workflow-heading">Photographic workflows</h2></div>
+        <label for="workflow-choice" class="visually-hidden">Choose a photographic workflow</label>
         <select id="workflow-choice"></select>
         <p id="workflow-description"></p>
         <details id="workflow-details" hidden><summary>Review guidance</summary><p id="workflow-guidance"></p></details>
@@ -151,6 +180,27 @@
         </section>
       </div>
     </div>
+    <section id="project-decision" aria-labelledby="decision-heading" hidden>
+      <h2 id="decision-heading">Choose this version</h2>
+      <p id="decision-description"></p>
+      <div class="project-actions"><button id="approve-revision" class="primary" type="button">Save this revision</button>
+        <button id="export-revision" type="button">Export this revision</button>
+        <button id="refine-revision" type="button">Develop another version</button></div>
+      <p id="decision-status" role="status"></p>
+    </section>
+    <dialog id="export-dialog" aria-labelledby="export-heading">
+      <div class="summary-header"><h2 id="export-heading">Export photograph</h2><button id="export-close" type="button" aria-label="Close export">×</button></div>
+      <p id="export-source"></p>
+      <label for="export-format">File format</label>
+      <select id="export-format"><option value="jpeg">JPEG · 8-bit sRGB</option><option value="png">PNG · 8-bit sRGB</option><option value="tiff">TIFF · 16-bit sRGB</option></select>
+      <button class="primary" id="export-create" type="button">Export full resolution</button>
+      <p id="export-status" role="status"></p>
+      <div id="delivery" hidden><p id="delivery-name"></p><p id="delivery-path"></p>
+        <button id="delivery-open" type="button" hidden>Open exported file</button>
+        <button id="delivery-download" type="button">Prepare download</button>
+        <a id="delivery-link" hidden>Download photograph</a>
+      </div>
+    </dialog>
   </main>
 
   <dialog id="review-summary" aria-labelledby="review-summary-heading" aria-describedby="review-summary-description">
@@ -168,6 +218,7 @@
     </div>
   </dialog>
 
+  <script src="./project.js"></script>
   <script src="./bridge.js"></script>
   <script type="module" src="./app.js"></script>
 </body>

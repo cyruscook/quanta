@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 
 const previewTool = 'quanta_review_app_preview';
 const submitTool = 'quanta_review_app_submit';
-export const privateTools = [previewTool, submitTool, 'quanta_review_resume', 'quanta_studio', 'quanta_opened_file'];
+export const privateTools = [previewTool, submitTool, 'quanta_review_resume', 'quanta_studio', 'quanta_opened_file', 'quanta_studio_project'];
 
 export async function startMcp(binary, capabilities = {}, env = {}) {
   const child = spawn(binary, [], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });

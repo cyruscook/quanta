@@ -19,6 +19,7 @@ test = false
 bench = false
 
 [dependencies]
+quanta-store = { path = "../../crates/quanta-store" }
 tempfile.workspace = true
 base64 = "0.22"
 getrandom = "0.4"
@@ -29,7 +30,6 @@ serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [dev-dependencies]
-quanta-store = { path = "../../crates/quanta-store" }
 hex.workspace = true
 image.workspace = true
 rmcp = { version = "3.12.0", default-features = false, features = ["client", "transport-child-process"] }

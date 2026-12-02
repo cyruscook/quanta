@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
@@ -309,6 +309,57 @@ async function desktopFlow(host, launch) {
   return submission;
 }
 
+async function projectFlow(host, mcp) {
+  const { frame } = host;
+  await host.show(await mcp.call('quanta_studio', {}));
+  await frame.locator('#photo-upload').setInputFiles(source);
+  await frame.locator('#edit-brief').waitFor();
+  await frame.locator('#edit-brief').fill('Lift the shadows in the cup and preserve the foam.');
+  await frame.locator('#develop-brief').click();
+  const sent = await waitFor('brief sent from the sidebar', async () => (await host.events()).find(e => e.method === 'ui/message' && e.params._meta?.['openai/message']?.send === true));
+  assert.match(sent.params.content[0].text, /preserve the foam/);
+  const projects = (await mcp.success('quanta_studio_project', {action:'list'})).projects;
+  assert.equal(projects.length, 1);
+  const id = projects[0].id;
+  const state = await mcp.success('quanta_studio_project', {action:'state',id});
+  assert.ok(sent.params.content[0].text.includes(JSON.stringify(state.document)));
+  // Exercise the same MCP calls a host agent makes in response to the brief.
+  const candidate = await mcp.success('quanta_apply', {
+    document:state.document,base_revision:state.head,
+    edits:[{action:'insert',node:{id:'lift',type:'exposure',version:1,params:{ev:0.5}}}],
+  });
+  await mcp.success('quanta_review_create', {document:state.document,title:'Lifted shadows',
+    items:[{baseline_revision:state.head,candidate_revision:candidate.revision.id}]});
+  await frame.locator('#candidate-photo').waitFor();
+  await frame.locator('#review-comment').fill('Keep the lighter shadows.');
+  await frame.locator('#review-summary-open').click();
+  await frame.locator('#review-submit').click();
+  await frame.locator('#review-recorded-comment').waitFor();
+  await frame.locator('#approve-revision').click();
+  await waitFor('candidate saved from sidebar', async () => (await frame.locator('#decision-heading').innerText()) === 'Saved version');
+  assert.equal((await mcp.success('quanta_open',{document:state.document})).head,candidate.revision.id);
+  await frame.locator('#export-revision').click();
+  await frame.locator('#export-format').selectOption('png');
+  await frame.locator('#export-create').click();
+  await frame.locator('#delivery').waitFor();
+  const path = await frame.locator('#delivery-path').textContent();
+  const native = await readFile(path);
+  assert.equal(native.readUInt32BE(16),state.width);
+  assert.equal(native.readUInt32BE(20),state.height);
+  await frame.locator('#delivery-download').click();
+  await frame.locator('#delivery-link').waitFor();
+  assert.match(await frame.locator('#delivery-link').getAttribute('href'), /^blob:/);
+  const downloaded = host.requests.filter(r => r.args.action === 'download').map(r => Buffer.from(r.reply.structuredContent.data,'base64'));
+  assert.deepEqual(Buffer.concat(downloaded),native);
+  await frame.locator('#export-close').click();
+  await frame.locator('#studio-back').click();
+  await frame.locator('#quick-adjust summary').click();
+  await frame.locator('#adjust-photo').click();
+  await frame.locator('#candidate-photo').waitFor();
+  assert.ok(await frame.locator('#project-decision').isVisible());
+  host.verify();
+}
+
 async function mobileFlow(host, reopen, submission) {
   const { frame } = host;
   await host.show(reopen);
@@ -337,7 +388,7 @@ let mcp;
 let browser;
 let sandbox;
 try {
-  mcp = await startMcp(binary, { extensions: { [uiExtension]: { mimeTypes: [mimeType] } } }, { XDG_CONFIG_HOME: temp, XDG_STATE_HOME: temp, QUANTA_STUDIO_HISTORY: "1" });
+  mcp = await startMcp(binary, { extensions: { [uiExtension]: { mimeTypes: [mimeType] } } }, { XDG_CONFIG_HOME: temp, XDG_STATE_HOME: temp, QUANTA_STUDIO_DIR: join(temp, "Studio"), QUANTA_STUDIO_HISTORY: "1" });
   const html = await discoverApp(mcp);
   const search = await mcp.success('quanta_workflow_search', {query:'foliage'});
   assert.ok(search.items.length);
@@ -378,6 +429,8 @@ try {
     await waitFor('versioned brief write', async () => (await studio.events()).some(e => e.method === 'openai/resources/write' && e.params.ifMatch === 'v1' && e.params.uri === file.resourceUri));
     studio.verify();
   } finally { await studio.close(); }
+  const projectHost = await sandbox.open(browser, mcp, {theme:'light', viewport:{width:390,height:844}});
+  try { await projectFlow(projectHost,mcp); } finally { await projectHost.close(); }
   const desktop = await sandbox.open(browser, mcp, {
     theme: 'light', viewport: { width: 1120, height: 760 }, failFirstPreview: true, spoofFirstLaunch: true,
   });
@@ -401,7 +454,7 @@ try {
   await mcp.close();
   mcp = undefined;
 
-  const legacy = await startMcp(binary, {}, { XDG_STATE_HOME: temp, QUANTA_STUDIO_HISTORY: "1" });
+  const legacy = await startMcp(binary, {}, { XDG_STATE_HOME: temp, QUANTA_STUDIO_DIR: join(temp, "Studio"), QUANTA_STUDIO_HISTORY: "1" });
   try {
     toolError(await legacy.call(previewTool, { token: launch._meta[tokenKey], item_id: review.items[0].id }), 'review_session_expired');
     const restored = await legacy.call('quanta_review_resume', {project:success(launch).project_id, id:review.id});

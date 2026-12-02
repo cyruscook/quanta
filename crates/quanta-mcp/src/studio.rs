@@ -167,6 +167,9 @@ pub fn call(
     service: &Service,
     sessions: &Sessions,
 ) -> Result<CallToolResult> {
+    if name == crate::project::TOOL {
+        return crate::project::call(arguments, service, sessions);
+    }
     let body = match name {
         HOME | FILE | MENTIONS => {
             let recipes = service.execute(Command::Discover, json!({}))?;

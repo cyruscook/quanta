@@ -327,6 +327,30 @@
         if (!studio || !isObject(capabilities.experimental?.["openai/modelContext"]) || !isObject(capabilities.updateModelContext?.structuredContent)) return;
         void request("ui/update-model-context", { structuredContent: { workflow: workflow.uri, title: workflow.name } }).catch(() => {});
       },
+      async project(action, args = {}) {
+        if (!studio || !isObject(capabilities.serverTools)) throw new Error("Open the studio in a host with access to the local Quanta server.");
+        const { result } = await request("tools/call", {name: "quanta_studio_project", arguments: { ...args, action }}, 180_000);
+        if (result?.isError || !isObject(result)) throw new Error(result?.structuredContent?.error?.message || "The project operation failed.");
+        if (action === "adjust" || action === "review") {
+          session = undefined;
+          state = "ready";
+          receiveToolResult(result);
+          return result.structuredContent;
+        }
+        if (action === "preview") return result.content?.find(item => item.type === "image");
+        return result.structuredContent;
+      },
+      async sendBrief(text) {
+        if (!studio || !shareMode()) throw new Error("This host cannot send a brief. Use the direct adjustments below.");
+        const params = {role:"user", content:[{type:"text",text}]};
+        if (isObject(capabilities.experimental?.["openai/message"])) params._meta = {"openai/message":{target:"active",send:true}};
+        const { result } = await request("ui/message", params);
+        if (!isObject(result) || result.isError) throw new Error("The host could not send the brief. Your text is still here.");
+      },
+      async openDelivery(path) {
+        if (!studio || !isObject(capabilities.experimental?.["openai/files"])) throw new Error("Opening files is unavailable in this host.");
+        await request("openai/files/open", {path});
+      },
       async library() {
         if (!studio) throw new Error("Open the Quanta sidebar to browse reviews.");
         const { result } = await request("tools/call", { name: "quanta_studio", arguments: {} });

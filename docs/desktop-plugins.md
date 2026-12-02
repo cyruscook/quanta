@@ -29,7 +29,13 @@ Workspace administrators with plugin uploads enabled can instead upload the **ch
 
 ## Open Quanta Studio
 
-Select **Quanta** in the Work sidebar, or add Quanta as a tab in a conversation. Under **Start an edit**, choose a photographic workflow and add it to your chat draft. Attach your photograph or give its local path. You can also search for a workflow by mentioning Quanta in the composer. Local marketplace links can open a particular workflow, for example [Refine detail](codex://plugins/quanta@quanta-local/app/quanta_studio?path=%2Fworkflows%2Frefine_detail).
+Select **Quanta** in the Work sidebar, or add Quanta as a tab in a conversation. Choose **Upload photo** to import a JPEG, PNG, supported TIFF, CR2, DNG or RAF (up to 256 MiB). Quanta embeds a copy in a local project under `Pictures/Quanta Studio`. Choose an existing import from **Studio project** to resume it.
+
+Type an **Editing brief** and choose **Develop from brief**. The host agent develops a candidate using Quanta and the comparison opens in the sidebar. **Photographic workflows** can fill the brief with a starting point. **Adjust exposure and color directly** creates a comparison without an agent turn.
+
+Inspect each candidate, submit feedback, and use **Develop another version** to refine it. **Save this revision** updates the project head. **Export this revision** also works before saving. Choose JPEG, PNG or 16-bit TIFF and select **Export full resolution**. The sidebar shows the local file location, can open the file on supported hosts, and can prepare a download up to 256 MiB.
+
+You can also search for a workflow by mentioning Quanta in the composer. Local marketplace links can open a particular workflow, for example [Refine detail](codex://plugins/quanta@quanta-local/app/quanta_studio?path=%2Fworkflows%2Frefine_detail).
 
 **Recent reviews** lists comparisons opened with the installed plugin. Quanta keeps up to 128 project locations in a local history file. Choose one to inspect the photographs and submit feedback. Reviews reopen from the project after restarting. If you move a project, ask Quanta to open the review at its new location. Set the initial comparison mode in the plugin’s **Review preferences**.
 
