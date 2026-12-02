@@ -173,6 +173,21 @@ async function screenshot(page, filename) {
   }
 }
 
+async function checkWordmark(frame, theme) {
+  const logo = frame.getByRole('img', { name: 'Quanta', exact: true });
+  assert.ok(await logo.isVisible(), 'The sandboxed app must display its logo');
+  const background = await logo.evaluate(async element => {
+    const background = getComputedStyle(element).backgroundImage;
+    const image = new Image();
+    image.src = background.slice(5, -2);
+    await image.decode();
+    return background;
+  });
+  const filename = theme === 'dark' ? 'Quanta-Wordmark-Dark.svg' : 'Quanta-Wordmark.svg';
+  const expected = await readFile(new URL(`../../viewer/site/assets/${filename}`, import.meta.url), 'base64');
+  assert.equal(background, `url("data:image/svg+xml;base64,${expected}")`);
+}
+
 async function desktopFlow(host, launch) {
   const { frame } = host;
   const body = success(launch);
@@ -183,12 +198,13 @@ async function desktopFlow(host, launch) {
   await waitFor('the app to initialize', async () => (await host.events()).some(({ method }) => method === 'ui/notifications/initialized'));
   const root = frame.locator('html');
   assert.equal(await root.getAttribute('data-theme'), 'light');
-  assert.ok(await frame.locator('.brand-mark svg').isVisible(), 'The sandboxed app must display its bundled logo');
+  await checkWordmark(frame, 'light');
   await host.sendFromSibling('ui/notifications/tool-result', { ...launch, structuredContent: {
     ...body, review: { ...review, title: 'Unexpected review' },
   } });
   await host.notify('ui/notifications/host-context-changed', { theme: 'dark' });
   await waitFor('a legitimate host theme change', async () => (await root.getAttribute('data-theme')) === 'dark');
+  await checkWordmark(frame, 'dark');
   assert.equal(await frame.locator('#review-title').isVisible(), false, 'A sibling frame cannot launch a review');
   await host.notify('ui/notifications/host-context-changed', { theme: 'light' });
   await host.notify('ui/notifications/tool-result', launch);

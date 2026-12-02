@@ -148,8 +148,10 @@ fn resource_meta() -> MetaObject {
 
 fn bundled_html() -> &'static str {
     const HTML: &str = include_str!("../../../viewer/mcp/index.html");
-    const LOGO: &str = include_str!("../../../viewer/site/assets/quanta.svg");
     const STYLE: &str = include_str!("../../../viewer/mcp/app.css");
+    const WORDMARK: &[u8] = include_bytes!("../../../viewer/site/assets/Quanta-Wordmark.svg");
+    const WORDMARK_DARK: &[u8] =
+        include_bytes!("../../../viewer/site/assets/Quanta-Wordmark-Dark.svg");
     const BRIDGE: &str = include_str!("../../../viewer/mcp/bridge.js");
     const MODEL: &str = include_str!("../../../viewer/mcp/review-model.js");
     const PROJECT: &str = include_str!("../../../viewer/mcp/project.js");
@@ -164,9 +166,21 @@ fn bundled_html() -> &'static str {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let style = STYLE
+            .replace(
+                "../site/assets/Quanta-Wordmark.svg",
+                &format!("data:image/svg+xml;base64,{}", STANDARD.encode(WORDMARK)),
+            )
+            .replace(
+                "../site/assets/Quanta-Wordmark-Dark.svg",
+                &format!(
+                    "data:image/svg+xml;base64,{}",
+                    STANDARD.encode(WORDMARK_DARK)
+                ),
+            );
         HTML.replace(
             "<link rel=\"stylesheet\" href=\"./app.css\">",
-            &format!("<style>\n{STYLE}\n</style>"),
+            &format!("<style>\n{style}\n</style>"),
         )
         .replace(
             "../site/assets/coast-original.webp",
@@ -181,7 +195,6 @@ fn bundled_html() -> &'static str {
             "<script src=\"./project.js\"></script>",
             &format!("<script>\n{PROJECT}\n</script>"),
         )
-        .replace("<img src=\"../site/assets/quanta.svg\" alt=\"\">", LOGO)
         .replace(
             "<script src=\"./bridge.js\"></script>",
             &format!("<script>\n{BRIDGE}\n</script>"),
