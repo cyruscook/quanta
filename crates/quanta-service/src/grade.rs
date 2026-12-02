@@ -9,6 +9,7 @@ use serde_json::json;
 
 pub const PACK_ID: &str = "quanta-adaptive-grade";
 pub const PACK_REVISION: &str = "1";
+pub(crate) const DEFAULT_STRENGTH: f64 = 0.45;
 pub const PACK_MANIFEST: &str =
     include_str!("../../../packaging/model-packs/quanta-adaptive-grade/manifest.json");
 const GRAPH_SHA256: &str = "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f";
@@ -30,7 +31,7 @@ pub struct GradeRequest {
 }
 
 fn default_strength() -> f64 {
-    0.65
+    DEFAULT_STRENGTH
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

@@ -56,7 +56,7 @@ async function portableReplay(browser, directory, engine) {
     const { head } = discovered;
     const baseline = await browserResult(page, 'render', { document, revision: head, long_edge: 96, targets: ['receipt'] });
     await page.locator('#show-grade').click();
-    await page.locator('#grade-strength').fill('0.85');
+    assert.equal(await page.locator('#grade-strength').inputValue(), '0.45');
     const started = performance.now();
     await page.locator('#grade-submit').click();
     await page.locator('#grade-dialog').waitFor({ state: 'hidden' });
@@ -66,7 +66,7 @@ async function portableReplay(browser, directory, engine) {
     const candidate = await browserResult(page, 'describe', { document, revision });
     const [node] = candidate.revision.recipe.operations;
     assert.equal(node.type, 'adaptive_grade');
-    assert.equal(node.params.strength, 0.85);
+    assert.equal(node.params.strength, 0.45);
     const receipt = Object.values(candidate.inferences).find(({ metadata }) => metadata.candidate === revision).metadata;
     assert.equal(receipt.runtime, 'onnxruntime-web-wasm-1.23.2');
     assert.equal(receipt.lut_sha256, node.params.lut);

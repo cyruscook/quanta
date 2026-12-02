@@ -100,7 +100,7 @@ fn adaptive_photographic_grade() -> IntentRecipe {
                 Command::Grade,
                 json!({
                     "document": "$document", "revision": "$base_revision",
-                    "id": "adaptive_photo_grade", "strength": 0.65,
+                    "id": "adaptive_photo_grade", "strength": crate::grade::DEFAULT_STRENGTH,
                 }),
                 [("graded_revision", "/revision/id")],
             ),
@@ -113,7 +113,7 @@ fn adaptive_photographic_grade() -> IntentRecipe {
                     "document": "$document", "base_revision": "$graded_revision",
                     "edits": [{
                         "action": "set", "node_id": "adaptive_photo_grade",
-                        "params": {"strength": 0.325}
+                        "params": {"strength": crate::grade::DEFAULT_STRENGTH / 2.0}
                     }]
                 }),
                 [("half_revision", "/revision/id")],

@@ -5161,7 +5161,7 @@
             "type": "string"
           },
           "strength": {
-            "default": 0.65,
+            "default": 0.45,
             "format": "double",
             "maximum": 1,
             "minimum": 0,
@@ -14129,7 +14129,7 @@
                 "action": "set",
                 "node_id": "adaptive_photo_grade",
                 "params": {
-                  "strength": 0.325
+                  "strength": 0.225
                 }
               }
             ]
@@ -14218,7 +14218,7 @@
             "document": "$document",
             "id": "adaptive_photo_grade",
             "revision": "$base_revision",
-            "strength": 0.65
+            "strength": 0.45
           },
           "captures": {
             "graded_revision": "/revision/id"
