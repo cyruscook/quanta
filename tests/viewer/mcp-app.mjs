@@ -312,7 +312,11 @@ async function desktopFlow(host, launch) {
 async function projectFlow(host, mcp) {
   const { frame } = host;
   await host.show(await mcp.call('quanta_studio', {}));
-  await frame.locator('#photo-upload').setInputFiles(source);
+  const [chooser] = await Promise.all([
+    host.page.waitForEvent('filechooser'),
+    frame.getByRole('button', {name:'Upload photo', exact:true}).click(),
+  ]);
+  await chooser.setFiles(source);
   await frame.locator('#edit-brief').waitFor();
   await frame.locator('#edit-brief').fill('Lift the shadows in the cup and preserve the foam.');
   await frame.locator('#develop-brief').click();
