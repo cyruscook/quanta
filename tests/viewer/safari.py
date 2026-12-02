@@ -3,6 +3,8 @@ import base64
 import functools
 import hashlib
 import json
+import os
+import platform
 import subprocess
 import threading
 import time
@@ -15,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 DRIVER = "http://127.0.0.1:4444"
 PROJECT = ROOT / "benchmarks/agentic-drive/runs/2.0.0/documents/photo-01/manifest.json"
 PHOTO = ROOT / "benchmarks/agentic-drive/cases/photo-01/photo-01-source.jpg"
+ORIENTED_FIXTURE = ROOT / "tests/fixtures/orientation/portrait-6.jpg"
+AUTHORING_STEPS = ROOT / "tests/viewer/windows-authoring-page.js"
+GRADE_PACK = ROOT / "packaging/model-packs/quanta-adaptive-grade"
 
 
 def portable_files(manifest, photo, project_id, generation):
@@ -69,7 +74,7 @@ def command(path, body=None, method=None):
     request = Request(DRIVER + path, data=payload, method=method,
                       headers={"Content-Type": "application/json"})
     try:
-        with urlopen(request, timeout=60) as response:
+        with urlopen(request, timeout=130) as response:
             return json.load(response)["value"]
     except HTTPError as error:
         raise RuntimeError(error.read().decode()) from error
@@ -85,13 +90,80 @@ def until(check, description, diagnostics=None):
     raise AssertionError("Timed out waiting for " + description + detail)
 
 
+class ViewerHandler(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".mjs": "text/javascript", ".wasm": "application/wasm"}
+
+    def translate_path(self, path):
+        if path.startswith("/quanta/"):
+            path = "/viewer/" + path[len("/quanta/"):]
+        return super().translate_path(path)
+
+
+def serve_viewer():
+    handler = functools.partial(ViewerHandler, directory=str(ROOT / "dist"))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def qualify_authoring(prefix, browser_version):
+    async_steps = AUTHORING_STEPS.read_text()
+    source = base64.b64encode(ORIENTED_FIXTURE.read_bytes()).decode()
+
+    def run_steps(method, *values):
+        script = async_steps + """
+          const method = arguments[0];
+          const callback = arguments[arguments.length - 1];
+          const values = Array.from(arguments).slice(1, -1);
+          globalThis.hostedAuthoring[method](...values).then(
+            result => callback({result}),
+            error => callback({error: error.stack || String(error)}));
+        """
+        reply = command(prefix + "/execute/async", {"script": script, "args": [method, *values]})
+        assert "error" not in reply, reply
+        return reply.get("result")
+
+    server = serve_viewer()
+    url = f"http://127.0.0.1:{server.server_port}/quanta/"
+    try:
+        command(prefix + "/url", {"url": url})
+        report = run_steps("renderFixture", source, os.environ.get("GITHUB_SHA"))
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    grade_pack = {
+        "manifest": base64.b64encode((GRADE_PACK / "manifest.json").read_bytes()).decode(),
+        "graph": base64.b64encode((GRADE_PACK / "grade.onnx").read_bytes()).decode(),
+    }
+    report["grade"] = run_steps("renderGrade", grade_pack, report)
+    run_steps("deleteModelCache")
+    started = time.monotonic()
+    command(prefix + "/url", {"url": url})
+    run_steps("replayFixture", report)
+    report["offlineReloadAndExportMs"] = (time.monotonic() - started) * 1000
+    report["system"] = {
+        "platform": platform.system(),
+        "release": platform.mac_ver()[0],
+        "architecture": platform.machine(),
+        "cpu": subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip(),
+        "logicalCpuCount": os.cpu_count(),
+        "memoryBytes": int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True)),
+    }
+    report["browser"] = {"engine": "safari", "version": browser_version, "distribution": "Apple Safari"}
+    path = ROOT / "target/qualification/hosted-safari.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(report, indent=2) + "\n"
+    path.write_text(serialized)
+    print(serialized, flush=True)
+
+
 def run():
     session = command("/session", {"capabilities": {"alwaysMatch": {"browserName": "safari"}}})
     print("Safari", session["capabilities"]["browserVersion"], flush=True)
     prefix = "/session/" + session["sessionId"]
-    handler = functools.partial(SimpleHTTPRequestHandler, directory=str(ROOT / "dist"))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    command(prefix + "/timeouts", {"script": 120_000})
+    server = serve_viewer()
 
     def evaluate(script, *args):
         return command(prefix + "/execute/sync", {"script": script, "args": args})
@@ -156,6 +228,7 @@ def run():
         after = inspect()
         assert (state["a"], state["b"]) == (after["a"], after["b"])
         print("Reimport preserved the comparison.", flush=True)
+        qualify_authoring(prefix, session["capabilities"]["browserVersion"])
     finally:
         server.shutdown()
         server.server_close()

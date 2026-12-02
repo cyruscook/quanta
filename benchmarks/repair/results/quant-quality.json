@@ -1,0 +1,17 @@
+{
+  "jetty_scratch": {
+    "mae": 6.009,
+    "gradient_rms_ratio": 0.8774,
+    "method": "MI-GAN 256 INT8"
+  },
+  "rock_scratch": {
+    "mae": 25.6594,
+    "gradient_rms_ratio": 0.836,
+    "method": "MI-GAN 256 INT8"
+  },
+  "knit_scratch": {
+    "mae": 11.9227,
+    "gradient_rms_ratio": 1.2838,
+    "method": "MI-GAN 256 INT8"
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "onnxruntime": "1.24.4",
+  "cpu_threads": 1,
+  "model": "5ca116bff02f57a029861e70b5bf766088e3af4b5fd69f91abe24606c74c542f",
+  "init_ms": 48.579,
+  "process_peak_kib_linux": 154992,
+  "fixtures": {
+    "skin": {
+      "full_ms": 1792.521,
+      "tile_ms": 2548.541,
+      "whole_vs_tiled_max_normalized_srgb": 0.0,
+      "synthetic_input_psnr_db": 26.65,
+      "synthetic_output_psnr_db": 35.506,
+      "developed": {
+        "cheek_adjacent_luma_rms": 4.097,
+        "cheek_16_pixel_luma_rms": 15.549,
+        "eye_luma_p05_to_p95_spread": 178.162
+      },
+      "quanta_v2": {
+        "cheek_adjacent_luma_rms": 3.807,
+        "cheek_16_pixel_luma_rms": 15.345,
+        "eye_luma_p05_to_p95_spread": 177.693
+      },
+      "ffdnet": {
+        "cheek_adjacent_luma_rms": 1.418,
+        "cheek_16_pixel_luma_rms": 14.034,
+        "eye_luma_p05_to_p95_spread": 177.163
+      }
+    },
+    "fabric": {
+      "full_ms": 2476.736,
+      "tile_ms": 3312.383,
+      "whole_vs_tiled_max_normalized_srgb": 0.0,
+      "synthetic_input_psnr_db": 26.805,
+      "synthetic_output_psnr_db": 34.578,
+      "developed": {
+        "adjacent_luma_rms": 13.013,
+        "16_pixel_luma_rms": 45.23
+      },
+      "quanta_v2": {
+        "adjacent_luma_rms": 12.899,
+        "16_pixel_luma_rms": 45.16
+      },
+      "ffdnet": {
+        "adjacent_luma_rms": 11.58,
+        "16_pixel_luma_rms": 44.563
+      }
+    },
+    "foliage": {
+      "full_ms": 6741.618,
+      "tile_ms": 7159.699,
+      "whole_vs_tiled_max_normalized_srgb": 0.0,
+      "synthetic_input_psnr_db": 26.801,
+      "synthetic_output_psnr_db": 32.377,
+      "developed": {
+        "adjacent_luma_rms": 27.937,
+        "16_pixel_luma_rms": 56.386
+      },
+      "quanta_v2": {
+        "adjacent_luma_rms": 27.861,
+        "16_pixel_luma_rms": 56.324
+      },
+      "ffdnet": {
+        "adjacent_luma_rms": 25.605,
+        "16_pixel_luma_rms": 54.891
+      }
+    },
+    "skyline": {
+      "full_ms": 3814.955,
+      "tile_ms": 6086.05,
+      "whole_vs_tiled_max_normalized_srgb": 0.0,
+      "synthetic_input_psnr_db": 26.803,
+      "synthetic_output_psnr_db": 34.052,
+      "developed": {
+        "sky_near_roof_mean_luma": 218.926,
+        "stone_adjacent_luma_rms": 26.627,
+        "stone_16_pixel_luma_rms": 58.023
+      },
+      "quanta_v2": {
+        "sky_near_roof_mean_luma": 218.954,
+        "stone_adjacent_luma_rms": 26.542,
+        "stone_16_pixel_luma_rms": 57.966
+      },
+      "ffdnet": {
+        "sky_near_roof_mean_luma": 218.978,
+        "stone_adjacent_luma_rms": 24.05,
+        "stone_16_pixel_luma_rms": 56.97
+      }
+    },
+    "shadow": {
+      "full_ms": 2803.58,
+      "tile_ms": 4558.575,
+      "whole_vs_tiled_max_normalized_srgb": 0.0,
+      "synthetic_input_psnr_db": 26.574,
+      "synthetic_output_psnr_db": 33.691,
+      "developed": {
+        "adjacent_luma_rms": 9.667,
+        "adjacent_red_minus_luma_rms": 1.11,
+        "adjacent_blue_minus_luma_rms": 1.022
+      },
+      "quanta_v2": {
+        "adjacent_luma_rms": 6.379,
+        "adjacent_red_minus_luma_rms": 0.806,
+        "adjacent_blue_minus_luma_rms": 1.218
+      },
+      "ffdnet": {
+        "adjacent_luma_rms": 1.807,
+        "adjacent_red_minus_luma_rms": 0.451,
+        "adjacent_blue_minus_luma_rms": 0.516
+      }
+    }
+  }
+}

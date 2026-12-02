@@ -48,20 +48,38 @@ impl Mode {
     }
 }
 
-pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> {
+pub(crate) fn decode(
+    bytes: &[u8],
+    requested: Option<&str>,
+    max_pixels: u64,
+) -> QResult<DecodedImage> {
     // Upstream RAW decoders can panic on malformed internal TIFF tags and compressed data.
     // Keep the fallible third-party boundary outside document mutation.
-    catch_unwind(AssertUnwindSafe(|| decode_inner(bytes, requested)))
-        .map_err(|_| decode_error("RAW decoder rejected malformed source data"))?
+    catch_unwind(AssertUnwindSafe(|| {
+        decode_inner(bytes, requested, max_pixels)
+    }))
+    .map_err(|_| decode_error("RAW decoder rejected malformed source data"))?
 }
 
-fn decode_inner(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> {
+fn decode_inner(bytes: &[u8], requested: Option<&str>, max_pixels: u64) -> QResult<DecodedImage> {
     if bytes.starts_with(raf::SIGNATURE) {
-        reject_raw_override(requested)?;
-        let recording = raf::preflight(bytes)?;
-        let source = RawSource::new_from_slice(bytes);
-        let raw = rawler::decode(&source, &RawDecodeParams::default()).map_err(decode_error)?;
-        return adapt(raw, Mode::Raf(recording), recording.orientation, None);
+        #[cfg(target_arch = "wasm32")]
+        return Err(unsupported(
+            "X-Trans RAF development is unavailable in this browser build",
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            reject_raw_override(requested)?;
+            let recording = raf::preflight(bytes)?;
+            crate::check_raster_dimensions(
+                recording.dimensions[0],
+                recording.dimensions[1],
+                max_pixels,
+            )?;
+            let source = RawSource::new_from_slice(bytes);
+            let raw = rawler::decode(&source, &RawDecodeParams::default()).map_err(decode_error)?;
+            return adapt(raw, Mode::Raf(recording), recording.orientation, None);
+        }
     }
     let big_endian = bytes.starts_with(b"MM");
     let endian = if big_endian {
@@ -90,18 +108,21 @@ fn decode_inner(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> 
             _ => None,
         };
         if let Some(camera) = cam {
+            let (w, h) = camera.dimensions();
+            crate::check_raster_dimensions(w, h, max_pixels)?;
             forward = Some(camera.preflight(&root, bytes)?);
             Mode::CameraDng(camera)
         } else {
-            preflight_dng(&root, bytes)?
+            preflight_dng(&root, bytes, max_pixels)?
         }
     } else if bytes.get(8..12) == Some(b"CR\x02\x00") {
         let raw = IFD::new(&mut Cursor::new(bytes), offset(12)?, 0, 0, endian, &[])
             .map_err(decode_error)?;
+        crate::check_raster_dimensions(5360, 3516, max_pixels)?;
         preflight_cr2(&root, &raw, bytes)?;
         Mode::Canon7d
     } else {
-        return super::linear_tiff::decode(bytes, requested);
+        return super::linear_tiff::decode(bytes, requested, max_pixels);
     };
     reject_raw_override(requested)?;
     let raw = rawler::decode(
@@ -163,7 +184,7 @@ fn preflight_cr2(root: &IFD, raw: &IFD, bytes: &[u8]) -> QResult<()> {
     Ok(())
 }
 
-fn preflight_dng(root: &IFD, bytes: &[u8]) -> QResult<Mode> {
+fn preflight_dng(root: &IFD, bytes: &[u8], max_pixels: u64) -> QResult<Mode> {
     if make_model(root) != (Some("Quanta"), Some("Quanta Reference Camera")) {
         return Err(unsupported_mode(
             "DNG camera profile is outside the verified Quanta reference modes",
@@ -192,7 +213,7 @@ fn preflight_dng(root: &IFD, bytes: &[u8]) -> QResult<Mode> {
     let components = if mode == Mode::DngBayer { 1 } else { 3 };
     let width = value(TiffCommonTag::ImageWidth).ok_or_else(invalid)?;
     let height = value(TiffCommonTag::ImageLength).ok_or_else(invalid)?;
-    let pixels = check_dimensions(width, height)?;
+    let pixels = crate::check_raster_dimensions(width, height, max_pixels)?;
     if value(TiffCommonTag::Compression) != Some(1) || value(TiffCommonTag::RowsPerStrip) != Some(height)
         || tag(284).unwrap_or(1) != 1 || value(TiffCommonTag::NewSubFileType).unwrap_or(0) != 0
         || !matches!(root.get_entry(TiffCommonTag::BitsPerSample).map(|entry| &entry.value), Some(Value::Short(depths)) if depths.len() == components && depths.iter().all(|&depth| depth == 16))

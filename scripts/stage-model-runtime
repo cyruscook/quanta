@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Stage the pinned CPU runtime from publisher archives for native and browser packages."""
+import argparse
+import base64
+import hashlib
+import io
+import json
+import tarfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+PACKS = Path(__file__).resolve().parents[1] / 'packaging' / 'model-packs'
+WEB = json.loads((PACKS / 'onnxruntime-web-1.23.2.json').read_text())
+WHEELS = {
+    'linux-x86_64': (
+        'https://files.pythonhosted.org/packages/ef/88/9cc25d2bafe6bc0d4d3c1db3ade98196d5b355c0b273e6a5dc09c5d5d0d5/onnxruntime-1.23.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl',
+        '0f9b4ae77f8e3c9bee50c27bc1beede83f786fe1d52e99ac85aa8d65a01e9b77',
+        ['libonnxruntime.so.1.23.2', 'libonnxruntime_providers_shared.so'],
+    ),
+    'macos-arm64': (
+        'https://files.pythonhosted.org/packages/1b/9e/f748cd64161213adeef83d0cb16cb8ace1e62fa501033acdd9f9341fff57/onnxruntime-1.23.2-cp312-cp312-macosx_13_0_arm64.whl',
+        'b8f029a6b98d3cf5be564d52802bb50a8489ab73409fa9db0bf583eabb7c2321',
+        ['libonnxruntime.1.23.2.dylib'],
+    ),
+}
+
+
+def fetch(url, algorithm, expected):
+    with urllib.request.urlopen(url, timeout=120) as response:
+        data = response.read(64 * 1024 * 1024)
+        if response.read(1):
+            raise ValueError('Runtime download exceeds its size limit')
+    if hashlib.new(algorithm, data).digest() != expected:
+        raise ValueError(f'Runtime digest mismatch for {url}')
+    return io.BytesIO(data)
+
+
+def stage(target, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    if target == 'web':
+        integrity = WEB['integrity'].removeprefix('sha512-')
+        data = fetch(WEB['source'], 'sha512', base64.b64decode(integrity, validate=True))
+        with tarfile.open(fileobj=data, mode='r:gz') as archive:
+            for asset in WEB['assets']:
+                name = asset['name']
+                member = archive.getmember(f'package/dist/{name}')
+                if not member.isfile() or member.size != asset['bytes']:
+                    raise ValueError(f'Invalid archive entry for {name}')
+                payload = archive.extractfile(member).read()
+                if hashlib.sha256(payload).hexdigest() != asset['sha256']:
+                    raise ValueError(f'Runtime digest mismatch for {name}')
+                (directory / name).write_bytes(payload)
+        return
+    url, digest, libraries = WHEELS[target]
+    with zipfile.ZipFile(fetch(url, 'sha256', bytes.fromhex(digest))) as wheel:
+        for member in [f'capi/{name}' for name in libraries] + ['LICENSE', 'ThirdPartyNotices.txt', 'Privacy.md']:
+            (directory / Path(member).name).write_bytes(wheel.read(f'onnxruntime/{member}'))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('target', choices=['web', *WHEELS])
+    parser.add_argument('directory', type=Path)
+    args = parser.parse_args()
+    stage(args.target, args.directory)

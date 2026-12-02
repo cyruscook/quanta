@@ -6,7 +6,9 @@ rust-version.workspace = true
 
 [features]
 default = ["native"]
-native = ["encoding", "dep:rawler", "dep:same-file", "dep:schemars", "dep:serde_json", "dep:tempfile"]
+camera = ["tiff-input", "dep:rawler", "dep:uuid"]
+tiff-input = ["encoding"]
+native = ["camera", "dep:same-file", "dep:schemars", "dep:serde_json", "dep:tempfile"]
 encoding = ["dep:tiff"]
 
 [dependencies]
@@ -23,3 +25,6 @@ tempfile = { workspace = true, optional = true }
 tiff = { version = "=0.11.3", default-features = false, features = ["deflate"], optional = true }
 zune-core = "=0.5.3"
 zune-jpeg = "=0.5.15"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { version = "1", default-features = false, features = ["js"], optional = true }

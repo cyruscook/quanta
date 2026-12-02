@@ -1,0 +1,49 @@
+{
+  "chromium": "156.0.8078.79",
+  "onnxruntimeWeb": "1.24.3",
+  "threads": 1,
+  "unexpectedRequests": [],
+  "results": [
+    {
+      "fixture": "skin",
+      "error": "Error: Graph digest mismatch"
+    }
+  ],
+  "processes": [
+    {
+      "type": "browser",
+      "cpuSeconds": 0.45,
+      "peakRssKibLinux": 135644
+    },
+    {
+      "type": "renderer",
+      "cpuSeconds": 0.01,
+      "peakRssKibLinux": 34796
+    },
+    {
+      "type": "renderer",
+      "cpuSeconds": 0.08,
+      "peakRssKibLinux": 59972
+    },
+    {
+      "type": "renderer",
+      "cpuSeconds": 0.32,
+      "peakRssKibLinux": 68116
+    },
+    {
+      "type": "GPU",
+      "cpuSeconds": 0.04,
+      "peakRssKibLinux": 47964
+    },
+    {
+      "type": "network.mojom.NetworkService",
+      "cpuSeconds": 0.08,
+      "peakRssKibLinux": 63792
+    },
+    {
+      "type": "storage.mojom.StorageService",
+      "cpuSeconds": 0.01,
+      "peakRssKibLinux": 23056
+    }
+  ]
+}

@@ -4,20 +4,24 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["native"]
+native = ["quanta-io/native", "quanta-render/native", "quanta-store/native", "quanta-ml/native-onnx", "dep:hex", "dep:percent-encoding", "dep:sha2", "dep:tempfile", "dep:libc"]
+
 [dependencies]
-hex.workspace = true
-percent-encoding = "2.3"
+hex = { workspace = true, optional = true }
+percent-encoding = { version = "2.3", optional = true }
 quanta-core = { path = "../quanta-core" }
-quanta-io = { path = "../quanta-io" }
-quanta-ml = { path = "../quanta-ml" }
-quanta-render = { path = "../quanta-render" }
-quanta-store = { path = "../quanta-store" }
+quanta-io = { path = "../quanta-io", default-features = false, features = ["encoding"] }
+quanta-ml = { path = "../quanta-ml", optional = true }
+quanta-render = { path = "../quanta-render", default-features = false }
+quanta-store = { path = "../quanta-store", default-features = false }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error = "0.1"
-sha2.workspace = true
-tempfile.workspace = true
+sha2 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { version = "0.2", optional = true }

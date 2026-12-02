@@ -1,0 +1,106 @@
+{
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "onnxruntime": "1.24.4",
+  "cpu_threads": 1,
+  "models": {
+    "256": {
+      "sha256": "3cd5bb0789b1026c3ba94bc437aa8941283f2289767ff4e50c19477c45b61474",
+      "init_ms": 490.265
+    },
+    "512": {
+      "sha256": "feb45830c46052d80c0013fdc5f36174a7ade06edba274c0ede7e6735397fb02",
+      "init_ms": 2106.831
+    }
+  },
+  "process_peak_kib_linux": 1812280,
+  "fixtures": {
+    "cloud_loop": {
+      "256": {
+        "status": "inferred",
+        "first_ms": 6138.231,
+        "repeat_ms": 5346.625,
+        "outside_mask_equal": true,
+        "target_px": [
+          122,
+          124
+        ]
+      },
+      "512": {
+        "status": "inferred",
+        "first_ms": 7547.392,
+        "repeat_ms": 10179.411,
+        "outside_mask_equal": true,
+        "target_px": [
+          122,
+          124
+        ]
+      }
+    },
+    "right_curl": {
+      "256": {
+        "status": "inferred",
+        "first_ms": 1959.837,
+        "repeat_ms": 1298.489,
+        "outside_mask_equal": true,
+        "target_px": [
+          63,
+          50
+        ]
+      },
+      "512": {
+        "status": "inferred",
+        "first_ms": 3755.826,
+        "repeat_ms": 4008.838,
+        "outside_mask_equal": true,
+        "target_px": [
+          63,
+          50
+        ]
+      }
+    },
+    "surf": {
+      "256": {
+        "status": "inferred",
+        "first_ms": 1273.23,
+        "repeat_ms": 821.267,
+        "outside_mask_equal": true,
+        "target_px": [
+          61,
+          42
+        ]
+      },
+      "512": {
+        "status": "inferred",
+        "first_ms": 2277.599,
+        "repeat_ms": 4096.051,
+        "outside_mask_equal": true,
+        "target_px": [
+          61,
+          42
+        ]
+      }
+    },
+    "pool_speck": {
+      "256": {
+        "status": "inferred",
+        "first_ms": 3176.264,
+        "repeat_ms": 3117.98,
+        "outside_mask_equal": true,
+        "target_px": [
+          13,
+          13
+        ]
+      },
+      "512": {
+        "status": "inferred",
+        "first_ms": 4357.249,
+        "repeat_ms": 1794.7,
+        "outside_mask_equal": true,
+        "target_px": [
+          13,
+          13
+        ]
+      }
+    }
+  }
+}

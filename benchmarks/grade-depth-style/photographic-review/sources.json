@@ -1,0 +1,69 @@
+[
+  {
+    "id": "watkins",
+    "filename": "NHQ202009150003.jpg",
+    "source": "https://images.nasa.gov/details/NHQ202009150003",
+    "download": "https://images-assets.nasa.gov/image/NHQ202009150003/NHQ202009150003~medium.jpg",
+    "sha256": "8d1c2bc32763b8429695457980be96cc46d1415cbc9f1192a6d15973fac0f1ae",
+    "skin_box": [
+      0.3,
+      0.19,
+      0.335,
+      0.215
+    ]
+  },
+  {
+    "id": "williams",
+    "filename": "jsc2005e02663.jpg",
+    "source": "https://images.nasa.gov/details/jsc2005e02663",
+    "download": "https://images-assets.nasa.gov/image/jsc2005e02663/jsc2005e02663~medium.jpg",
+    "sha256": "f07a5fbbd28521391b4c15aa8bcf466904958c3580bb0ed1a31db493826599a5",
+    "skin_box": [
+      0.465,
+      0.273,
+      0.505,
+      0.299
+    ]
+  },
+  {
+    "id": "koch",
+    "filename": "NHQ202009160004.jpg",
+    "source": "https://images.nasa.gov/details/NHQ202009160004",
+    "download": "https://images-assets.nasa.gov/image/NHQ202009160004/NHQ202009160004~medium.jpg",
+    "sha256": "6a497fe163d661c8f9504ca3075c6964b8ea7a07375b92769a9ca2f15327b4dd",
+    "skin_box": [
+      0.346,
+      0.1,
+      0.376,
+      0.128
+    ]
+  },
+  {
+    "id": "shuttle",
+    "filename": "KSC01padig239.jpg",
+    "source": "https://images.nasa.gov/details/KSC01padig239",
+    "download": "https://images-assets.nasa.gov/image/KSC01padig239/KSC01padig239~medium.jpg",
+    "sha256": "4cce6c339ae2a8f897c68fa691a7b89953bc34c8f5e3038dc506334d89bb5d28"
+  },
+  {
+    "id": "moraine",
+    "filename": "Moraine_Lake_17092005.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg",
+    "download": "https://commons.wikimedia.org/wiki/Special:FilePath/Moraine_Lake_17092005.jpg",
+    "sha256": "adb3041e3ac2de4cf3e7c3d186ea2c39a1a811b4a5fff4f888a6711579833d5f"
+  },
+  {
+    "id": "macaw",
+    "filename": "Blue-and-Yellow-Macaw.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Blue-and-Yellow-Macaw.jpg",
+    "download": "https://commons.wikimedia.org/wiki/Special:FilePath/Blue-and-Yellow-Macaw.jpg",
+    "sha256": "032375c3cbb9eb1bbed5e326f23292e4c21ff8eb017672bae81b8cd8a50c9d2f"
+  },
+  {
+    "id": "cassowary",
+    "filename": "Cassowary.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Cassowary.jpg",
+    "download": "https://commons.wikimedia.org/wiki/Special:FilePath/Cassowary.jpg",
+    "sha256": "8ecccb12524bdc441d993adf28722ca2b80e998db71c4126d128e3eddb57b65d"
+  }
+]

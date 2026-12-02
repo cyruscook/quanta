@@ -1,17 +1,17 @@
 //! Source interpretation and export for verified RAW and raster codecs.
 
-#[cfg(feature = "native")]
+#[cfg(feature = "camera")]
 mod camera_dng;
 #[cfg(feature = "encoding")]
 mod color;
 #[cfg(feature = "encoding")]
 mod export;
-#[cfg(feature = "native")]
+#[cfg(feature = "tiff-input")]
 mod linear_tiff;
-#[cfg(feature = "native")]
+#[cfg(feature = "camera")]
 mod raf;
 mod raster;
-#[cfg(feature = "native")]
+#[cfg(feature = "camera")]
 mod raw;
 
 use quanta_core::{Error, Interpretation, MAX_IMAGE_PIXELS, QResult};
@@ -34,7 +34,7 @@ pub use export::{
 
 pub(crate) const SRGB: &str = "srgb-v1";
 pub(crate) const LINEAR_SRGB: &str = "scene-linear-srgb-v1";
-#[cfg(feature = "native")]
+#[cfg(feature = "tiff-input")]
 pub(crate) const DISPLAY_LINEAR_SRGB: &str = "display-linear-srgb-v1";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -47,6 +47,15 @@ pub struct ImageInfo {
     pub icc_digest: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw: Option<RawInfo>,
+}
+
+impl ImageInfo {
+    pub fn profile_digests(&self) -> impl Iterator<Item = &str> {
+        self.icc_digest
+            .as_deref()
+            .into_iter()
+            .chain(self.raw.as_ref().map(|raw| raw.profile_digest.as_str()))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -147,15 +156,30 @@ pub fn decode(
     plane: Option<u32>,
     interpretation: Option<&str>,
 ) -> QResult<DecodedImage> {
-    #[cfg(feature = "native")]
+    decode_limited(bytes, plane, interpretation, MAX_IMAGE_PIXELS)
+}
+
+pub fn decode_limited(
+    bytes: &[u8],
+    plane: Option<u32>,
+    interpretation: Option<&str>,
+    max_pixels: u64,
+) -> QResult<DecodedImage> {
+    let max_pixels = max_pixels.min(MAX_IMAGE_PIXELS);
+    #[cfg(feature = "camera")]
     if bytes.starts_with(b"II\x2a\x00")
         || bytes.starts_with(b"MM\x00\x2a")
         || bytes.starts_with(raf::SIGNATURE)
     {
         check_plane(plane)?;
-        return raw::decode(bytes, interpretation);
+        return raw::decode(bytes, interpretation, max_pixels);
     }
-    decode_raster(bytes, plane, interpretation, MAX_IMAGE_PIXELS)
+    #[cfg(all(feature = "tiff-input", not(feature = "camera")))]
+    if bytes.starts_with(b"II\x2a\x00") || bytes.starts_with(b"MM\x00\x2a") {
+        check_plane(plane)?;
+        return linear_tiff::decode(bytes, interpretation, max_pixels);
+    }
+    decode_raster(bytes, plane, interpretation, max_pixels)
 }
 
 /// Decode JPEG or PNG using the native source interpretation and a caller-supplied pixel limit.

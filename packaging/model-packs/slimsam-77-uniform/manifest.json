@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "slimsam-77-uniform",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "Zigeng/SlimSAM uniform 77% via nielsr/slimsam-77-uniform and Xenova/slimsam-77-uniform",
+    "revision": "5850ab45f587c112167512ffef949107115e26a0",
+    "license": "Apache-2.0",
+    "license_url": "https://huggingface.co/Xenova/slimsam-77-uniform/blob/5850ab45f587c112167512ffef949107115e26a0/README.md"
+  },
+  "assets": [
+    {
+      "name": "vision_encoder_quantized.onnx",
+      "kind": "onnx",
+      "sha256": "cce23c7b2e5d4f330932738fb67ba518e04b0d99ccdd1cccd22a7da4e01f2971",
+      "bytes": 8882165,
+      "url": "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/5850ab45f587c112167512ffef949107115e26a0/onnx/vision_encoder_quantized.onnx"
+    },
+    {
+      "name": "prompt_encoder_mask_decoder_quantized.onnx",
+      "kind": "onnx",
+      "sha256": "cb90b279f549d2cab7fd6e20c38522438c65d84bdcca3d2a764cff7d857fdce2",
+      "bytes": 4903810,
+      "url": "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/5850ab45f587c112167512ffef949107115e26a0/onnx/prompt_encoder_mask_decoder_quantized.onnx"
+    }
+  ],
+  "input": {
+    "domain": "developed display sRGB RGB8",
+    "pixel_values": {"dtype": "float32", "layout": "NCHW", "shape": [1, 3, 1024, 1024]},
+    "input_points": {"dtype": "float32", "shape": [1, 1, "points", 2], "units": "encoder pixel coordinates"},
+    "input_labels": {"dtype": "int64", "shape": [1, 1, "points"], "positive": 1, "negative": 0}
+  },
+  "preprocessing": {
+    "version": 1,
+    "resize": {"filter": "bilinear", "long_edge": 1024, "size_rounding": "nearest-half-up"},
+    "normalize": {"range": [0, 1], "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]},
+    "padding": {"value": 0, "placement": "right and bottom", "stage": "after normalization"},
+    "points": "Scale display pixel centers using the rounded resized dimensions and subtract 0.5 before the encoder's pixel-center shift."
+  },
+  "output": {
+    "image_embeddings": {"dtype": "float32", "layout": "NCHW", "shape": [1, 256, 64, 64]},
+    "image_positional_embeddings": {"dtype": "float32", "layout": "NCHW", "shape": [1, 256, 64, 64]},
+    "iou_scores": {"dtype": "float32", "shape": [1, 1, 3]},
+    "pred_masks": {"dtype": "float32", "shape": [1, 1, 3, 256, 256]},
+    "mask_mapping": "Bilinear resize logits to 1024 square, discard padding, resize logits to frame, threshold strictly above zero."
+  },
+  "runtime": {
+    "onnx_opset": 13,
+    "native": {"provider": "CPUExecutionProvider", "version": "1.23.2", "threads": 1},
+    "browser": {"provider": "WASM", "version": "1.23.2", "threads": 1},
+    "precision": "mixed FP32 and dynamic per-channel int8, reduced range",
+    "operators": ["ConvInteger", "MatMulInteger", "DynamicQuantizeLinear", "ConvTranspose", "Einsum", "Resize", "ScatterND"],
+    "conversion": "Use the published ONNX artifacts byte-for-byte. The exporter supplied the quantization recipe but did not pin the original export environment."
+  },
+  "limits": {
+    "max_input_width": 1024,
+    "max_input_height": 1024,
+    "working_set_bytes": 2684354560
+  }
+}

@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path, time::Instant};
 
 use image::{GrayImage, RgbImage};
 use quanta_ml::{CpuPoint, CpuPointV2, Model};
@@ -215,6 +215,7 @@ fn run_case(
     if let Some(rule) = &case.visible_label {
         verify_visible_label(&rgb, &reference, rule)?;
     }
+    let started = Instant::now();
     let prediction = CpuPointV2::segment(
         rgb.width(),
         rgb.height(),
@@ -223,6 +224,34 @@ fn run_case(
         &prompt.negative_points,
         Some(prompt.seed),
     )?;
+    if let Some(directory) = std::env::var_os("QUANTA_SEGMENT_COMPARISON_DIR") {
+        let corrected_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let first = CpuPointV2::segment(
+            rgb.width(),
+            rgb.height(),
+            rgb.as_raw(),
+            &prompt.positive_points[..1],
+            &[],
+            Some(prompt.seed),
+        )?;
+        let first_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let directory = Path::new(&directory);
+        fs::create_dir_all(directory)?;
+        let fixture = &case.fixture.id;
+        fs::write(
+            directory.join(format!("{fixture}-first.u8")),
+            &first.coverage,
+        )?;
+        fs::write(
+            directory.join(format!("{fixture}-corrected.u8")),
+            &prediction.coverage,
+        )?;
+        println!(
+            "{}",
+            json!({"interaction_fixture": fixture, "first_ms": first_ms, "corrected_ms": corrected_ms}),
+        );
+    }
     let fitted = prediction.settings["fitted_components_sha256"]
         .as_str()
         .unwrap_or_default();

@@ -440,3 +440,88 @@ test('linked originals require explicit, digest-matching selection', async () =>
   assert.equal(attached.key, project.key);
   assert.equal(Buffer.from(await attached.reader.readSource()).toString(), PHOTO);
 });
+
+function writableDestination() {
+  const files = new Map();
+  const published = [];
+  const seenModes = [];
+  const settings = { permission: 'granted', interrupt: undefined, damage: false };
+  const missing = () => { throw new DOMException('Missing file', 'NotFoundError'); };
+  const dir = (prefix) => ({
+    async queryPermission(options) { seenModes.push(options.mode); return settings.permission; },
+    async getDirectoryHandle(name) { return dir(`${prefix}${name}/`); },
+    async getFileHandle(name, options) {
+      const path = `${prefix}${name}`;
+      if (!files.has(path)) {
+        if (!options?.create) missing();
+        files.set(path, new Blob());
+      }
+      return {
+        async getFile() { return new File([files.get(path)], name); },
+        async createWritable(options) {
+          assert.equal(options.mode, 'exclusive');
+          let bytes;
+          return {
+            async write(contents) {
+              bytes = contents;
+              settings.interrupt?.(path);
+            },
+            async close() {
+              const output = settings.damage && name !== 'manifest.json'
+                ? new Uint8Array(bytes.size) : bytes;
+              files.set(path, new Blob([output]));
+              published.push(path);
+            },
+            async abort() {},
+          };
+        },
+      };
+    },
+  });
+  return {
+    files, published, seenModes, settings,
+    pickDirectory: async (options) => { seenModes.push(options.mode); return dir(''); },
+  };
+}
+
+test('granted project export verifies content before publishing the manifest and preserves an existing project', async () => {
+  const destination = writableDestination();
+  const storage = new ProjectStorage({ pickDirectory: destination.pickDirectory, indexedDB: null });
+  const project = await storage.importSnapshot(imported(nativeManifest(), { [SOURCE_PATH]: PHOTO }));
+  await storage.exportToFolder(project.name);
+  assert.equal(destination.published.at(-1), 'portrait.quanta/manifest.json');
+  assert.deepEqual(new Set(destination.seenModes), new Set(['readwrite']));
+  assert.equal(await destination.files.get(`portrait.quanta/${SOURCE_PATH}`).text(), PHOTO);
+  const before = [...destination.files];
+  await assert.rejects(storage.exportToFolder(project.name), { code: 'destination_conflict' });
+  assert.deepEqual([...destination.files], before);
+});
+
+test('denied, revoked, cancelled and corrupt folder writes leave an unpublished snapshot', async () => {
+  const destination = writableDestination();
+  const storage = new ProjectStorage({ pickDirectory: destination.pickDirectory, indexedDB: null });
+  const project = await storage.importSnapshot(imported(nativeManifest(), { [SOURCE_PATH]: PHOTO }));
+  const root = `${project.name}/manifest.json`;
+  destination.settings.permission = 'denied';
+  await assert.rejects(storage.exportToFolder(project.name), { code: 'permission_denied' });
+  assert.equal(destination.files.size, 0);
+  destination.settings.permission = 'granted';
+  destination.settings.interrupt = () => { destination.settings.permission = 'denied'; };
+  await assert.rejects(storage.exportToFolder(project.name), { code: 'permission_denied' });
+  assert.ok(!destination.files.has(root));
+  destination.settings.permission = 'granted';
+  const controller = new AbortController();
+  destination.settings.interrupt = () => controller.abort();
+  await assert.rejects(storage.exportToFolder(project.name, { signal: controller.signal }), { name: 'AbortError' });
+  assert.ok(!destination.files.has(root));
+  destination.settings.interrupt = undefined;
+  await storage.exportToFolder(project.name);
+  assert.equal(destination.published.at(-1), root);
+
+  const corrupt = writableDestination();
+  const other = new ProjectStorage({ pickDirectory: corrupt.pickDirectory, indexedDB: null });
+  await other.importSnapshot(imported(nativeManifest(), { [SOURCE_PATH]: PHOTO }));
+  corrupt.settings.damage = true;
+  await assert.rejects(other.exportToFolder(project.name), { code: 'destination_checksum' });
+  assert.ok(!corrupt.files.has(root));
+});

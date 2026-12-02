@@ -82,6 +82,16 @@ function validateInput(buffer, limit, code, message) {
   }
 }
 
+function base64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.toBase64) return bytes.toBase64();
+  let text = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(text);
+}
+
 export class RenderClient {
   #project;
   #worker;
@@ -152,6 +162,34 @@ export class RenderClient {
     if (signal?.aborted) throw abortError();
     const project = this.#projectFor(revision);
     const job = { type: 'exportDimensions', key: Symbol(), project, revision, priority: 'export', waiters: new Set() };
+    this.#jobs.set(job.key, job);
+    return this.#wait(job, signal);
+  }
+
+  async browserCommand(command, request, { signal, project, projectId, sourceBytes } = {}) {
+    if (signal?.aborted) throw abortError();
+    const revision = request.revision;
+    const usesRenderer = command === 'render' || command === 'segment' || command === 'grade';
+    if (usesRenderer && this.#projectFor(revision) !== project) throw abortError();
+    const publication = project?.publication;
+    const gradeLuts = {};
+    for (const digest of publication?.gradeLuts ?? []) {
+      signal?.throwIfAborted();
+      const bytes = await project.reader.readBlob(digest);
+      gradeLuts[digest] = base64(bytes);
+    }
+    const payload = {
+      command,
+      requestJson: JSON.stringify(request),
+      root: publication?.root ?? '',
+      objects: JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts }),
+      projectId,
+      sourceBytes,
+    };
+    const job = {
+      type: 'browserCommand', key: Symbol(), project, revision, priority: 'command',
+      payload, usesRenderer, waiters: new Set(),
+    };
     this.#jobs.set(job.key, job);
     return this.#wait(job, signal);
   }
@@ -256,7 +294,8 @@ export class RenderClient {
       const exporting = this.#active.type === 'export';
       const dimensions = this.#active.type === 'exportDimensions';
       const seconds = exporting ? 240 : 90;
-      const operation = exporting ? 'export' : dimensions ? 'export dimensions check' : 'preview';
+      const operation = exporting ? 'export' : dimensions ? 'export dimensions check'
+        : this.#active.type === 'browserCommand' ? 'editing command' : 'preview';
       const timeout = setTimeout(() => this.#stopWorker(renderError(exporting ? 'export_timeout' : 'render_timeout',
         `The browser renderer did not finish this ${operation} within ${seconds} seconds.`)), seconds * 1000);
       this.#pending = { id, resolve, reject, timeout };
@@ -281,6 +320,9 @@ export class RenderClient {
       let result;
       if (job.type === 'exportDimensions') {
         result = await this.#send('exportDimensions', { manifestText: job.project.manifestText, revision: job.revision });
+      } else if (job.type === 'browserCommand') {
+        if (job.usesRenderer) result = await this.#renderWasm(job);
+        else result = await this.#send(job.type, job.payload, job.payload.sourceBytes ? [job.payload.sourceBytes] : []);
       } else {
         result = await (job.type === 'export' ? this.#renderWasm(job) : this.#render(job));
       }
@@ -389,8 +431,11 @@ export class RenderClient {
     const dependencies = new Set();
     for (;;) {
       try {
-        const result = await this.#send(type, { requestJson, displayResidentBytes: this.#cacheBytes });
+        const result = await this.#send(type, {
+          ...(job.payload ?? { requestJson }), displayResidentBytes: this.#cacheBytes,
+        });
         this.#assertActive(job);
+        if (type === 'browserCommand') return result;
         const { frame, settings: actual } = result.receipt;
         const renderer = project.manifest.revisions[revision].recipe.renderer_version;
         if (type === 'export') {

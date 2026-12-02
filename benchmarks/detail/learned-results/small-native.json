@@ -1,0 +1,77 @@
+{
+  "model": "cad064ca848ebd4d8acccf2bfd257709cc00be34873c51313644a3cd95f41117",
+  "bytes": 86664,
+  "fixtures": {
+    "skin": {
+      "ms": 66.627,
+      "psnr_gain": 0.8659999999999997,
+      "original": {
+        "cheek_adjacent_luma_rms": 4.097,
+        "cheek_16_pixel_luma_rms": 15.549,
+        "eye_luma_p05_to_p95_spread": 178.162
+      },
+      "tiny": {
+        "cheek_adjacent_luma_rms": 3.911,
+        "cheek_16_pixel_luma_rms": 15.716,
+        "eye_luma_p05_to_p95_spread": 182.027
+      },
+      "tile_diff": 0.0
+    },
+    "fabric": {
+      "ms": 29.334,
+      "psnr_gain": 0.8990000000000009,
+      "original": {
+        "adjacent_luma_rms": 13.013,
+        "16_pixel_luma_rms": 45.23
+      },
+      "tiny": {
+        "adjacent_luma_rms": 12.672,
+        "16_pixel_luma_rms": 45.593
+      },
+      "tile_diff": 0.0
+    },
+    "foliage": {
+      "ms": 73.055,
+      "psnr_gain": 0.1440000000000019,
+      "original": {
+        "adjacent_luma_rms": 27.937,
+        "16_pixel_luma_rms": 56.386
+      },
+      "tiny": {
+        "adjacent_luma_rms": 25.995,
+        "16_pixel_luma_rms": 55.615
+      },
+      "tile_diff": 0.0
+    },
+    "skyline": {
+      "ms": 59.079,
+      "psnr_gain": 0.6229999999999976,
+      "original": {
+        "sky_near_roof_mean_luma": 218.926,
+        "stone_adjacent_luma_rms": 26.627,
+        "stone_16_pixel_luma_rms": 58.023
+      },
+      "tiny": {
+        "sky_near_roof_mean_luma": 221.114,
+        "stone_adjacent_luma_rms": 25.342,
+        "stone_16_pixel_luma_rms": 57.655
+      },
+      "tile_diff": 0.0
+    },
+    "shadow": {
+      "ms": 85.243,
+      "psnr_gain": 0.6949999999999967,
+      "original": {
+        "adjacent_luma_rms": 9.667,
+        "adjacent_red_minus_luma_rms": 1.11,
+        "adjacent_blue_minus_luma_rms": 1.022
+      },
+      "tiny": {
+        "adjacent_luma_rms": 8.048,
+        "adjacent_red_minus_luma_rms": 3.501,
+        "adjacent_blue_minus_luma_rms": 4.049
+      },
+      "tile_diff": 0.0
+    }
+  }
+}

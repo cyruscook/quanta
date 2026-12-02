@@ -22,7 +22,8 @@ const timeout = 30_000;
 const fullImageTimeout = 120_000;
 const viewport = { width: 1360, height: 870 };
 const mainCanvas = '#photo canvas[data-preview]';
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
+const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
+const notices = new Set(['THIRD-PARTY.html', 'rawler-LGPL-2.1.txt', 'lensfun-calibration-CC-BY-SA-3.0.txt']);
 
 async function serve() {
   const server = createServer(async (request, response) => {
@@ -144,10 +145,14 @@ async function bounds(page) {
   return photograph;
 }
 
-async function importSnapshot(page, path) {
+async function pickSnapshot(page, path) {
   const selected = page.waitForEvent('filechooser');
   await page.locator('#welcome-import:visible, #refresh:visible').click();
   await (await selected).setFiles(path);
+}
+
+async function importSnapshot(page, path) {
+  await pickSnapshot(page, path);
   await matches(page, '#project-mode', 'Snapshot');
 }
 
@@ -169,7 +174,10 @@ async function watch(context, url) {
       // Edge opens its internal downloads UI after a successful image export.
       if (new URL(request.url).protocol === 'edge:') continue;
       assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
-      assert.match(request.url.slice(url.length), /^(?:|(?:wasm\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
+      const address = new URL(request.url);
+      const path = address.pathname.slice(new URL(url).pathname.length);
+      if (!notices.has(path)) assert.match(path, /^(?:|index\.html|(?:(?:models|wasm)\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
+      if (address.search) assert.match(address.search, /^\?(?:probe|build=[0-9a-f]{40})$/);
     }
     assert.deepEqual(errors, []);
     assert.ok(requests.some(request => request.url.endsWith('.wasm')), 'The static WASM asset must load');
@@ -1159,13 +1167,13 @@ async function reviewLinkFlow(browser, url, location) {
     const page = await context.newPage();
     await page.goto(url + exact.fragment);
     await matches(page, '#welcome-description', 'png16.quanta');
-    await page.locator('#snapshot-input').setInputFiles(other);
+    await pickSnapshot(page, other);
     await matches(page, '#notice-message', 'does not match');
     await page.locator('#workspace').waitFor({ state: 'hidden' });
-    await page.locator('#snapshot-input').setInputFiles(old);
+    await pickSnapshot(page, old);
     await matches(page, '#notice-message', `does not contain revision ${revision}`);
     await page.locator('#workspace').waitFor({ state: 'hidden' });
-    await page.locator('#snapshot-input').setInputFiles(current);
+    await pickSnapshot(page, current);
     await frame(page, revision);
     await matches(page, '#id-a', project.selected.slice(0, 7));
     await revisionButton(page, revision);
@@ -1202,7 +1210,7 @@ async function multiRevisionReview(browser, url, location, live) {
       await page.locator('#welcome-open').click();
       if (pickerCommand) await run(pickerCommand, [document]);
     } else {
-      await page.locator('#snapshot-input').setInputFiles(document);
+      await pickSnapshot(page, document);
     }
     for (const [index, item] of review.items.entries()) {
       if (index) await page.locator('#review-next').click();

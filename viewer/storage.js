@@ -5,9 +5,13 @@ const HASH = /^[0-9a-f]{64}$/;
 const DATABASE = 'quanta-review';
 const STORE = 'folder';
 const FOLDER_KEY = 'last-opened';
+const MANAGED_DATABASE = 'quanta-projects';
+const MANAGED_FILES = 'files';
+const MANAGED_RECENT = 'last-opened';
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_ASSET_BYTES = 24_000_000;
+const GRADE_LUT_BYTES = 33 * 33 * 33 * 3 * 4;
 const MAX_PREVIEW_RECEIPT_BYTES = 4096;
 const MAX_PREVIEW_EDGE = 4096;
 const MAX_PREVIEW_PIXELS = 4_000_000;
@@ -120,7 +124,7 @@ function parseJson(text, code, label) {
   }
 }
 
-async function sha256(bytes) {
+export async function sha256(bytes) {
   const checksum = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(checksum), (part) => part.toString(16).padStart(2, '0')).join('');
 }
@@ -235,18 +239,22 @@ async function portableManifest(files, root) {
   requireManifest(digest(root.project_id) && digest(root.root) && root.store_format === 1
     && Number.isSafeInteger(root.generation) && root.generation > 0, 'Invalid portable root.');
   let readBytes = 0;
+  const objects = new Map();
   async function readObject(id, type) {
     requireManifest(digest(id), 'Invalid portable object digest.');
-    const file = await files.get(objectPath(id));
-    requireManifest(file, `Missing portable ${type} object ${id}.`);
-    readBytes += file.size;
-    if (readBytes > MAX_MANIFEST_BYTES) fail('manifest_size_limit', 'Portable project metadata exceeds the 16 MiB browser limit.');
-    const bytes = await verifyFile(file, id, 'invalid_manifest', `Portable ${type} object ${id} is damaged.`);
-    let raw;
-    try {
-      raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    } catch (cause) {
-      fail('invalid_manifest', `Portable ${type} object is unreadable.`, cause);
+    let raw = objects.get(id);
+    if (raw === undefined) {
+      const file = await files.get(objectPath(id));
+      requireManifest(file, `Missing portable ${type} object ${id}.`);
+      readBytes += file.size;
+      if (readBytes > MAX_MANIFEST_BYTES) fail('manifest_size_limit', 'Portable project metadata exceeds the 16 MiB browser limit.');
+      const bytes = await verifyFile(file, id, 'invalid_manifest', `Portable ${type} object ${id} is damaged.`);
+      try {
+        raw = strictUtf8.decode(bytes);
+      } catch (cause) {
+        fail('invalid_manifest', `Portable ${type} object is unreadable.`, cause);
+      }
+      objects.set(id, raw);
     }
     const envelope = parseJson(raw, 'invalid_manifest', `Portable ${type} object`);
     requireManifest(object(envelope) && Object.keys(envelope).length === 2 && envelope.type === type
@@ -325,13 +333,19 @@ async function portableManifest(files, root) {
     }
     reviews[id] = value;
   }
+  const inferenceIndex = catalog.idempotency_index ?? {};
+  requireManifest(object(inferenceIndex), 'Invalid inference index.');
+  for (const descriptor of Object.values(inferenceIndex)) await readObject(descriptor, 'inference');
+  const gradeLuts = catalog.grade_luts_v1 ?? [];
+  requireManifest(Array.isArray(gradeLuts) && gradeLuts.length <= 128 && gradeLuts.every(digest)
+    && new Set(gradeLuts).size === gradeLuts.length, 'Invalid grade LUT index.');
   const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings, reviews };
   const manifest = validateManifest({ ...fields, revisions });
   const manifestText = `${JSON.stringify(fields).slice(0, -1)},"revisions":{${revisionText.join(',')}}}`;
   if (new TextEncoder().encode(manifestText).byteLength > MAX_MANIFEST_BYTES) {
     fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');
   }
-  return { manifest, manifestText, storage };
+  return { manifest, manifestText, storage, objects, gradeLuts };
 }
 
 async function readSourceFile(file, expected) {
@@ -541,6 +555,170 @@ function recentFolder(indexedDB, { projectId, handle } = {}) {
   }).catch(() => undefined);
 }
 
+function managedError(error) {
+  if (error instanceof ProjectAccessError || error?.name === 'AbortError') return error;
+  if (error?.name === 'QuotaExceededError') {
+    return new ProjectAccessError('storage_quota', 'Browser storage is full. The previous project is still available.', { cause: error });
+  }
+  return new ProjectAccessError('storage_unavailable', 'Browser project storage is unavailable.', { cause: error });
+}
+
+function managedTransaction(indexedDB, mode, action, signal) {
+  signal?.throwIfAborted();
+  if (!indexedDB) fail('storage_unavailable', 'Browser project storage is unavailable.');
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(MANAGED_DATABASE, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(MANAGED_FILES);
+    open.onerror = () => reject(managedError(open.error));
+    open.onsuccess = () => {
+      const db = open.result;
+      let tx;
+      try {
+        signal?.throwIfAborted();
+        tx = db.transaction(MANAGED_FILES, mode, { durability: 'strict' });
+      } catch (error) {
+        db.close();
+        reject(managedError(error));
+        return;
+      }
+      let result;
+      let failure;
+      const abort = () => {
+        try { tx.abort(); } catch { /* The transaction has finished. */ }
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      const close = () => {
+        signal?.removeEventListener('abort', abort);
+        db.close();
+      };
+      tx.oncomplete = () => { close(); resolve(result); };
+      tx.onabort = () => { close(); reject(managedError(failure ?? signal?.reason ?? tx.error)); };
+      const run = (callback) => {
+        try {
+          signal?.throwIfAborted();
+          callback();
+        } catch (error) {
+          failure = error;
+          abort();
+        }
+      };
+      run(() => action(tx.objectStore(MANAGED_FILES), run, (value) => { result = value; }));
+    };
+  });
+}
+
+function managedRead(indexedDB, key) {
+  return managedTransaction(indexedDB, 'readonly', (store, run, result) => {
+    const request = store.get(key);
+    request.onsuccess = () => run(() => result(request.result));
+  });
+}
+
+function managedFiles(indexedDB, projectId, name) {
+  return {
+    mode: 'managed',
+    name,
+    projectId,
+    async get(path) {
+      const bytes = await managedRead(indexedDB, [projectId, path]);
+      return bytes == null ? null : new File([bytes], path.split('/').at(-1), { lastModified: 0 });
+    },
+  };
+}
+
+async function snapshotEntries(files, record, source) {
+  if (record.storage.mode === 'linked') {
+    fail('linked_source', 'Bundle linked originals with quanta backup before importing an editable copy.');
+  }
+  if (!source?.file) throw source?.error ?? new ProjectAccessError('source_unavailable', 'The project original is missing.');
+  const entries = new Map([[MANIFEST, new Blob([record.raw])]]);
+  for (const [id, raw] of record.objects) entries.set(objectPath(id), new Blob([raw]));
+  await readSourceFile(source.file, source.digest);
+  entries.set(objectPath(source.digest), source.file);
+  for (const { kind } of Object.values(record.manifest.masks)) {
+    if (kind.type !== 'raster') continue;
+    const path = objectPath(kind.digest);
+    if (entries.has(path)) continue;
+    const file = await files.get(path);
+    if (!file) fail('blob_missing', `Dependency blob ${kind.digest} is missing.`);
+    checkSize(file, MAX_ASSET_BYTES, 'dependency_size_limit', 'This dependency exceeds the browser input limit.');
+    if (file.size !== kind.width * kind.height) fail('invalid_mask_data', 'Raster coverage is the wrong size.');
+    await verifyFile(file, kind.digest, 'blob_digest_mismatch', `Dependency blob ${kind.digest} is damaged.`);
+    entries.set(path, file);
+  }
+  for (const id of record.gradeLuts) {
+    const path = objectPath(id);
+    const file = await files.get(path);
+    if (!file) fail('blob_missing', `Grade LUT ${id} is missing.`);
+    if (file.size !== GRADE_LUT_BYTES) fail('invalid_artifact', 'The grade LUT has an invalid byte count.');
+    await verifyFile(file, id, 'blob_digest_mismatch', `Grade LUT ${id} is damaged.`);
+    entries.set(path, file);
+  }
+  return entries;
+}
+
+function folderWriteError(error) {
+  if (error instanceof ProjectAccessError || error?.name === 'AbortError') return error;
+  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
+    return new ProjectAccessError('permission_denied', 'Write access to the destination folder is unavailable.', { cause: error });
+  }
+  if (error?.name === 'NoModificationAllowedError' || error?.name === 'TypeMismatchError') {
+    return new ProjectAccessError('destination_conflict', 'The destination is already in use.', { cause: error });
+  }
+  if (error?.name === 'QuotaExceededError') {
+    return new ProjectAccessError('storage_quota', 'The destination does not have enough space for the project.', { cause: error });
+  }
+  return new ProjectAccessError('write_failed', 'Could not publish the project to the selected folder.', { cause: error });
+}
+
+async function checkFolderWriteAccess(directory) {
+  if (directory.queryPermission && await directory.queryPermission(WRITE) !== 'granted') {
+    fail('permission_denied', 'Write access to the destination folder is unavailable. Choose it again to resume the export.');
+  }
+}
+
+async function existingFile(directory, name) {
+  try {
+    return await (await directory.getFileHandle(name)).getFile();
+  } catch (error) {
+    if (error.name === 'NotFoundError') return null;
+    throw error;
+  }
+}
+
+async function stageFolderFile(root, path, contents, signal) {
+  signal?.throwIfAborted();
+  await checkFolderWriteAccess(root);
+  const parts = pathParts(path);
+  let directory = root;
+  for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part, { create: true });
+  const name = parts.at(-1);
+  const handle = await directory.getFileHandle(name, { create: true });
+  const writer = await handle.createWritable({ mode: 'exclusive', keepExistingData: false });
+  let closed = false;
+  try {
+    const existing = await handle.getFile();
+    if (existing.size) {
+      if (path === MANIFEST) fail('destination_conflict', 'A project already exists at the destination. Choose a different folder.');
+      if (existing.size !== contents.size) fail('destination_conflict', `The existing object ${name} has different contents.`);
+      await verifyFile(existing, name, 'destination_conflict', `The existing object ${name} has different contents.`);
+      return;
+    }
+    await writer.write(contents);
+    signal?.throwIfAborted();
+    await checkFolderWriteAccess(root);
+    if ((await handle.getFile()).size) fail('destination_conflict', `The destination file ${name} changed during export.`);
+    await writer.close();
+    closed = true;
+    const stored = await handle.getFile();
+    if (stored.size !== contents.size) fail('destination_checksum', `The written file ${name} is incomplete.`);
+    const expected = path === MANIFEST ? await sha256(await contents.arrayBuffer()) : name;
+    await verifyFile(stored, expected, 'destination_checksum', `The written file ${name} is damaged.`);
+  } finally {
+    if (!closed) await writer.abort().catch(() => {});
+  }
+}
+
 export class ProjectStorage {
   #files = null;
   #project = null;
@@ -649,7 +827,7 @@ export class ProjectStorage {
         const prior = selectedSource && selected ? selectedSource
           : same && files === this.#files ? this.#verified : null;
         const source = await verifiedSource(files, manifest, storage, prior, selected);
-        if (files.mode === 'live' && await readManifest(files) !== raw) {
+        if (files.mode !== 'snapshot' && await readManifest(files) !== raw) {
           fail('document_changed', 'The project changed while it was being read.');
         }
         if (generation !== this.#generation) return this.#project;
@@ -661,6 +839,7 @@ export class ProjectStorage {
           key: same ? previous.key : `project-${++nextProjectKey}`,
           mode: files.mode,
           name: files.name,
+          publication: { root: raw, objects: record.objects, gradeLuts: record.gradeLuts },
           manifest,
           manifestText,
           readerScope: files === this.#files ? previous?.readerScope : Symbol(),
@@ -682,7 +861,7 @@ export class ProjectStorage {
         const error = accessError(cause, 'read_failed', 'Could not read the project.');
         if (generation !== this.#generation) return this.#project;
         const retryable = ['document_changed', 'document_not_found', 'invalid_manifest', 'read_failed'];
-        if (files.mode === 'live' && attempt < 2 && retryable.includes(error.code)) {
+        if (files.mode !== 'snapshot' && attempt < 2 && retryable.includes(error.code)) {
           await new Promise((resolve) => setTimeout(resolve, 45 * (attempt + 1)));
           continue;
         }
@@ -739,6 +918,152 @@ export class ProjectStorage {
       }
       return project;
     });
+  }
+
+  async restoreManaged() {
+    if (this.#files || this.#reviewTarget || this.#selecting) return this.#project;
+    const generation = this.#generation;
+    const recent = await managedRead(this.#indexedDB, MANAGED_RECENT).catch(() => null);
+    if (!recent || generation !== this.#generation) return this.#project;
+    return this.#select((selected) => this.#load(managedFiles(this.#indexedDB, recent.id, recent.name), selected));
+  }
+
+  async #writeManaged(name, root, files, expectedRoot, signal) {
+    const { project_id: id, generation } = parseJson(root, 'invalid_manifest', 'The project manifest');
+    requireManifest(digest(id) && Number.isSafeInteger(generation) && generation > 0, 'Invalid portable root.');
+    const checkRoot = (value) => {
+      if ((value ?? null) !== expectedRoot) {
+        fail('document_changed', 'The project changed in another tab. Refresh the project and retry.');
+      }
+    };
+    checkRoot(await managedRead(this.#indexedDB, [id, MANIFEST]));
+    // Some WebKit storage hosts reject Blob values. Keep verified, immutable bytes and
+    // stage each object independently so a large original need not be copied twice at once.
+    for (const [path, file] of files) {
+      if (path === MANIFEST) continue;
+      signal?.throwIfAborted();
+      const bytes = await file.arrayBuffer();
+      await managedTransaction(this.#indexedDB, 'readwrite', (store) => store.put(bytes, [id, path]), signal);
+    }
+    await managedTransaction(this.#indexedDB, 'readwrite', (store, run) => {
+      const request = store.get([id, MANIFEST]);
+      request.onsuccess = () => run(() => {
+        checkRoot(request.result);
+        store.put(root, [id, MANIFEST]);
+        store.put({ id, name }, MANAGED_RECENT);
+      });
+    }, signal);
+    const location = this.#files?.projectId === id ? this.#files : managedFiles(this.#indexedDB, id, name);
+    return this.#select((selected) => this.#load(location, selected));
+  }
+
+  async commitManaged(name, publication, { source, coverage, project, signal } = {}) {
+    signal?.throwIfAborted();
+    if (project && (this.#project?.key !== project.key || project.mode !== 'managed')) {
+      fail('document_changed', 'The editable project is no longer open.');
+    }
+    const { root, objects, grade_luts: gradeLuts = {} } = publication;
+    const current = project ? JSON.parse(project.publication.root) : null;
+    const parsed = parseJson(root, 'invalid_manifest', 'The project manifest');
+    requireManifest(parsed.generation === (current?.generation ?? 0) + 1
+      && (!current || current.project_id === parsed.project_id), 'Unexpected publication generation.');
+    const staged = new Map();
+    for (const [id, raw] of Object.entries(objects)) {
+      requireManifest(digest(id) && typeof raw === 'string', 'Invalid staged object.');
+      staged.set(objectPath(id), new Blob([raw]));
+    }
+    const stagedReader = { get: async (path) => staged.get(path) ?? null };
+    const record = await portableManifest(stagedReader, parsed);
+    const sourceId = record.manifest.source.identity.digest;
+    if (source) {
+      await readSourceFile(source, sourceId);
+      staged.set(objectPath(sourceId), source);
+    } else if (!current) fail('source_unavailable', 'The new project must include the original photograph.');
+    if (coverage) {
+      const raster = Object.values(record.manifest.masks).find(({ kind }) => kind.type === 'raster' && kind.digest === coverage.digest);
+      requireManifest(raster && coverage.bytes.byteLength === raster.kind.width * raster.kind.height, 'Invalid staged coverage.');
+      if (await sha256(coverage.bytes) !== coverage.digest) fail('blob_digest_mismatch', 'The new raster coverage is damaged.');
+      staged.set(objectPath(coverage.digest), new Blob([coverage.bytes]));
+    }
+    for (const id of record.gradeLuts) {
+      if (project?.publication.gradeLuts.includes(id)) continue;
+      const encoded = gradeLuts[id];
+      requireManifest(typeof encoded === 'string' && encoded.length === Math.ceil(GRADE_LUT_BYTES / 3) * 4,
+        'The staged grade LUT is missing or truncated.');
+      const bytes = Uint8Array.fromBase64?.(encoded) ?? Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
+      requireManifest(bytes.byteLength === GRADE_LUT_BYTES && await sha256(bytes) === id, 'The staged grade LUT is damaged.');
+      staged.set(objectPath(id), new Blob([bytes]));
+    }
+    // Immutable objects from the pinned publication already survived a verified read.
+    if (project) for (const id of project.publication.objects.keys()) staged.delete(objectPath(id));
+    for (const { kind } of Object.values(record.manifest.masks)) {
+      if (kind.type === 'raster' && !staged.has(objectPath(kind.digest))
+          && !Object.values(project?.manifest.masks ?? {}).some(({ kind: prior }) => prior.type === 'raster' && prior.digest === kind.digest)) {
+        fail('blob_missing', `Dependency blob ${kind.digest} is missing from the publication.`);
+      }
+    }
+    if (project && this.#project?.key !== project.key) fail('document_changed', 'The editable project is no longer open.');
+    return this.#writeManaged(name, root, staged, project?.publication.root ?? null, signal);
+  }
+
+  async makeEditable({ signal } = {}) {
+    const project = this.#project;
+    if (!project || project.mode === 'managed') return project;
+    const staged = await this.portableEntries();
+    signal?.throwIfAborted();
+    if (project !== this.#project) fail('document_changed', 'The project changed while it was being copied.');
+    const id = project.manifest.project_id;
+    const existing = await managedRead(this.#indexedDB, [id, MANIFEST]);
+    if (existing != null && existing !== project.publication.root) {
+      fail('document_changed', 'A different version of this project is already stored in this browser.');
+    }
+    return this.#writeManaged(project.name, project.publication.root, staged, existing ?? null, signal);
+  }
+
+  async importArchive(name, entries) {
+    const files = { name, mode: 'snapshot', get: async (path) => entries.get(path) ?? null };
+    return this.#select((generation) => this.#load(files, generation));
+  }
+
+  async portableEntries() {
+    if (!this.#manifestRecord || !this.#files) fail('document_not_found', 'Open a project first.');
+    return snapshotEntries(this.#files, this.#manifestRecord, this.#verified);
+  }
+
+  async exportToFolder(name, { signal } = {}) {
+    if (!this.#pickDirectory) fail('folder_unsupported', 'Export a project archive in this browser.');
+    if (typeof name !== 'string' || pathParts(name)?.length !== 1 || !name.endsWith('.quanta')) {
+      fail('invalid_destination', 'The destination must name a .quanta folder.');
+    }
+    const project = this.#project;
+    if (!project || !this.#manifestRecord || !this.#files) fail('document_not_found', 'Open a project first.');
+    const files = this.#files;
+    const record = this.#manifestRecord;
+    const verified = this.#verified;
+    try {
+      signal?.throwIfAborted();
+      const parent = await this.#pickDirectory(WRITE);
+      await checkFolderWriteAccess(parent);
+      signal?.throwIfAborted();
+      const entries = await snapshotEntries(files, record, verified);
+      if (this.#project?.key !== project.key) fail('document_changed', 'The open project changed during export.');
+      const publish = async () => {
+        signal?.throwIfAborted();
+        const directory = await parent.getDirectoryHandle(name, { create: true });
+        if ((await existingFile(directory, MANIFEST))?.size) {
+          fail('destination_conflict', 'A project already exists at the destination. Choose a different folder.');
+        }
+        for (const [path, contents] of entries) {
+          if (path !== MANIFEST) await stageFolderFile(directory, path, contents, signal);
+        }
+        await stageFolderFile(directory, MANIFEST, entries.get(MANIFEST), signal);
+      };
+      if (globalThis.navigator?.locks) await navigator.locks.request(`quanta-project-export-${name}`, { signal }, publish);
+      else await publish();
+      return { name, head: record.manifest.head };
+    } catch (error) {
+      throw folderWriteError(error);
+    }
   }
 
   async reconnect() {
@@ -830,9 +1155,9 @@ export class ProjectStorage {
   }
 
   refresh() {
-    if (this.#files?.mode !== 'live' || this.#selecting
+    if (!this.#files || this.#files.mode === 'snapshot' || this.#selecting
       || (this.#reviewTarget && this.#project.manifest.project_id !== this.#reviewTarget.projectId)
-      || this.#reconnectHandle !== this.#files.handle) return Promise.resolve(this.#project);
+      || (this.#files.mode === 'live' && this.#reconnectHandle !== this.#files.handle)) return Promise.resolve(this.#project);
     if (this.#refreshing?.generation === this.#generation) return this.#refreshing.promise;
     const run = { generation: this.#generation };
     run.promise = this.#load(this.#files, run.generation).finally(() => {

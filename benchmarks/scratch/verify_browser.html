@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Quanta scratch graph test</title>
+<output id="result">pending</output>
+<script type="module">
+import * as ort from './ort/ort.wasm.min.mjs';
+const result = document.querySelector('#result');
+try {
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.wasmPaths = new URL('./ort/', location.href).href;
+  const [graph, input, reference] = await Promise.all(
+    ['scratch-unet.onnx', 'input.f32le', 'confidence.f32le'].map(async name => {
+      const response = await fetch('./model/' + name)
+      if (!response.ok) throw new Error('Download failed for ' + name);
+      return response.arrayBuffer();
+    }),
+  );
+  const binary = new Float32Array(input);
+  const gold = new Float32Array(reference);
+  const loadStarted = performance.now();
+  const session = await ort.InferenceSession.create(graph, { executionProviders: ['wasm'] });
+  const loadMs = performance.now() - loadStarted;
+  const runStarted = performance.now();
+  const { confidence } = await session.run({ srgb: new ort.Tensor('float32', binary, [1, 3, 128, 128]) });
+  const runMs = performance.now() - runStarted;
+  let maxAbsoluteError = 0;
+  if (confidence.data.length !== gold.length) throw new Error('Incorrect tensor size');
+  for (let i = 0; i < gold.length; i++) {
+    const error = Math.abs(confidence.data[i] - gold[i]);
+    if (!Number.isFinite(error) || error > 1e-5 + 1e-4 * Math.abs(gold[i])) throw new Error('Incorrect output value');
+    maxAbsoluteError = Math.max(maxAbsoluteError, error);
+  }
+  await session.release();
+  result.textContent = JSON.stringify({ ok: true, crossOriginIsolated, threads: 1, maxAbsoluteError, loadMs, runMs });
+} catch (exception) {
+  result.textContent = JSON.stringify({ ok: false, error: exception.message });
+}
+</script>

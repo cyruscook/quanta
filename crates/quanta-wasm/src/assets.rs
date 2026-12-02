@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quanta_core::{
-    Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe, ResolvedPlan, Revision,
-    operation_masks, retouch_sample_revision,
+    ADAPTIVE_GRADE_LUT_BYTES, Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe,
+    ResolvedPlan, Revision, adaptive_grade_lut, operation_masks, retouch_sample_revision,
 };
 use quanta_render::{
     REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, REPAIR_SCRATCH_BYTES_PER_PIXEL,
@@ -66,7 +66,8 @@ impl Manifest {
 pub(super) struct Dependencies<'a> {
     manifest: &'a Manifest,
     fingerprint: String,
-    icc_digest: Option<&'a str>,
+    profile_digests: Vec<&'a str>,
+    resident_source_bytes: u64,
     pub recipes: BTreeMap<String, Recipe>,
     pub rasters: BTreeMap<String, u64>,
     mask_pins: BTreeMap<String, MaskPins>,
@@ -88,11 +89,16 @@ struct MaskPins {
 }
 
 impl<'a> Dependencies<'a> {
-    pub fn new(manifest: &'a Manifest, icc_digest: Option<&'a str>) -> Self {
+    pub fn new(
+        manifest: &'a Manifest,
+        profile_digests: Vec<&'a str>,
+        resident_source_bytes: u64,
+    ) -> Self {
         Self {
             manifest,
             fingerprint: manifest.source.identity.fingerprint(),
-            icc_digest,
+            profile_digests,
+            resident_source_bytes,
             recipes: BTreeMap::new(),
             rasters: BTreeMap::new(),
             mask_pins: BTreeMap::new(),
@@ -122,10 +128,20 @@ impl<'a> Dependencies<'a> {
             );
         }
         let recipe = &self.manifest.verified_revision(id)?.recipe;
-        if let Some(profile) = self.icc_digest {
+        for profile in &self.profile_digests {
             require_pin(recipe, id, profile)?;
         }
         for node in &recipe.operations {
+            if let Some(digest) = adaptive_grade_lut(node) {
+                if !valid_digest(digest) {
+                    return Err(Error::new("invalid_digest", "Invalid grade LUT digest")
+                        .node(&node.id)
+                        .field("lut"));
+                }
+                require_pin(recipe, id, digest).map_err(|error| error.node(&node.id))?;
+                self.rasters
+                    .insert(digest.to_owned(), ADAPTIVE_GRADE_LUT_BYTES as u64);
+            }
             for mask in operation_masks(node) {
                 self.add_mask(mask, depth + 1)?;
                 let pins = &self.mask_pins[mask];
@@ -165,6 +181,11 @@ impl<'a> Dependencies<'a> {
                 _ => 0,
             };
             self.scratch_bytes_per_pixel = self.scratch_bytes_per_pixel.max(scratch);
+        }
+        if self.rasters.len() > MAX_RASTER_DEPENDENCIES {
+            return Err(
+                memory_limit("The revision exceeds the browser dependency limit").field("revision"),
+            );
         }
         self.active_revisions.remove(id);
         self.recipes.insert(id.to_owned(), recipe.clone());
@@ -295,10 +316,10 @@ impl<'a> Dependencies<'a> {
     ) -> QResult<u64> {
         let raster_bytes: u64 = self.rasters.values().sum();
         let source_pixels = u64::from(plan.source_grid.width) * u64::from(plan.source_grid.height);
-        let resident = raster_bytes
+        let resident = self.resident_source_bytes
+            + raster_bytes
             + source_pixels
-                * (16
-                    + self.retouch.len() as u64 * 16
+                * (self.retouch.len() as u64 * 16
                     + (self.luminance.len() as u64 + self.selection_planes) * 4);
         let geometry = &plan.geometry;
         let geometry_peak = if geometry.explicit_map && !coverage_only {

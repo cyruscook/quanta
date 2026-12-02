@@ -27,10 +27,10 @@ export function readProject(folder) {
   return new ProjectStorage({ pickDirectory: async () => handle(folder), indexedDB: null }).openFolder();
 }
 
-export function cli(binary, command, input) {
+export function cli(binary, command, input, env = process.env) {
   try {
     return JSON.parse(execFileSync(binary, [command, '--json', '-'], {
-      input: JSON.stringify(input), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
+      input: JSON.stringify(input), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env,
     }));
   } catch (error) {
     throw new Error(`Native ${command} failed: ${error.stderr || error.stdout || error.message}`, { cause: error });

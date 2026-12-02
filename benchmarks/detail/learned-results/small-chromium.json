@@ -1,0 +1,57 @@
+{
+  "chromium": "156.0.8078.79",
+  "onnxruntimeWeb": "1.24.3",
+  "threads": 1,
+  "unexpectedRequests": [],
+  "results": [
+    {
+      "fixture": "skin",
+      "initMs": 1754.4000000001397,
+      "firstMs": 100.19999999995343,
+      "repeatMs": 44.4000000001397,
+      "maxAbs": 1.1920928955078125e-7,
+      "maxRoundedCodeDifference": 0,
+      "tiles": {
+        "maxAbs": 0,
+        "ms": 74.10000000009313
+      }
+    }
+  ],
+  "processes": [
+    {
+      "type": "browser",
+      "cpuSeconds": 0.9,
+      "peakRssKibLinux": 222804
+    },
+    {
+      "type": "renderer",
+      "cpuSeconds": 0.02,
+      "peakRssKibLinux": 34740
+    },
+    {
+      "type": "renderer",
+      "cpuSeconds": 0.79,
+      "peakRssKibLinux": 166876
+    },
+    {
+      "type": "renderer",
+      "cpuSeconds": 0.75,
+      "peakRssKibLinux": 93140
+    },
+    {
+      "type": "GPU",
+      "cpuSeconds": 0.12,
+      "peakRssKibLinux": 47476
+    },
+    {
+      "type": "network.mojom.NetworkService",
+      "cpuSeconds": 0.09,
+      "peakRssKibLinux": 63880
+    },
+    {
+      "type": "storage.mojom.StorageService",
+      "cpuSeconds": 0.01,
+      "peakRssKibLinux": 23056
+    }
+  ]
+}

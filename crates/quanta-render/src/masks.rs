@@ -16,6 +16,10 @@ pub struct MaskResources<'a> {
 
 pub trait RasterSource: Sync {
     fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>>;
+
+    fn adaptive_grade_lut(&self, _digest: &str) -> Option<&[u8]> {
+        None
+    }
 }
 
 impl RasterSource for BTreeMap<String, Vec<f32>> {

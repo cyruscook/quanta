@@ -1652,6 +1652,47 @@
               }
             ]
           },
+          "GradePackAvailability": {
+            "properties": {
+              "bytes": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "revision": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/GradePackStatus"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "status",
+              "bytes",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "GradePackStatus": {
+            "enum": [
+              "installed",
+              "downloadable",
+              "missing",
+              "incompatible"
+            ],
+            "type": "string"
+          },
           "GridSpace": {
             "enum": [
               "source",
@@ -2967,6 +3008,12 @@
               }
             ]
           },
+          "model_packs": {
+            "items": {
+              "$ref": "#/$defs/GradePackAvailability"
+            },
+            "type": "array"
+          },
           "models": {
             "items": {
               "$ref": "#/$defs/Model"
@@ -3060,7 +3107,8 @@
               "pale_sky_deeper_foliage",
               "correct_local_color_cast",
               "dodge_and_burn",
-              "refine_detail"
+              "refine_detail",
+              "adaptive_photographic_grade"
             ],
             "type": "string"
           }
@@ -3365,7 +3413,8 @@
               "pale_sky_deeper_foliage",
               "correct_local_color_cast",
               "dodge_and_burn",
-              "refine_detail"
+              "refine_detail",
+              "adaptive_photographic_grade"
             ],
             "type": "string"
           },
@@ -5080,6 +5129,354 @@
           "metadata"
         ],
         "title": "ExportResult",
+        "type": "object"
+      }
+    },
+    "grade": {
+      "description": "Predict a color grade from a developed thumbnail and retain its LUT in an unsaved candidate.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "id": {
+            "description": "ID of the editable adaptive_grade operation in the new candidate.",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mask": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "string"
+          },
+          "strength": {
+            "default": 0.45,
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "id"
+        ],
+        "title": "GradeRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_grade",
+      "output_schema": {
+        "$defs": {
+          "Alpha": {
+            "enum": [
+              "none",
+              "straight",
+              "premultiplied"
+            ],
+            "type": "string"
+          },
+          "Baseline": {
+            "properties": {
+              "view": {
+                "type": "string"
+              },
+              "working_space": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "working_space",
+              "view"
+            ],
+            "type": "object"
+          },
+          "GradeReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "candidate": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "graph_sha256": {
+                "type": "string"
+              },
+              "input_revision": {
+                "type": "string"
+              },
+              "input_sha256": {
+                "type": "string"
+              },
+              "lut_sha256": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "model_revision": {
+                "type": "string"
+              },
+              "pack_manifest_sha256": {
+                "type": "string"
+              },
+              "preprocessing": {
+                "type": "string"
+              },
+              "runtime": {
+                "type": "string"
+              },
+              "source_fingerprint": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "model",
+              "model_revision",
+              "pack_manifest_sha256",
+              "graph_sha256",
+              "runtime",
+              "preprocessing",
+              "source_fingerprint",
+              "input_revision",
+              "frame",
+              "input_sha256",
+              "lut_sha256",
+              "candidate"
+            ],
+            "type": "object"
+          },
+          "InputDomain": {
+            "enum": [
+              "display_referred",
+              "scene_linear",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "Interpretation": {
+            "properties": {
+              "alpha": {
+                "$ref": "#/$defs/Alpha"
+              },
+              "bit_depth": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "decoder": {
+                "type": "string"
+              },
+              "domain": {
+                "$ref": "#/$defs/InputDomain"
+              },
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "orientation": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "domain",
+              "width",
+              "height",
+              "orientation",
+              "bit_depth",
+              "profile",
+              "transfer",
+              "alpha",
+              "decoder"
+            ],
+            "type": "object"
+          },
+          "Node": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
+                "type": "string"
+              },
+              "mask": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "params": {
+                "additionalProperties": true,
+                "default": {},
+                "type": "object"
+              },
+              "type": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "version",
+              "params"
+            ],
+            "type": "object"
+          },
+          "Recipe": {
+            "properties": {
+              "baseline": {
+                "$ref": "#/$defs/Baseline"
+              },
+              "dependencies": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "operations": {
+                "description": "Editable operation nodes in recipe order.",
+                "items": {
+                  "$ref": "#/$defs/Node"
+                },
+                "type": "array"
+              },
+              "renderer_version": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/SourceIdentity"
+              }
+            },
+            "required": [
+              "source",
+              "baseline",
+              "renderer_version",
+              "operations",
+              "dependencies"
+            ],
+            "type": "object"
+          },
+          "Revision": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recipe": {
+                "$ref": "#/$defs/Recipe"
+              },
+              "recipe_digest": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "parent",
+              "recipe",
+              "recipe_digest"
+            ],
+            "type": "object"
+          },
+          "SourceIdentity": {
+            "properties": {
+              "digest": {
+                "type": "string"
+              },
+              "interpretation": {
+                "$ref": "#/$defs/Interpretation"
+              },
+              "plane": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "digest",
+              "plane",
+              "interpretation"
+            ],
+            "type": "object"
+          },
+          "Transfer": {
+            "enum": [
+              "srgb",
+              "linear"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "inference": {
+            "$ref": "#/$defs/GradeReceipt"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "inference"
+        ],
+        "title": "GradeResult",
         "type": "object"
       }
     },
@@ -8062,6 +8459,47 @@
               }
             ]
           },
+          "GradePackAvailability": {
+            "properties": {
+              "bytes": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "revision": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/GradePackStatus"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "status",
+              "bytes",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "GradePackStatus": {
+            "enum": [
+              "installed",
+              "downloadable",
+              "missing",
+              "incompatible"
+            ],
+            "type": "string"
+          },
           "GridSpace": {
             "enum": [
               "source",
@@ -9376,6 +9814,12 @@
                 "type": "null"
               }
             ]
+          },
+          "model_packs": {
+            "items": {
+              "$ref": "#/$defs/GradePackAvailability"
+            },
+            "type": "array"
           },
           "models": {
             "items": {
@@ -13672,9 +14116,178 @@
         }
       ],
       "title": "Even the tone of a blemish"
+    },
+    {
+      "description": "Use the adaptive grade pack on a developed display-referred photograph. Review skin tones, neutrals, saturated colors and clipped highlights at both strengths. Assign a retained subject mask to the grade node when the background needs to keep its original color.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$graded_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "adaptive_photo_grade",
+                "params": {
+                  "strength": 0.225
+                }
+              }
+            ]
+          },
+          "captures": {
+            "half_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$half_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step"
+      },
+      "intent": "adaptive_photographic_grade",
+      "operation": {
+        "description": "Apply a retained adaptive sRGB lookup table with editable strength and an optional mask.",
+        "domains": [
+          "display_referred"
+        ],
+        "neighborhood": "point on the full-resolution source grid",
+        "parameters": [
+          {
+            "name": "lut",
+            "required": true,
+            "type": "text",
+            "units": "SHA-256 digest of the retained grade LUT"
+          },
+          {
+            "default": 0.65,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "strength",
+            "required": false,
+            "type": "number",
+            "units": "blend fraction"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          }
+        ],
+        "stage": "light",
+        "supports_mask": true,
+        "type": "adaptive_grade",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "id": "adaptive_photo_grade",
+            "revision": "$base_revision",
+            "strength": 0.45
+          },
+          "captures": {
+            "graded_revision": "/revision/id"
+          },
+          "command": "grade"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$graded_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Try a grade fitted to the photograph"
     }
   ],
   "operations": [
+    {
+      "description": "Apply a retained adaptive sRGB lookup table with editable strength and an optional mask.",
+      "domains": [
+        "display_referred"
+      ],
+      "neighborhood": "point on the full-resolution source grid",
+      "parameters": [
+        {
+          "name": "lut",
+          "required": true,
+          "type": "text",
+          "units": "SHA-256 digest of the retained grade LUT"
+        },
+        {
+          "default": 0.65,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "strength",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        }
+      ],
+      "stage": "light",
+      "supports_mask": true,
+      "type": "adaptive_grade",
+      "version": 1
+    },
     {
       "description": "Remap black and white levels to zero and one in working RGB without clipping.",
       "domains": [

@@ -49,7 +49,7 @@ pub(crate) fn apply(
 // Propagate a conservative absolute channel bound so that skipping pixels cannot
 // hide a nonfinite result from an operation outside the requested region.
 pub(crate) fn regional_bound(node: &Node, bound: f64) -> QResult<Option<f64>> {
-    if node.mask.is_some() || node.kind == "tone_equalizer" {
+    if node.mask.is_some() || matches!(node.kind.as_str(), "tone_equalizer" | "adaptive_grade") {
         return Ok(None);
     }
     let high = if node.kind == "exposure" {

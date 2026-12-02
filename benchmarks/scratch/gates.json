@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "matching": {
+    "proposal_iou_min": 0.15,
+    "endpoint_tolerance_native_pixels": 3,
+    "paired_rgb_absolute_threshold": 18,
+    "component_area_min_pixels": 5
+  },
+  "quality": {
+    "annotated_test_precision_min": 0.65,
+    "annotated_test_recall_min": 0.55,
+    "annotated_test_false_proposals_per_megapixel_max": 10,
+    "paired_test_precision_min": 0.65,
+    "paired_test_recall_min": 0.55,
+    "paired_test_false_proposals_per_megapixel_max": 10,
+    "manual_test_endpoint_miss_fraction_max": 0.25,
+    "hard_negative_test_proposals_per_megapixel_max_per_original": 5,
+    "clean_restored_scan_proposals_per_megapixel_max": 5
+  },
+  "proposal_thresholds_for_development": [0.35, 0.5, 0.65, 0.8, 0.9, 0.95]
+}

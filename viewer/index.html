@@ -22,6 +22,14 @@
       <button id="open-folder" type="button" hidden>Open folder</button>
       <button id="import-snapshot" type="button" hidden>Import snapshot</button>
       <button id="refresh" type="button" hidden>Refresh</button>
+      <button id="new-project" type="button" hidden>New project</button>
+      <button id="edit-copy" type="button" hidden>Make editable copy</button>
+      <button id="save-project" type="button" class="primary" hidden>Save revision</button>
+      <button id="download-project" type="button" hidden>Export project</button>
+      <button id="export-folder" type="button" hidden>Export to folder</button>
+      <button id="cancel-folder-export" type="button" hidden>Cancel folder export</button>
+      <button id="install-model" type="button" hidden>Install model pack</button>
+      <a id="download-model" class="button-link" rel="noopener noreferrer" hidden>Download grade pack</a>
       <button id="show-export" type="button" hidden>Export image</button>
       <button id="show-help" type="button" aria-label="Viewer help" class="icon-button">?</button>
     </div>
@@ -29,6 +37,9 @@
 
   <input id="snapshot-input" type="file" webkitdirectory multiple hidden>
   <input id="linked-source-input" type="file" hidden>
+  <input id="new-project-input" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,image/jpeg,image/png,image/tiff" hidden>
+  <input id="archive-input" type="file" accept=".zip,application/zip" hidden>
+  <input id="model-input" type="file" multiple accept=".zip,.json,.onnx" hidden>
 
   <div class="notice" id="notice" hidden>
     <span id="notice-message" role="alert"></span>
@@ -45,11 +56,16 @@
       <h1 id="welcome-title">Review a photograph</h1>
       <p id="welcome-description">Open a local .quanta project to compare the saved photograph with its retained revisions.</p>
       <div class="welcome-actions">
-        <button id="welcome-open" class="primary" type="button">Open folder</button>
+        <button id="welcome-new" class="primary" type="button">Import photograph</button>
+        <button id="welcome-open" type="button">Open folder</button>
         <button id="welcome-import" type="button">Import snapshot</button>
+        <button id="welcome-archive" type="button">Open project archive</button>
+        <button id="welcome-model" type="button" hidden>Install model pack</button>
+        <a id="welcome-download-model" class="button-link" rel="noopener noreferrer" hidden>Download grade pack</a>
       </div>
-      <p class="welcome-footnote" id="welcome-footnote">Quanta Viewer reads your project on this device. Edits and saves happen in your existing agent conversation.</p>
+      <p class="welcome-footnote" id="welcome-footnote">Browser projects are saved on this device. Export a project archive to keep a portable copy.</p>
     </section>
+    <p class="welcome-footnote"><a href="./THIRD-PARTY.html">Third-party notices</a></p>
     <span class="build build-welcome" id="version-welcome"></span>
   </main>
 
@@ -174,6 +190,8 @@
             <option value="white">White</option><option value="black">Black</option>
           </select>
         </label>
+        <button id="show-selection" type="button" aria-haspopup="dialog" hidden>Select subject…</button>
+        <button id="show-grade" type="button" aria-haspopup="dialog" hidden>Suggest grade…</button>
         <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>
         <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
         <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
@@ -285,7 +303,7 @@
     <h3>Color viewing</h3>
     <p>For critical color work, use a calibrated, profiled display. Keep room lighting stable, avoid glare and turn off screen tinting while judging color.</p>
     <h3>Snapshot import</h3>
-    <p>Select a copied <code>.quanta</code> folder. Reimport it to see changes made after you opened it.</p>
+    <p>Open a copied <code>.quanta</code> folder or a project archive exported by the viewer. Make an editable copy to save changes in browser storage.</p>
     <h3>Remove an object</h3>
     <p>Choose Remove on a rendered revision to mark the target and optional donors, protection and continuation lines. Add a donor region to assign specific donors to part of the target. Copy the request to your agent, then compare the resulting candidate with its parent.</p>
     <p>To refine a removal, trace on the parent and give your agent the existing Remove node ID from Changes.</p>
@@ -336,6 +354,41 @@
       <label class="visually-hidden" for="export-request">Agent export request</label>
       <textarea id="export-request" rows="6" readonly hidden></textarea>
     </form>
+  </dialog>
+  <dialog id="selection-dialog" aria-labelledby="selection-heading">
+    <header class="dialog-heading">
+      <h2 id="selection-heading">Select subject</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </header>
+    <div class="remove-tools">
+      <label>Click mode <select id="selection-mode">
+        <option value="include">Include</option>
+        <option value="exclude">Exclude</option>
+      </select></label>
+      <button id="selection-undo" type="button" disabled>Undo point</button>
+      <button id="selection-preview" type="button" disabled>Preview mask</button>
+    </div>
+    <div class="selection-stage">
+      <canvas id="selection-canvas" tabindex="0" aria-label="Place selection points on the photograph" aria-describedby="selection-instructions"></canvas>
+    </div>
+    <p id="selection-instructions">Click to place an include or exclude point. Use the arrow keys and Space to place points with the keyboard.</p>
+    <p id="selection-status" role="status"></p>
+    <form id="selection-form" class="remove-actions">
+      <label>Exposure (EV) <input id="selection-exposure" type="number" min="-6" max="6" value="0.35" step="any" required></label>
+      <button id="selection-apply" type="submit" class="primary" disabled>Apply masked exposure</button>
+    </form>
+  </dialog>
+  <dialog id="grade-dialog" aria-labelledby="grade-heading">
+    <header class="dialog-heading">
+      <h2 id="grade-heading">Suggest grade</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </header>
+    <form id="grade-form" class="remove-actions">
+      <label>Strength <input id="grade-strength" type="number" min="0" max="1" value="0.45" step="any" required></label>
+      <label>Mask <select id="grade-mask"></select></label>
+      <button id="grade-submit" class="primary" type="submit">Create candidate</button>
+    </form>
+    <p id="grade-status" role="status"></p>
   </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-revision">
     <header class="dialog-heading">

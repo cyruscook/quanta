@@ -3,5 +3,10 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 site=${1:-$root/dist/viewer}
 binary=${2:-$root/target/debug/quanta}
+mcp=${3:-$(dirname "$binary")/quanta-mcp}
 node "$root/tests/viewer/raster-parity.mjs" "$site" "$binary"
-exec node "$root/tests/viewer/browser.mjs" "$site" "$binary"
+node "$root/tests/viewer/browser.mjs" "$site" "$binary"
+node "$root/tests/viewer/authoring.mjs" "$site" "$binary" "$mcp"
+if [[ -n ${QUANTA_TEST_GRADE_PACK_DIR:-} ]]; then
+  node "$root/tests/viewer/model-grade.mjs" "$site" "$binary" "$mcp"
+fi

@@ -9,17 +9,73 @@ assets=$(cd "$1" && pwd)
 version=$2
 binary="quanta-$version-$3"
 source="quanta-$version-source"
+viewer="quanta-$version-viewer.zip"
+grade="quanta-adaptive-grade-1.zip"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-(cd "$assets" && shasum -a 256 -c "$binary.tar.gz.sha256" "$source.tar.gz.sha256")
+(cd "$assets" && shasum -a 256 -c "$binary.tar.gz.sha256" "$source.tar.gz.sha256" "$viewer.sha256" "$grade.sha256")
 tar -xzf "$assets/$binary.tar.gz" -C "$stage"
 tar -xzf "$assets/$source.tar.gz" -C "$stage"
 cmp "$assets/$source.tar.gz" "$stage/$binary/$source.tar.gz"
 test "$("$stage/$binary/quanta" --version)" = "quanta $version"
 test -s "$stage/$source/skills/quanta/SKILL.md"
 diff -r "$stage/$source/skills/quanta" "$stage/$binary/skills/quanta"
+python3 - "$assets/$viewer" "$assets/$grade" "$stage/$source" "$stage/$binary" "$version" <<'PYCODE'
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+from zipfile import ZIP_STORED, ZipFile
+
+viewer, grade, source, binary = map(Path, sys.argv[1:5])
+version = sys.argv[5]
+commit = (source / "packaging/source-commit").read_text().strip()
+assert commit == os.environ.get("GITHUB_SHA", commit)
+pack_path = source / "packaging/model-packs/quanta-adaptive-grade"
+with ZipFile(grade) as archive:
+    members = archive.infolist()
+    assert {m.filename for m in members} == {"manifest.json", "grade.onnx", "LICENSE", "README.md"}
+    assert len(members) == 4 and all(m.compress_type == ZIP_STORED for m in members)
+    for member in members:
+        expected = (pack_path / member.filename).read_bytes()
+        assert archive.read(member) == expected
+        assert (binary / "offline-packs/quanta-adaptive-grade" / member.filename).read_bytes() == expected
+
+with ZipFile(viewer) as archive:
+    stamp = json.loads(archive.read("viewer/version.json"))
+    assert stamp == {"version": version, "commit": commit, "channel": "release"}
+    registry = json.loads(archive.read("viewer/models/runtime.json"))
+    [grade_pack] = registry["packs"]
+    manifest = (pack_path / "manifest.json").read_bytes()
+    assert grade_pack["digest"] == hashlib.sha256(manifest).hexdigest()
+    assert grade_pack["manifest"] == json.loads(manifest)
+    repo = os.environ.get("GITHUB_REPOSITORY", "cyruscook/quanta")
+    assert grade_pack["download_url"] == f"https://github.com/{repo}/releases/download/v{version}/{grade.name}"
+    runtime_lock = json.loads((source / "packaging/model-packs/onnxruntime-web-1.23.2.json").read_text())
+    runtime_digests = {asset["name"]: asset["sha256"] for asset in runtime_lock["assets"]}
+    assert registry["runtime"]["digests"] == runtime_digests
+    for name, digest in runtime_digests.items():
+        assert hashlib.sha256(archive.read(f"viewer/models/{name}")).hexdigest() == digest
+    for name in ("LICENSE", "ThirdPartyNotices.txt"):
+        assert archive.read(f"viewer/models/{name}") == (
+            source / "packaging/model-packs/onnxruntime-web-1.23.2" / name).read_bytes()
+    for name in ("rawler-LGPL-2.1.txt", "lensfun-calibration-CC-BY-SA-3.0.txt"):
+        assert archive.read(f"viewer/{name}") == (source / "packaging/licenses" / name).read_bytes()
+    assert archive.read("viewer/THIRD-PARTY.html")
+    assert not any(name.endswith(".onnx") for name in archive.namelist())
+PYCODE
 cd "$stage/$source"
 scripts/smoke-install "$stage/$binary" "$PWD"
+mkdir -p "$stage/packs/quanta-adaptive-grade"
+cp -R "$stage/$binary/offline-packs/quanta-adaptive-grade" "$stage/packs/quanta-adaptive-grade/1"
+case "$3" in
+  linux-x86_64) library=libonnxruntime.so.1.23.2 ;;
+  macos-arm64) library=libonnxruntime.1.23.2.dylib ;;
+esac
+QUANTA_MODEL_PACKS_DIR="$stage/packs" QUANTA_ONNXRUNTIME_LIBRARY="$stage/$binary/runtime/$library" \
+  python3 benchmarks/grade-depth-style/native_grade_transport.py --packaged \
+    "$stage/$binary/quanta" "$stage/$binary/quanta-mcp" "$stage/grade-smoke"
 export CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="$stage/target"
 cargo build --workspace --frozen

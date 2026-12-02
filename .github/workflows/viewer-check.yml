@@ -15,41 +15,45 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install the pinned WebAssembly tools
-        run: |
-          rustup target add wasm32-unknown-unknown
-          name=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
-          cd "$RUNNER_TEMP"
-          curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$name.tar.gz" \
-            --output "$name.tar.gz"
-          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $name.tar.gz" | sha256sum -c
-          tar -xzf "$name.tar.gz" "$name/wasm-bindgen"
-          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hosted-qualification-viewer
+          path: dist/viewer
+      - name: Verify the candidate viewer commit
+        run: jq --exit-status --arg commit "$GITHUB_SHA" '.commit == $commit' dist/viewer/version.json
       - name: Install the browser test tools
+        run: npm ci --prefix tests/viewer
+      - name: Prepare the Linux browsers
         run: |
-          npm ci --prefix tests/viewer
-          tests/viewer/node_modules/.bin/playwright install --with-deps chrome msedge firefox webkit
-      - name: Build tagged application and native fixture tools
+          browsers=(firefox webkit)
+          # Playwright reinstalls these channels if explicitly requested, even on hosted images.
+          [[ -x /opt/google/chrome/chrome ]] || browsers+=(chrome)
+          [[ -x /opt/microsoft/msedge/msedge ]] || browsers+=(msedge)
+          tests/viewer/node_modules/.bin/playwright install --with-deps "${browsers[@]}"
+          /opt/google/chrome/chrome --version
+          /opt/microsoft/msedge/msedge --version
+      - name: Stage pinned local inference runtimes and graph
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [[ $GITHUB_REF_TYPE == tag ]]; then
-            export QUANTA_VIEWER_TAG="$GITHUB_REF_NAME"
-          fi
-          scripts/build-viewer
-          cargo build --release --locked -p quanta-cli
+          scripts/stage-model-runtime linux-x86_64 "$RUNNER_TEMP/ort-native"
+          pack=packaging/model-packs/quanta-adaptive-grade
+          mkdir -p dist "$RUNNER_TEMP/packs/quanta-adaptive-grade/1"
+          zip -q -X -0 -j dist/quanta-adaptive-grade-1.zip "$pack"/{manifest.json,grade.onnx,LICENSE,README.md}
+          (cd dist && sha256sum quanta-adaptive-grade-1.zip > quanta-adaptive-grade-1.zip.sha256)
+          cp "$pack"/{manifest.json,grade.onnx} "$RUNNER_TEMP/packs/quanta-adaptive-grade/1/"
+          {
+            echo "QUANTA_TEST_GRADE_PACK_DIR=$GITHUB_WORKSPACE/$pack"
+            echo "QUANTA_TEST_GRADE_PACK_ZIP=$GITHUB_WORKSPACE/dist/quanta-adaptive-grade-1.zip"
+            echo "QUANTA_MODEL_PACKS_DIR=$RUNNER_TEMP/packs"
+            echo "QUANTA_ONNXRUNTIME_LIBRARY=$RUNNER_TEMP/ort-native/libonnxruntime.so.1.23.2"
+          } >> "$GITHUB_ENV"
+      - name: Build native fixture tools
+        run: cargo build --release --locked -p quanta-cli -p quanta-mcp
       - name: Verify project storage and worker behavior
         run: node --test tests/viewer/*.test.mjs
       - name: Smoke test under the GitHub Pages project path
         env:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
         run: scripts/check-viewer-browser dist/viewer target/release/quanta
-      - name: Upload the viewer for native Safari tests
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: safari-viewer
-          path: dist/viewer
-          if-no-files-found: error
       - name: Package the tested viewer for the draft release
         if: github.ref_type == 'tag'
         run: |
@@ -57,6 +61,7 @@ jobs:
           package="quanta-${GITHUB_REF_NAME#v}-viewer.zip"
           zip -q -X -r "$package" viewer
           unzip -t "$package"
+          sha256sum -c quanta-adaptive-grade-1.zip.sha256
           sha256sum "$package" > "$package.sha256"
       - name: Upload the draft viewer downloads
         if: github.ref_type == 'tag'
@@ -67,4 +72,5 @@ jobs:
           path: |
             dist/quanta-*-viewer.zip
             dist/quanta-*-viewer.zip.sha256
+            dist/quanta-adaptive-grade-1.zip*
           if-no-files-found: error

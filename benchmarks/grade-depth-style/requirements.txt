@@ -1,0 +1,9 @@
+# Python 3.12. The PyTorch index supplies the CPU-only wheel on Linux x86_64.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.7.1+cpu
+numpy==2.3.5
+pillow==13.0.0
+onnx==1.18.0
+onnxruntime==1.22.0
+protobuf==7.36.2
+ai-edge-litert==1.4.0

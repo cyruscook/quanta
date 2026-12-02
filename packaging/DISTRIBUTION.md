@@ -24,9 +24,9 @@ git tag -a "$tag" "$commit" -m "Quanta $version"
 git push origin "refs/tags/$tag"
 ```
 
-The tag workflow runs the optimized acceptance suite, builds the static viewer and tests it in the browser under `/quanta/`. It then builds the vendored archive from that commit. It attaches the source and Linux archives and the tested viewer ZIP with their checksums to the draft. The Apple Silicon runner builds from the same source download and attaches the macOS archive and checksum. Clean runners on both platforms download their draft assets, test the installed CLI and MCP server, rebuild offline and exercise library replacement.
+The tag workflow runs the optimized acceptance suite, builds the static viewer and tests it in the browser under `/quanta/`. It then builds the vendored archive from that commit. It attaches the source and Linux archives, the tested viewer ZIP and the browser-installable grade pack ZIP with their checksums to the draft. The Apple Silicon runner builds from the same source download and attaches the macOS archive and checksum. Clean runners on both platforms download their draft assets, check the viewer and grade ZIP against the vendored source, test the installed CLI and MCP server, rebuild offline and exercise library replacement.
 
-Find the workflow run for the exact tag and commit, then watch it with `gh run watch RUN_ID --exit-status`. Once it succeeds, verify that the draft includes the source archive, both platform archives and the viewer ZIP with their SHA-256 sidecars. Publish the draft from an authenticated local session with `gh release edit "$tag" --verify-tag --draft=false --latest`.
+Find the workflow run for the exact tag and commit, then watch it with `gh run watch RUN_ID --exit-status`. Once it succeeds, verify that the draft includes the source archive, both platform archives, the viewer ZIP and the grade pack ZIP with their SHA-256 sidecars. Publish the draft from an authenticated local session with `gh release edit "$tag" --verify-tag --draft=false --latest`.
 
 ```sh
 gh run list --workflow check.yml --branch "$tag" --commit "$commit" --event push
@@ -54,3 +54,11 @@ Each platform archive carries both executables, the complete corresponding vendo
 The clean-install check imports a RAW photograph and creates a review through the CLI, removes the import file, and moves the project. It then reopens the project, reads the review and renders through MCP, and verifies the CLI export. [Compatibility](../docs/compatibility.md)
 
 The release gate runs cargo-audit against the locked dependency graph, records the advisory database revision, and fails on known vulnerabilities. The Quanta 6 audit reports two informational warnings. Chrono 0.4.45, a dependency of rawler 0.8.0, is unmaintained. SHA-2 0.11.2, a dependency of rmcp 3.12.0, is yanked. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
+
+## Offline adaptive grade pack
+
+The native distribution contains the CPU runtime and an offline copy of the Apache-2.0 adaptive grade pack. To install the pack, create a local directory for model packs and copy the contents of `offline-packs/quanta-adaptive-grade` into `quanta-adaptive-grade/1/` beneath it. Set `QUANTA_MODEL_PACKS_DIR` to the parent of `quanta-adaptive-grade`. Set `QUANTA_ONNXRUNTIME_LIBRARY` to the absolute path of `runtime/libonnxruntime.so.1.23.2` on Linux or `runtime/libonnxruntime.1.23.2.dylib` on macOS. Start the CLI or stdio MCP process with those variables. Each inference verifies the 2,377,934-byte graph against the built-in manifest. A saved grade retains its table in the project and can be rendered with inference disabled.
+
+To install the browser pack, select the release ZIP through **Install model pack**. The viewer validates the manifest and graph before making the pack available.
+
+The source archive contains the same native libraries and the single-thread browser runtime in `packaging/runtime/`. For an offline browser build, set `QUANTA_ORT_DIST` to the absolute path of `packaging/runtime/web`. Install the pinned Rust toolchain, wasm32 target and matching wasm-bindgen CLI before disconnecting.

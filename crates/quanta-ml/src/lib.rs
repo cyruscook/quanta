@@ -4,9 +4,24 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod cpu_point;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-onnx"))]
+mod onnx_cpu;
+mod pack;
+#[cfg(not(target_arch = "wasm32"))]
 mod sam_worker;
+mod segment;
 pub use cpu_point::{CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2};
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-onnx"))]
+pub use onnx_cpu::{load_pack_files, open_cpu_session, run_cpu_f32};
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-onnx"))]
+pub use ort::session::Session as CpuSession;
+pub use pack::{
+    ModelPackAsset, ModelPackLimits, ModelPackManifest, ModelPackStatus, ModelPackUpstream,
+    verify_pack,
+};
+#[cfg(not(target_arch = "wasm32"))]
 pub use sam_worker::{Worker, WorkerPool};
+pub use segment::{SegmentPrompt, segment_rgb8};
 
 pub const MODEL_ID: &str = "sam3.1";
 pub const MODEL_REVISION: &str = "daa63191845a41281374e725f4c9e51c7a824460";
@@ -65,12 +80,14 @@ fn validate_frame(
     Ok(pixels)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn unavailable(error: impl ToString) -> Error {
     Error::new("model_unavailable", error.to_string())
         .field("model")
         .detail("model", MODEL_ID)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn failure(error: impl ToString) -> Error {
     Error::new("inference_failed", error.to_string()).detail("model", MODEL_ID)
 }

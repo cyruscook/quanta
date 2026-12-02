@@ -14,12 +14,20 @@ concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  viewer-build:
+    uses: ./.github/workflows/viewer-build.yml
+
   viewer:
+    needs: viewer-build
     uses: ./.github/workflows/viewer-check.yml
 
   safari-viewer:
-    needs: viewer
+    needs: viewer-build
     uses: ./.github/workflows/safari-viewer.yml
+
+  windows-viewer:
+    needs: viewer-build
+    uses: ./.github/workflows/windows-viewer.yml
 
   reference:
     runs-on: ubuntu-24.04
@@ -57,7 +65,7 @@ jobs:
 
   release-assets:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [reference, viewer, safari-viewer]
+    needs: [reference, viewer, safari-viewer, windows-viewer]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -88,6 +96,9 @@ jobs:
           viewer="quanta-$version-viewer.zip"
           sha256sum -c "$viewer.sha256"
           gh release upload "$GITHUB_REF_NAME" "$viewer" "$viewer.sha256" --clobber
+          pack=quanta-adaptive-grade-1.zip
+          sha256sum -c "$pack.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$pack" "$pack.sha256" --clobber
 
   apple-silicon:
     runs-on: macos-15
@@ -153,5 +164,6 @@ jobs:
           destination="$RUNNER_TEMP/release"
           version="${GITHUB_REF_NAME#v}"
           gh release download "$GITHUB_REF_NAME" --dir "$destination" \
-            --pattern "quanta-$version-source.tar.gz*" --pattern "quanta-$version-$PLATFORM.tar.gz*"
+            --pattern "quanta-$version-source.tar.gz*" --pattern "quanta-$version-$PLATFORM.tar.gz*" \
+            --pattern "quanta-$version-viewer.zip*" --pattern "quanta-adaptive-grade-1.zip*"
           scripts/verify-distribution "$destination" "$version" "$PLATFORM"

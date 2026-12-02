@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+tag=${1:?Usage: scripts/check-live-portable-grade TAG COMMIT [REPORT_DIRECTORY]}
+commit=${2:?Pass the exact merged commit named by the release tag.}
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $commit =~ ^[0-9a-f]{40}$ ]]
+if [[ ! -d $root/tests/viewer/node_modules/playwright ]]; then
+  printf 'Install Playwright with npm ci --prefix %s/tests/viewer\n' "$root" >&2
+  exit 1
+fi
+version=${tag#v}
+output=${3:-$root/target/qualification/live-$version}
+mkdir -p "$output"
+output=$(cd "$output" && pwd)
+repo=cyruscook/quanta
+case "$(uname -s)/$(uname -m)" in
+  Linux/x86_64) platform=linux-x86_64; library=libonnxruntime.so.1.23.2 ;;
+  Darwin/arm64) platform=macos-arm64; library=libonnxruntime.1.23.2.dylib ;;
+  *) echo "No native Quanta release package for this host." >&2; exit 1 ;;
+esac
+native=quanta-$version-$platform
+pack=quanta-adaptive-grade-1.zip
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+
+if [[ -n ${QUANTA_VERIFY_LOCAL_ASSETS:-} ]]; then
+  site=${QUANTA_VERIFY_LOCAL_SITE:?Set a local viewer directory with local test assets.}
+  for name in "$native.tar.gz" "$pack"; do
+    cp "$QUANTA_VERIFY_LOCAL_ASSETS/$name" "$QUANTA_VERIFY_LOCAL_ASSETS/$name.sha256" "$stage/"
+  done
+else
+  site=https://cyruscook.github.io/quanta/
+  test "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = false
+  test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$commit"
+  gh release download "$tag" --repo "$repo" --dir "$stage" \
+    --pattern "$native.tar.gz" --pattern "$native.tar.gz.sha256" \
+    --pattern "$pack" --pattern "$pack.sha256"
+fi
+
+(
+  cd "$stage"
+  for name in "$native.tar.gz" "$pack"; do
+    expected=$(awk 'NR == 1 { print $1 }' "$name.sha256")
+    [[ $expected =~ ^[0-9a-f]{64}$ ]]
+    actual=$(shasum -a 256 "$name")
+    test "${actual%% *}" = "$expected"
+    printf '%s\n' "$actual"
+  done
+) | tee "$output/downloads.sha256"
+tar -xzf "$stage/$native.tar.gz" -C "$stage"
+pack_dir="$stage/grade-pack"
+mkdir "$pack_dir"
+unzip -q "$stage/$pack" -d "$pack_dir"
+test "$(sed -n 's/^commit=//p' "$stage/$native/BUILDINFO")" = "$commit"
+test "$("$stage/$native/quanta" --version)" = "quanta $version"
+for asset in manifest.json grade.onnx LICENSE README.md; do
+  cmp "$pack_dir/$asset" "$stage/$native/offline-packs/quanta-adaptive-grade/$asset"
+done
+mkdir -p "$stage/installed-packs/quanta-adaptive-grade/1"
+cp "$pack_dir"/{manifest.json,grade.onnx} "$stage/installed-packs/quanta-adaptive-grade/1/"
+
+QUANTA_MODEL_PACKS_DIR="$stage/installed-packs" QUANTA_ONNXRUNTIME_LIBRARY="$stage/$native/runtime/$library" \
+  node "$root/tests/viewer/live-grade.mjs" "$tag" "$commit" "$site" "$stage/$native" "$pack_dir" "$stage/$pack" "$output"
+printf 'Verification report %s\n' "$output/live-grade.json"

@@ -1,9 +1,17 @@
-use std::{collections::BTreeMap, fmt, str::FromStr, sync::LazyLock};
+#[cfg(feature = "native")]
+use std::collections::BTreeMap;
+use std::{fmt, str::FromStr, sync::LazyLock};
 
-use quanta_core::{Error, InputDomain, Result, available_operations};
+use quanta_core::{Error, Result};
+#[cfg(feature = "native")]
+use quanta_core::{InputDomain, available_operations};
+#[cfg(feature = "native")]
 use schemars::{JsonSchema, generate::SchemaSettings};
-use serde_json::{Map, Value, json};
+#[cfg(feature = "native")]
+use serde_json::json;
+use serde_json::{Map, Value};
 
+#[cfg(feature = "native")]
 use crate::{ReviewWaitRequest, ReviewWaitResult, requests::*, results::*};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -14,6 +22,7 @@ pub enum Command {
     Apply,
     Mask,
     Segment,
+    Grade,
     Render,
     Measure,
     NeutralPatch,
@@ -32,13 +41,14 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Open,
         Self::Describe,
         Self::Discover,
         Self::Apply,
         Self::Mask,
         Self::Segment,
+        Self::Grade,
         Self::Render,
         Self::Measure,
         Self::NeutralPatch,
@@ -64,6 +74,7 @@ impl Command {
             Self::Apply => "apply",
             Self::Mask => "mask",
             Self::Segment => "segment",
+            Self::Grade => "grade",
             Self::Render => "render",
             Self::Measure => "measure",
             Self::NeutralPatch => "neutral-patch",
@@ -102,6 +113,9 @@ impl Command {
             }
             Self::Mask => "Create or combine masks in a previously rendered frame.",
             Self::Segment => "Run an installed segmentation model with explicit prompts.",
+            Self::Grade => {
+                "Predict a color grade from a developed thumbnail and retain its LUT in an unsaved candidate."
+            }
             Self::Render => "Render a named revision and return pixels as a preview artifact.",
             Self::Measure => "Measure capture, working, or output samples of a named revision.",
             Self::NeutralPatch => {
@@ -138,12 +152,14 @@ impl Command {
         self.schema().clone()
     }
 
+    #[cfg(feature = "native")]
     pub fn output_schema(self) -> Map<String, Value> {
         static SCHEMAS: LazyLock<[Map<String, Value>; Command::ALL.len()]> =
             LazyLock::new(|| Command::ALL.map(Command::build_output_schema));
         SCHEMAS[self as usize].clone()
     }
 
+    #[cfg(feature = "native")]
     pub fn catalog() -> Value {
         let commands = Self::ALL
             .into_iter()
@@ -177,7 +193,20 @@ impl Command {
         })
     }
 
-    pub(crate) fn require_known_fields(self, request: &Value) -> Result<()> {
+    #[cfg(not(feature = "native"))]
+    pub fn output_schema(self) -> Map<String, Value> {
+        catalog_snapshot()["commands"][self.name()]["output_schema"]
+            .as_object()
+            .expect("command output schema")
+            .clone()
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub fn catalog() -> Value {
+        catalog_snapshot().clone()
+    }
+
+    pub fn require_known_fields(self, request: &Value) -> Result<()> {
         if let Some(object) = request.as_object() {
             let fields = self.schema()["properties"]
                 .as_object()
@@ -195,12 +224,21 @@ impl Command {
         Ok(())
     }
 
+    #[cfg(feature = "native")]
     fn schema(self) -> &'static Map<String, Value> {
         static SCHEMAS: LazyLock<[Map<String, Value>; Command::ALL.len()]> =
             LazyLock::new(|| Command::ALL.map(Command::build_schema));
         &SCHEMAS[self as usize]
     }
 
+    #[cfg(not(feature = "native"))]
+    fn schema(self) -> &'static Map<String, Value> {
+        catalog_snapshot()["commands"][self.name()]["input_schema"]
+            .as_object()
+            .expect("command request schema")
+    }
+
+    #[cfg(feature = "native")]
     fn build_output_schema(self) -> Map<String, Value> {
         match self {
             Self::Open | Self::Describe => serialized_schema::<DescribeResult>(),
@@ -209,6 +247,7 @@ impl Command {
             Self::Save | Self::Label => serialized_schema::<RevisionResult>(),
             Self::Mask => serialized_schema::<MaskResult>(),
             Self::Segment => serialized_schema::<SegmentResult>(),
+            Self::Grade => serialized_schema::<crate::grade::GradeResult>(),
             Self::Render => serialized_schema::<RenderResult>(),
             Self::Measure => serialized_schema::<MeasureResult>(),
             Self::NeutralPatch => serialized_schema::<NeutralPatchResult>(),
@@ -224,6 +263,7 @@ impl Command {
         }
     }
 
+    #[cfg(feature = "native")]
     fn build_schema(self) -> Map<String, Value> {
         let schema = match self {
             Self::Open => schemars::schema_for!(OpenRequest),
@@ -232,6 +272,7 @@ impl Command {
             Self::Apply => schemars::schema_for!(ApplyRequest),
             Self::Mask => schemars::schema_for!(MaskRequest),
             Self::Segment => schemars::schema_for!(SegmentRequest),
+            Self::Grade => schemars::schema_for!(crate::grade::GradeRequest),
             Self::Render => schemars::schema_for!(RenderRequest),
             Self::Measure => schemars::schema_for!(MeasureRequest),
             Self::NeutralPatch => schemars::schema_for!(NeutralPatchRequest),
@@ -262,6 +303,7 @@ impl Command {
         schema
     }
 
+    #[cfg(feature = "native")]
     fn accepts_linked_source(self) -> bool {
         matches!(
             self,
@@ -282,6 +324,16 @@ impl Command {
     }
 }
 
+#[cfg(not(feature = "native"))]
+fn catalog_snapshot() -> &'static Value {
+    static CATALOG: LazyLock<Value> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../schemas/v3/commands.json"))
+            .expect("generated command catalog")
+    });
+    &CATALOG
+}
+
+#[cfg(feature = "native")]
 fn serialized_schema<T: JsonSchema>() -> Map<String, Value> {
     let schema = SchemaSettings::draft2020_12()
         .for_serialize()

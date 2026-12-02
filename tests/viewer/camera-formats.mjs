@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { basename, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, firefox } from 'playwright';
+import { cli, digest } from './projects.mjs';
+
+const [viewerDirectory, cliPath] = process.argv.slice(2);
+assert.ok(viewerDirectory && cliPath, 'Pass the packaged viewer directory and the native CLI');
+const site = resolve(viewerDirectory);
+const binary = resolve(cliPath);
+const repository = fileURLToPath(new URL('../../', import.meta.url));
+const fixtures = join(repository, 'tests/fixtures');
+const raw = JSON.parse(await readFile(join(fixtures, 'raw/manifest.json')));
+const tiff = JSON.parse(await readFile(join(fixtures, 'linear-tiff/cases.json')));
+const requested = process.env.QUANTA_BROWSER_CAMERA_FILES?.split(',');
+const sources = [
+  ...raw.cases.filter(item => !item.cache_only).map(item => ({
+    ...item, source: join(fixtures, 'raw', item.file),
+  })),
+  ...tiff.cases.map(item => ({
+    ...item, source: join(fixtures, 'linear-tiff', item.file),
+    interpretation: tiff.request.interpretation,
+  })),
+];
+const cache = process.env.QUANTA_RAW_CACHE;
+if (cache) {
+  for (const item of raw.cases.filter(item => item.cache_only && item.expected && /\.(cr2|dng)$/iu.test(item.file))) {
+    const source = join(resolve(cache), item.file);
+    try {
+      await access(source);
+      sources.push({ ...item, source });
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+}
+const cases = requested ? sources.filter(({ file }) => requested.includes(file)) : sources;
+if (requested) assert.deepEqual(cases.map(({ file }) => file).sort(), [...requested].sort());
+
+const types = {
+  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
+  '.json': 'application/json', '.wasm': 'application/wasm',
+};
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url, 'http://127.0.0.1').pathname;
+  const name = /^\/quanta\/(|[\w.-]+|wasm\/[\w.-]+)$/u.exec(path)?.[1];
+  if (request.method !== 'GET' || name === undefined) return response.writeHead(404).end();
+  try {
+    const file = join(site, name || 'index.html');
+    const bytes = await readFile(file);
+    response.writeHead(200, { 'Content-Type': types[extname(file)] }).end(bytes);
+  } catch {
+    response.writeHead(404).end();
+  }
+}).listen(0, '127.0.0.1');
+await once(server, 'listening');
+
+const url = `http://127.0.0.1:${server.address().port}/quanta/`;
+const temporary = await mkdtemp(join(tmpdir(), 'quanta-browser-camera-'));
+const engines = (process.env.QUANTA_BROWSER_CAMERA_ENGINES ?? 'chromium').split(',');
+const report = [];
+
+function applyInput(document, base_revision) {
+  return {
+    document, base_revision,
+    edits: [{ action: 'insert', node: { id: 'camera-exposure', type: 'exposure', version: 1, params: { ev: 0.35 } } }],
+  };
+}
+
+async function run(page, command, request) {
+  const result = await page.evaluate(({ command, request }) => new Promise((finish, reject) => {
+    const port = window.quanta.connect();
+    const timer = setTimeout(() => {
+      port.close();
+      reject(new Error(`Browser ${command} timed out`));
+    }, 120_000);
+    port.onmessage = ({ data }) => {
+      if (data.type === 'progress') return;
+      clearTimeout(timer);
+      port.postMessage({ type: 'close', id: 'close' });
+      port.close();
+      if (data.files?.image) window.cameraImage = data.files.image;
+      if (data.files?.project) window.cameraProject = data.files.project;
+      finish({ type: data.type, result: data.result, error: data.error });
+    };
+    const files = command === 'open' ? { source: document.querySelector('#camera-test-source').files[0] } : {};
+    port.postMessage({ version: 3, id: 'camera', command, request, files });
+  }), { command, request });
+  assert.equal(result.type, 'result', `Browser ${command}: ${JSON.stringify(result.error)}`);
+  return result.result;
+}
+
+try {
+  for (const engine of engines) {
+    assert.ok(['chromium', 'firefox'].includes(engine), `Unsupported camera test engine: ${engine}`);
+    const executablePath = process.env.QUANTA_CHROMIUM_EXECUTABLE;
+    const browser = engine === 'firefox' ? await firefox.launch()
+      : await chromium.launch(executablePath ? { executablePath } : undefined);
+    try {
+      for (const item of cases) {
+        const { file, source, interpretation, expected } = item;
+        assert.equal(digest(await readFile(source)), item.sha256, file);
+        const directory = join(temporary, engine, file);
+        await mkdir(directory, { recursive: true });
+        const nativeDocument = join(directory, 'native.quanta');
+        const options = interpretation ? { interpretation } : {};
+        const native = cli(binary, 'open', { document: nativeDocument, source, ...options });
+        const context = await browser.newContext();
+        try {
+          const page = await context.newPage();
+          await page.goto(url);
+          await page.waitForFunction(() => window.quanta?.connect);
+          await page.evaluate(() => {
+            const input = document.createElement('input');
+            input.id = 'camera-test-source';
+            input.type = 'file';
+            input.hidden = true;
+            document.body.append(input);
+          });
+          await page.locator('#camera-test-source').setInputFiles(source);
+          const opened = await run(page, 'open', { document: file, source: basename(source), ...options });
+          assert.deepEqual(opened.source, native.source, file);
+          assert.equal(opened.head, native.head, file);
+          if (expected) assert.equal(opened.source.metadata.raw.mode, expected.mode, file);
+
+          const settings = { long_edge: 320, targets: ['receipt'] };
+          const frame = await run(page, 'render', { document: opened.document, revision: opened.head, ...settings });
+          const nativeFrame = cli(binary, 'render', { document: nativeDocument, revision: native.head, ...settings });
+          assert.deepEqual(frame.frame, nativeFrame.frame, file);
+          assert.equal(frame.pixel_digest, nativeFrame.pixel_digest, file);
+          const candidate = await run(page, 'apply', applyInput(opened.document, opened.head));
+          const nativeCandidate = cli(binary, 'apply', applyInput(nativeDocument, native.head));
+          assert.equal(candidate.revision.id, nativeCandidate.revision.id, file);
+          await run(page, 'save', { document: opened.document, revision: candidate.revision.id, expected_head: opened.head });
+
+          const browserOutput = await run(page, 'export', {
+            document: opened.document, revision: candidate.revision.id,
+            destination: 'developed.tiff', format: 'tiff', bit_depth: 16,
+          });
+          const nativeOutputPath = join(directory, 'native.tiff');
+          const nativeOutput = cli(binary, 'export', {
+            document: nativeDocument, revision: nativeCandidate.revision.id,
+            destination: nativeOutputPath, format: 'tiff', bit_depth: 16,
+          });
+          assert.deepEqual([browserOutput.width, browserOutput.height], [nativeOutput.width, nativeOutput.height], file);
+          assert.equal(browserOutput.digest, nativeOutput.digest, file);
+
+          if (!item.cache_only) {
+            const saved = await run(page, 'backup', { document: opened.document, destination: 'portable.quanta' });
+            assert.equal(saved.head, candidate.revision.id, file);
+            const zipPath = join(directory, 'project.zip');
+            const zip = await page.evaluate(async () => Array.from(new Uint8Array(await window.cameraProject.arrayBuffer())));
+            await writeFile(zipPath, Buffer.from(zip));
+            const exported = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' }).split('\n');
+            const root = exported.find(name => name.endsWith('/manifest.json'));
+            assert.ok(root, 'The portable archive has no project root');
+            execFileSync('unzip', ['-q', zipPath, '-d', directory]);
+            const document = join(directory, root.slice(0, -'/manifest.json'.length));
+            assert.equal(cli(binary, 'open', { document }).head, candidate.revision.id, file);
+            const replay = cli(binary, 'export', {
+              document, revision: candidate.revision.id, destination: join(directory, 'replayed.tiff'),
+              format: 'tiff', bit_depth: 16,
+            });
+            assert.equal(replay.digest, browserOutput.digest, file);
+          }
+          const result = { engine, browserVersion: browser.version(), file, source: opened.source.identity.digest,
+            revision: candidate.revision.id, frame: frame.frame.id, pixels: frame.pixel_digest,
+            width: browserOutput.width, height: browserOutput.height, digest: browserOutput.digest };
+          report.push(result);
+          console.log(JSON.stringify(result));
+        } finally {
+          await context.close();
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+  if (process.env.QUANTA_BROWSER_CAMERA_REPORT) {
+    await writeFile(resolve(process.env.QUANTA_BROWSER_CAMERA_REPORT), JSON.stringify(report, null, 2) + '\n');
+  }
+} finally {
+  await new Promise(finish => server.close(finish));
+  await rm(temporary, { recursive: true, force: true });
+}

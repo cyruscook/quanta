@@ -162,6 +162,19 @@ impl<'a> Compiler<'a> {
                 inputs.push(input(&field, &mask));
                 immutable_pins.remove(id);
             }
+            if let Some(digest) = quanta_core::adaptive_grade_lut(node) {
+                let bytes = crate::adaptive_lut::load(&self.resources, digest, node)?;
+                quanta_core::validate_adaptive_grade_lut(bytes)?;
+                if quanta_core::sha256(bytes) != digest {
+                    return Err(Error::new(
+                        "blob_digest_mismatch",
+                        "Adaptive grade LUT digest differs",
+                    )
+                    .field("params.lut")
+                    .node(&node.id)
+                    .detail("digest", digest));
+                }
+            }
             if let Some(revision) = retouch_sample_revision(node) {
                 let sample = self.revision(revision, RetainedRole::Retouch(node))?;
                 inputs.push(input("sample_revision", &sample));

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quanta third-party notices</title>
+</head>
+<body>
+  <main>
+    <h1>Quanta third-party notices</h1>
+    <h2>RAW decoding</h2>
+    <p>The Quanta WebAssembly renderer incorporates rawler 0.8.0 under the GNU Lesser General Public
+      License version 2.1. Recipients may modify Quanta for their own use and reverse engineer it
+      for debugging modifications to the LGPL library.</p>
+    <p><a href="./rawler-LGPL-2.1.txt">GNU LGPL version 2.1</a> ·
+      <a href="https://github.com/dnglab/dnglab/tree/ae01bcb2d0f8a74f9dfbb9f7b5c7e315c8e668b7/rawler">rawler source</a></p>
+    <p>For a released viewer, obtain the complete vendored source archive and its SHA-256 sidecar
+      from the <a href="https://github.com/cyruscook/quanta/releases">same Quanta release</a>.
+      Match the archive's <code>packaging/source-commit</code> to the viewer's
+      <a href="./version.json">version and commit</a>.</p>
+    <p>To relink the viewer with a modified rawler, extract the archive and follow
+      <code>packaging/BINARY-NOTICE.md</code> through the local dependency override and
+      <code>cargo update --offline -p rawler</code>. Then run <code>scripts/build-viewer</code>
+      with the pinned toolchain, wasm32 target and matching wasm-bindgen CLI. For an offline build,
+      set <code>CARGO_NET_OFFLINE=true</code>.
+      Set <code>QUANTA_ORT_DIST</code> to the absolute path of <code>packaging/runtime/web</code>
+      if you need the optional grade runtime. The rebuilt viewer is in <code>dist/viewer</code>.</p>
+    <h2>Lensfun calibration</h2>
+    <p>The Canon EF-S calibration is adapted from Lensfun data under CC BY-SA 3.0.
+      The original coefficients, attribution and change record are in
+      <code>crates/quanta-core/calibrations/</code> in the same source archive.</p>
+    <p><a href="./lensfun-calibration-CC-BY-SA-3.0.txt">CC BY-SA 3.0 license</a></p>
+  </main>
+</body>
+</html>

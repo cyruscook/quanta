@@ -11,13 +11,17 @@ use tiff::{
 
 use crate::{
     DISPLAY_LINEAR_SRGB, DecodedImage, DecodedPixels, ExportColor, ImageInfo, LINEAR_SRGB, SRGB,
-    check_dimensions, color::output_icc, decode_error, raster::apply_icc, unsupported,
+    check_raster_dimensions, color::output_icc, decode_error, raster::apply_icc, unsupported,
 };
 
 const LEGACY_DECODER: &str = "tiff-0.11.3-rgb16-v1";
 pub(crate) const DECODER: &str = "tiff-0.11.3-rgb-strip-v2";
 
-pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedImage> {
+pub(crate) fn decode(
+    bytes: &[u8],
+    requested: Option<&str>,
+    max_pixels: u64,
+) -> QResult<DecodedImage> {
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(decode_error)?;
     if decoder.more_images() || has_any_tag(&mut decoder, &[Tag::SubIfd])? {
         return Err(Error::new(
@@ -126,7 +130,7 @@ pub(crate) fn decode(bytes: &[u8], requested: Option<&str>) -> QResult<DecodedIm
         .field("interpretation.orientation"));
     }
     let (width, height) = decoder.dimensions().map_err(decode_error)?;
-    let count = check_dimensions(width, height)?;
+    let count = check_raster_dimensions(width, height, max_pixels)?;
     let decoded_bytes = count * usize::from(samples) * usize::from(bit_depth / 8);
     let mut limits = Limits::default();
     limits.decoding_buffer_size = limits.decoding_buffer_size.max(decoded_bytes);

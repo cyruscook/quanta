@@ -1,5 +1,6 @@
 //! Shared document types, recipe identity, and operation registry.
 
+mod adaptive_grade;
 mod error;
 mod frame;
 mod geometry;
@@ -8,6 +9,10 @@ mod operations_geometry;
 mod plan;
 mod recipe;
 
+pub use adaptive_grade::{
+    ADAPTIVE_GRADE_LUT_BYTES, ADAPTIVE_GRADE_LUT_DIMENSION, adaptive_grade_lut,
+    validate_adaptive_grade_lut,
+};
 pub use error::{Error, QResult, Result};
 pub use frame::{ColorTolerance, Frame, Mask, MaskKind, MaskOperation, Rect};
 pub use geometry::{Affine, CanvasGeometry, GeometryMap, GeometryStep, GeometryTransform};

@@ -7,9 +7,17 @@ rust-version.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["camera"]
+camera = ["quanta-io/camera"]
+
 [dependencies]
+base64 = "0.22"
 quanta-core = { path = "../quanta-core" }
-quanta-io = { path = "../quanta-io", default-features = false, features = ["encoding"] }
+quanta-io = { path = "../quanta-io", default-features = false, features = ["tiff-input"] }
+quanta-ml = { path = "../quanta-ml" }
+quanta-service = { path = "../quanta-service", default-features = false }
+quanta-store = { path = "../quanta-store", default-features = false }
 quanta-render = { path = "../quanta-render", default-features = false }
 png = "=0.18.1"
 serde.workspace = true

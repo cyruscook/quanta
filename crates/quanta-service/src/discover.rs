@@ -1,65 +1,75 @@
 use std::collections::BTreeMap;
 
 use quanta_core::{RENDERER_VERSION, operation_schema, operation_schema_for_renderer};
+use quanta_store::Manifest;
+#[cfg(feature = "native")]
 use quanta_store::Store;
 use serde_json::{Value, json};
 
 use crate::{
     Command, DiscoverRequest, DiscoverResult, Error, IntentRecipe, IntentStep, PhotographicIntent,
-    Result, Service,
+    Result,
 };
 
-impl Service {
+#[cfg(feature = "native")]
+impl crate::Service {
     pub fn discover(&self, request: DiscoverRequest) -> Result<DiscoverResult> {
-        let mut recipes = intent_recipes()
-            .into_iter()
-            .filter(|recipe| request.intent.is_none_or(|intent| intent == recipe.intent))
-            .collect::<Vec<_>>();
-        let (renderer_version, revision) = if let Some(document) = request.document {
-            let manifest = Store::open(&document)?.read()?;
-            let revision =
-                manifest.revision(request.revision.as_deref().unwrap_or(&manifest.head))?;
-            recipes.retain(|recipe| {
-                (recipe.intent != PhotographicIntent::MakeSilhouette
-                    || revision.recipe.renderer_version == RENDERER_VERSION)
-                    && (recipe.intent != PhotographicIntent::RollOffHighlights
-                        || !revision
-                            .recipe
-                            .operations
-                            .iter()
-                            .any(|node| node.kind == "filmic_rgb"))
-                    && operation_schema_for_renderer(
-                        &recipe.operation.kind,
-                        recipe.operation.version,
-                        &revision.recipe.renderer_version,
-                    )
-                    .is_ok()
-                    && recipe
-                        .operation
-                        .domains
-                        .contains(&revision.recipe.source.interpretation.domain)
-            });
-            (
-                revision.recipe.renderer_version.clone(),
-                Some(revision.id.clone()),
-            )
-        } else if request.revision.is_some() {
-            return Err(
-                Error::new("invalid_request", "A revision requires a document").field("revision"),
-            );
-        } else {
-            (RENDERER_VERSION.to_owned(), None)
-        };
-
-        Ok(DiscoverResult {
-            renderer_version,
-            revision,
-            recipes,
-        })
+        let manifest = request
+            .document
+            .as_ref()
+            .map(|document| Store::open(document)?.read())
+            .transpose()?;
+        discover(manifest.as_ref(), request)
     }
 }
 
-pub(crate) fn intent_recipes() -> [IntentRecipe; 11] {
+pub fn discover(manifest: Option<&Manifest>, request: DiscoverRequest) -> Result<DiscoverResult> {
+    let mut recipes = intent_recipes()
+        .into_iter()
+        .filter(|recipe| request.intent.is_none_or(|intent| intent == recipe.intent))
+        .collect::<Vec<_>>();
+    let (renderer_version, revision) = if let Some(manifest) = manifest {
+        let revision = manifest.revision(request.revision.as_deref().unwrap_or(&manifest.head))?;
+        recipes.retain(|recipe| {
+            (recipe.intent != PhotographicIntent::MakeSilhouette
+                || revision.recipe.renderer_version == RENDERER_VERSION)
+                && (recipe.intent != PhotographicIntent::RollOffHighlights
+                    || !revision
+                        .recipe
+                        .operations
+                        .iter()
+                        .any(|node| node.kind == "filmic_rgb"))
+                && operation_schema_for_renderer(
+                    &recipe.operation.kind,
+                    recipe.operation.version,
+                    &revision.recipe.renderer_version,
+                )
+                .is_ok()
+                && recipe
+                    .operation
+                    .domains
+                    .contains(&revision.recipe.source.interpretation.domain)
+        });
+        (
+            revision.recipe.renderer_version.clone(),
+            Some(revision.id.clone()),
+        )
+    } else if request.revision.is_some() {
+        return Err(
+            Error::new("invalid_request", "A revision requires a document").field("revision"),
+        );
+    } else {
+        (RENDERER_VERSION.to_owned(), None)
+    };
+
+    Ok(DiscoverResult {
+        renderer_version,
+        revision,
+        recipes,
+    })
+}
+
+pub(crate) fn intent_recipes() -> [IntentRecipe; 12] {
     [
         warm_highlights(),
         quiet_greens(),
@@ -72,7 +82,47 @@ pub(crate) fn intent_recipes() -> [IntentRecipe; 11] {
         refine_detail(),
         repair_fine_defects(),
         even_blemish_tone(),
+        adaptive_photographic_grade(),
     ]
+}
+
+fn adaptive_photographic_grade() -> IntentRecipe {
+    IntentRecipe {
+        intent: PhotographicIntent::AdaptivePhotographicGrade,
+        title: "Try a grade fitted to the photograph",
+        description: "Use the adaptive grade pack on a developed display-referred photograph. Review skin tones, neutrals, saturated colors and clipped highlights at both strengths. Assign a retained subject mask to the grade node when the background needs to keep its original color.",
+        operation: operation_schema("adaptive_grade", 1)
+            .expect("registered adaptive grade operation"),
+        mask_type: None,
+        inputs: inputs(),
+        steps: vec![
+            step(
+                Command::Grade,
+                json!({
+                    "document": "$document", "revision": "$base_revision",
+                    "id": "adaptive_photo_grade", "strength": crate::grade::DEFAULT_STRENGTH,
+                }),
+                [("graded_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$graded_revision"),
+        ],
+        half_strength: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$graded_revision",
+                    "edits": [{
+                        "action": "set", "node_id": "adaptive_photo_grade",
+                        "params": {"strength": crate::grade::DEFAULT_STRENGTH / 2.0}
+                    }]
+                }),
+                [("half_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$half_revision"),
+        ],
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
 }
 
 fn pale_sky_deeper_foliage() -> IntentRecipe {
