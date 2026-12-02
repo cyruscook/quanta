@@ -35,6 +35,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           if [[ $GITHUB_REF_TYPE == tag ]]; then
             export QUANTA_VIEWER_TAG="$GITHUB_REF_NAME"
+          elif [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            # Exercise the release registry in the PR artifact, including its uninstalled state.
+            version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+            export QUANTA_GRADE_PACK_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/quanta-adaptive-grade-1.zip"
           fi
           scripts/build-viewer
       - name: Upload the candidate viewer
