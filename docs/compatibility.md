@@ -19,15 +19,32 @@ The same JSON request works through CLI and MCP. CLI produces one JSON reply on 
 
 `verify` can check the document without rendering or requiring an inference model. A copy retains the project ID, which lets the Viewer match a review link to its project. A revision-specific link requires a copy containing that revision. [Backup and recovery](RECOVERY.md)
 
-Native Quanta develops supported Fujifilm X-Trans RAFs from the recorded photosites, including uncompressed, lossless-compressed and lossy-compressed modes. It uses the camera crop, site-level black calibration, as-shot white balance and a camera D65 profile, with three-pass Markesteijn demosaicing. Use `describe` to inspect the recording mode and calibration. The browser can review these projects through native preview receipts.
+Native Quanta develops supported Fujifilm X-Trans RAFs from the recorded photosites, including uncompressed, lossless-compressed and lossy-compressed modes. It uses the camera crop, site-level black calibration, as-shot white balance and a camera D65 profile, with three-pass Markesteijn demosaicing. Use `describe` to inspect the recording mode and calibration. The 6.6 Viewer supports RAF review through stored native previews. RAF original development and full-resolution export require native Quanta.
 
 Quanta 6.4 chooses edge-aware demosaicing when opening a new Bayer photograph. Existing recipes without a `demosaic` node retain their bilinear reconstruction. The recipe also identifies the versions of highlight reconstruction, denoising and hue grading, so reopening an earlier edit keeps its original settings and rendering behavior. Use Quanta 6.4 or later to replay recipes that use its new operation versions or sampled and refined masks.
 
-## Browser review
+## Browser authoring and review
 
-The browser decodes JPEG and PNG originals with the shared renderer and presents an 8-bit sRGB preview. For a linked project, select the external photograph when prompted. The Viewer checks the selected file against the recorded digest. A working-memory budget covers decoded samples, raster masks, graph checkpoints and the running operation. JPEG and PNG full-resolution exports use the revision’s output geometry and remain subject to the browser’s pixel and memory limits.
+Quanta 6.6 can create an editable project in the Viewer from a local photograph. Use the Viewer controls to select a subject, preview a masked exposure, compare revisions, save the selected revision and export. The local version 3 command port supports `open`, `describe`, `discover`, `render`, `segment`, `grade`, `apply`, `save`, `export` and `backup`. The Viewer stores edits and the embedded original in IndexedDB. Open a native project or a Viewer archive and choose **Make editable copy** to edit an embedded original. For linked-project review, select the external photograph when prompted. The Viewer checks its digest against the project. [Browser commands](../viewer/AGENT.md)
+
+The 6.6 Viewer decodes JPEG, still PNG, supported TIFF, and supported Bayer and linear DNG originals. TIFF import supports one image with interleaved 8-bit or 16-bit RGB or straight-alpha RGBA in uncompressed or Deflate strips. For an untagged TIFF, supply an explicit `interpretation` in the `open` command.
+
+CR2 support covers the Canon EOS 7D full-size 14-bit Bayer mode. DNG support covers the uncompressed 16-bit Bayer and linear RGB reference modes and the verified Raspberry Pi HQ and Adobe-converted Canon EOS 5D Mark III modes. Camera compatibility depends on the recording mode. Consult the source restrictions in `describe` and the camera corpus. [RAW fixtures](../tests/fixtures/raw/manifest.json)
+
+| Viewer resource | Limit |
+| --- | --- |
+| Encoded original and decoded source | 128 MiB and 24 megapixels |
+| Live previews | 4 megapixels and 4096 pixels per edge, shown in 8-bit sRGB |
+| Full-resolution image export | 24 megapixels and 256 MiB of encoded output |
+| Portable project ZIP | 512 MiB |
+
+The Viewer checks working memory for the source, requested output, masks and render plan. Complex projects can reach that limit before reaching the pixel caps. Exports use the revision’s full output grid. JPEG exports use 8-bit sRGB. PNG and TIFF support 8-bit and 16-bit sRGB, and TIFF also supports 16-bit display-linear sRGB. Use native export if the browser reaches a source or export limit. Use **Export project** to download a ZIP containing the editable `.quanta` directory, or **Export to folder** where the browser can grant writable directory access.
 
 A qualifying native `render` writes a preview receipt for the saved revision. For a smaller review image, request `targets: ["preview"]` and set `long_edge` to 1600. The Viewer verifies the preview’s digest, dimensions and binding to the source and revision, then labels it as a stored native preview. Use `backup` with `review_revisions` to include selected previews in a snapshot.
+
+## Model-free replay
+
+The Viewer has built-in `cpu-point-v2` selection. The optional adaptive grade pack predicts a suggestion for a display-referred source. A segmentation receipt retains raster coverage, and an adaptive grade retains its lookup table. These objects travel with the editable project and support rendering and export after model removal, including retained rasters from native segmentation. Strength and mask adjustments reuse the stored table. Use Quanta 6.6 or later to render a revision containing the `adaptive_grade` operation. [Native model installation](../packaging/DISTRIBUTION.md)
 
 ## Identities
 

@@ -1,6 +1,6 @@
 ---
 name: quanta
-description: Develop a single photograph with the Quanta CLI or MCP server. Use when creating or reopening a Quanta document, trying recipe edits, measuring or comparing revisions, collecting review feedback, making local masks, or exporting a developed image.
+description: Develop a single photograph with the Quanta CLI, MCP server, or Viewer command port. Use when creating or reopening a Quanta document, trying recipe edits, measuring or comparing revisions, collecting review feedback, making local masks, or exporting a developed image.
 ---
 
 # Develop a photograph with Quanta
@@ -8,6 +8,12 @@ description: Develop a single photograph with the Quanta CLI or MCP server. Use 
 Send one JSON object per command. With the CLI, pipe the object to `quanta <command> --json -` and read the JSON reply from stdout. With the stdio server `quanta-mcp`, discover tools with `tools/list`, pass the same object to the corresponding tool (for example, `quanta_apply`), and read `structuredContent`. Paths must be accessible to the process running Quanta.
 
 Use `quanta --schemas` for request and response fields. Once a document is open, use `describe` to discover its codec support, operation versions, renderer availability and installed models. Read `revision.recipe.operations` for editable nodes in order, including their IDs, types, versions, parameters and masks. Include an operation type and version to look up its stage, parameter units and limits. Read `resolved_plan` on supported revisions to see execution stages, signal conversions, grids and dependencies.
+
+## Edit a local project in the Viewer
+
+For browser-only work, use the version 3 `window.quanta.connect()` command port. Attach the original as a local `File` when creating a project. For a native project with an embedded original, open its folder and choose **Make editable copy**. Use the browser project ID for `document` in later requests. Run `render`, `segment` with `cpu-point-v2`, `apply` and `save`; compare candidate revisions in the Viewer before committing the head. Use **Export project** to transfer the `.quanta` directory to a native CLI or MCP session. [Browser command examples](../../viewer/AGENT.md)
+
+The Viewer accepts JPEG, still PNG, supported TIFF and original CR2 or DNG files in verified camera modes. Check the Viewer’s 128 MiB and 24 megapixel source limits and its render budget before attempting an export. Use native Quanta to develop and export a supported RAF, and include a native preview when sharing the revision for browser review. [Source modes and limits](../../docs/compatibility.md)
 
 ## Discover photographic intents
 
@@ -38,7 +44,7 @@ Discover `refine_detail` for independent noise reduction, fine texture and broad
 
 ## Try an edit
 
-The following request bodies work with either transport. Substitute actual filesystem paths and replace uppercase placeholders with IDs copied from replies.
+The following request bodies use the native CLI or MCP transport. Substitute actual filesystem paths and replace uppercase placeholders with IDs copied from replies.
 
 1. Open the photograph in a new document directory. Quanta stores a verified copy of the source in the project. To reopen an existing document, send just `document`. Record the returned `head` as `BASE`.
 
@@ -135,7 +141,7 @@ Use the frame ID from the preview on which you chose the region. Coordinates are
 - For a geometric selection, pass the frame ID and a schema-supported `geometry` to `mask`. Read `mask.id`.
 - For a sampled color selection, use the `sampled_color` geometry with `version: 1`. Set `upstream_revision` to the observation frame's revision and sample several representative colors in `include`. Use `exclude` to suppress neighboring colors such as a hedge. Adjust the OKLCh tolerances and feather using the mask schema. Use `combine` with `operation: "intersection"` to restrict the color selection to a retained spatial mask.
 - Use `refine` geometry with `version: 1`, the retained input `mask` ID and the observation's `upstream_revision`. A positive or negative `offset` grows or shrinks coverage in source pixels. Set `edge_radius` to trace mixed foreground and background pixels near the boundary. Check see-through details and fine edges in a full-resolution coverage render.
-- For a point-guided selection, call `segment` with the observed revision, frame ID, an available model ID, an idempotency key and foreground points in `positive_points`. Supply `negative_points` for background when needed. Reuse the key for an identical retry and use a fresh key for changed prompts. Choose a returned ID from `mask_ids`.
+- For a point-guided selection, call `segment` with the observed revision, clean sRGB frame ID, an idempotency key and foreground points in `positive_points`. Use `cpu-point-v2` on any surface. Supply `negative_points` for background when needed. Reuse the key for an identical retry and use a fresh key for changed prompts. Choose a returned ID from `mask_ids`. The retained coverage can be reused after reopening the project without inference.
 - Render the mask as an overlay to check its boundaries, then attach its ID to an edit node using the node's `mask` field. If the frame is incompatible, render the target revision again and select points in the new frame.
 
 ## Sample a clone donor
