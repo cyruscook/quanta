@@ -1,0 +1,463 @@
+[
+  {
+    "id": "watkins",
+    "graph_sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+    "input_sha256": "6da2da990ae61857864c8d490e0b190f73a01c53e12711b0383a85b3f4d5659f",
+    "lut_sha256": "4b1a67d31300edb2212e0e77d80cd742fe42cb72e66a9cec8cf804893c11c056",
+    "settings": {
+      "0.00": {
+        "render_digest": "b161a7d4d59a00864ee0f2f12c499888f4eccf0211bb138a2dec36ed2d2564b1",
+        "delta_e76_median": 0.0,
+        "delta_e76_p95": 0.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.0,
+        "saturated_chroma_median_shift": 0.0,
+        "skin_delta_e76_median": 0.0,
+        "skin_lab_median_shift": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "0.30": {
+        "render_digest": "d8846397baa1ebbfa75bcca5e329bab5feac053be04d25c32161a9d0d07b7f42",
+        "delta_e76_median": 4.409,
+        "delta_e76_p95": 9.047,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.445,
+        "saturated_chroma_median_shift": -0.33,
+        "skin_delta_e76_median": 2.747,
+        "skin_lab_median_shift": [
+          2.234,
+          -1.552,
+          -0.698
+        ]
+      },
+      "0.45": {
+        "render_digest": "b3752b7a2c10630ceed4fcc9a6ab0b91997bb84a2456366576edb3cfa4bcaf51",
+        "delta_e76_median": 6.437,
+        "delta_e76_p95": 13.071,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.589,
+        "saturated_chroma_median_shift": -0.405,
+        "skin_delta_e76_median": 4.036,
+        "skin_lab_median_shift": [
+          3.142,
+          -2.227,
+          -1.071
+        ]
+      },
+      "0.65": {
+        "render_digest": "aa3421bf3b372ca85f31fa79b34c773fc1056add4e03e5042253d062901763b0",
+        "delta_e76_median": 8.98,
+        "delta_e76_p95": 18.01,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.873,
+        "saturated_chroma_median_shift": -0.542,
+        "skin_delta_e76_median": 5.744,
+        "skin_lab_median_shift": [
+          4.728,
+          -3.167,
+          -1.08
+        ]
+      },
+      "1.00": {
+        "render_digest": "703402dcb9860923d3e1b2c584dff32e874bf49dc5fbffba041fda171a0504de",
+        "delta_e76_median": 13.036,
+        "delta_e76_p95": 25.672,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 11.0602,
+        "neutral_chroma_median_shift": 1.179,
+        "saturated_chroma_median_shift": -0.516,
+        "skin_delta_e76_median": 8.511,
+        "skin_lab_median_shift": [
+          6.968,
+          -4.641,
+          -1.673
+        ]
+      }
+    }
+  },
+  {
+    "id": "williams",
+    "graph_sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+    "input_sha256": "de0f9120d164573b5df246dc259720c01a92f6f8ae9fb436b2dfb587379ae471",
+    "lut_sha256": "24b1bf6f2596f2bf40de37208c9ee348de459cb6267c6f81200cd28600ef495d",
+    "settings": {
+      "0.00": {
+        "render_digest": "96eb472635da53c4293fab53a9dc90dfb1c2a1bd7f6604794aeb4421831782a8",
+        "delta_e76_median": 0.0,
+        "delta_e76_p95": 0.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.0,
+        "saturated_chroma_median_shift": 0.0,
+        "skin_delta_e76_median": 0.0,
+        "skin_lab_median_shift": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "0.30": {
+        "render_digest": "96877e20cc0d549c8dacdb76a5268e8689595fea64da66b4479b384c250b7812",
+        "delta_e76_median": 2.266,
+        "delta_e76_p95": 5.777,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.33,
+        "saturated_chroma_median_shift": 3.906,
+        "skin_delta_e76_median": 4.611,
+        "skin_lab_median_shift": [
+          1.825,
+          0.725,
+          3.719
+        ]
+      },
+      "0.45": {
+        "render_digest": "32a3e72b5fdfdd6ef05d1717b38b86b413a524719d88ae8b2595239e53991739",
+        "delta_e76_median": 3.384,
+        "delta_e76_p95": 8.605,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.504,
+        "saturated_chroma_median_shift": 5.896,
+        "skin_delta_e76_median": 6.744,
+        "skin_lab_median_shift": [
+          2.836,
+          1.115,
+          5.549
+        ]
+      },
+      "0.65": {
+        "render_digest": "2d67453c5694bbe966f7e53f8f126cb9d2ef9a0bb331b45d35d29710f93679bc",
+        "delta_e76_median": 4.878,
+        "delta_e76_p95": 12.408,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.629,
+        "saturated_chroma_median_shift": 8.405,
+        "skin_delta_e76_median": 9.665,
+        "skin_lab_median_shift": [
+          3.976,
+          1.388,
+          8.056
+        ]
+      },
+      "1.00": {
+        "render_digest": "cc4c3681d36451fff3d902d3f1a17612ac2068395f11f96c7cc09fe595c27403",
+        "delta_e76_median": 7.316,
+        "delta_e76_p95": 19.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 4.8463,
+        "neutral_chroma_median_shift": 0.925,
+        "saturated_chroma_median_shift": 12.712,
+        "skin_delta_e76_median": 14.468,
+        "skin_lab_median_shift": [
+          5.877,
+          2.119,
+          12.358
+        ]
+      }
+    }
+  },
+  {
+    "id": "koch",
+    "graph_sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+    "input_sha256": "cb47c22ac4021dd122a45944b86e87b048f5639d4e0e0cf832da02ded7c252a6",
+    "lut_sha256": "91b745824657a876fff24b0f2004fddd82881c45c0fbcf8316be5791fa4941c5",
+    "settings": {
+      "0.00": {
+        "render_digest": "8358a59d8d8f80e049b6320b1f81919a7b902caa337588e81be32785948773c8",
+        "delta_e76_median": 0.0,
+        "delta_e76_p95": 0.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.0,
+        "saturated_chroma_median_shift": 0.0,
+        "skin_delta_e76_median": 0.0,
+        "skin_lab_median_shift": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "0.30": {
+        "render_digest": "20a1ad519834bed7696947abb7e102f49e12c008535273fdd4ae37ee48ec901b",
+        "delta_e76_median": 6.387,
+        "delta_e76_p95": 9.921,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 1.524,
+        "saturated_chroma_median_shift": -2.057,
+        "skin_delta_e76_median": 5.283,
+        "skin_lab_median_shift": [
+          4.727,
+          -2.124,
+          -0.713
+        ]
+      },
+      "0.45": {
+        "render_digest": "f7b56d0aac8fed1223566c3a112e075d0df01ab04d291b81e100d1ac8cb32111",
+        "delta_e76_median": 9.169,
+        "delta_e76_p95": 13.961,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 2.08,
+        "saturated_chroma_median_shift": -2.861,
+        "skin_delta_e76_median": 7.616,
+        "skin_lab_median_shift": [
+          6.834,
+          -2.923,
+          -1.103
+        ]
+      },
+      "0.65": {
+        "render_digest": "8254a40a0074040b1dc4d47bc91058f9c07b6d85ba61112e822c74efc4948a18",
+        "delta_e76_median": 12.559,
+        "delta_e76_p95": 18.718,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 2.745,
+        "saturated_chroma_median_shift": -3.606,
+        "skin_delta_e76_median": 10.576,
+        "skin_lab_median_shift": [
+          9.541,
+          -3.968,
+          -1.227
+        ]
+      },
+      "1.00": {
+        "render_digest": "25a8b38a49fa8f5dfdfbbad38e2b3bd273f1a20083e20a32058c0280ba38d3b8",
+        "delta_e76_median": 17.833,
+        "delta_e76_p95": 25.906,
+        "new_highlight_channel_clip_percent": 0.0117,
+        "new_shadow_channel_clip_percent": 16.0679,
+        "neutral_chroma_median_shift": 3.759,
+        "saturated_chroma_median_shift": -4.483,
+        "skin_delta_e76_median": 15.207,
+        "skin_lab_median_shift": [
+          14.04,
+          -5.476,
+          -1.582
+        ]
+      }
+    }
+  },
+  {
+    "id": "shuttle",
+    "graph_sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+    "input_sha256": "424350c5705e40320402e708cac9e56155937c2fba569741c004939927d7bb1b",
+    "lut_sha256": "951053ff766fe15ffd69ff6551b434add2063f37aa354edbd728cdcee09a53a4",
+    "settings": {
+      "0.00": {
+        "render_digest": "e6d07c13cecc5eeca072919f218f508e5e9d10ee87676c1cc4e6bfec8cbf45f5",
+        "delta_e76_median": 0.0,
+        "delta_e76_p95": 0.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.0,
+        "saturated_chroma_median_shift": 0.0
+      },
+      "0.30": {
+        "render_digest": "b20785d77d9f09cc821a9bfa93e60f12db4b9d2b1fe3df2f4fafc69d6b710b35",
+        "delta_e76_median": 2.614,
+        "delta_e76_p95": 7.396,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.386,
+        "saturated_chroma_median_shift": 5.171
+      },
+      "0.45": {
+        "render_digest": "2c36d6d522704d83930a530da8f40b6b4300f02db4aa612a3868bbe8300ff481",
+        "delta_e76_median": 3.899,
+        "delta_e76_p95": 10.953,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.524,
+        "saturated_chroma_median_shift": 7.559
+      },
+      "0.65": {
+        "render_digest": "d76c25a91eb9a11f9dca1eb44d4807396ea805d8d8b13161d6820ea0e30496fb",
+        "delta_e76_median": 5.65,
+        "delta_e76_p95": 15.524,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.749,
+        "saturated_chroma_median_shift": 10.687
+      },
+      "1.00": {
+        "render_digest": "ffc876cecc64ff79a62b7b89bb97112f5c063980973e988968322d3650412a27",
+        "delta_e76_median": 8.631,
+        "delta_e76_p95": 23.366,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 7.086,
+        "neutral_chroma_median_shift": 1.032,
+        "saturated_chroma_median_shift": 15.791
+      }
+    }
+  },
+  {
+    "id": "moraine",
+    "graph_sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+    "input_sha256": "8442a6a3699819eb302715e30c80be311cda333d7fc8f4bb705c53c99a0d639f",
+    "lut_sha256": "a1186784a2643b2d0b2b2f2a8c71dd8fa31c061d8987c490df045dbfac2d0901",
+    "settings": {
+      "0.00": {
+        "render_digest": "ba303bd3376672aee84725536b3ad5ee26bd02d5438157497147d6fe23432c74",
+        "delta_e76_median": 0.0,
+        "delta_e76_p95": 0.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.0,
+        "saturated_chroma_median_shift": 0.0
+      },
+      "0.30": {
+        "render_digest": "969b66d073e5e3de2c14688df557276227b7a971878eba72b2c949e9c99de2cd",
+        "delta_e76_median": 3.992,
+        "delta_e76_p95": 7.278,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.797,
+        "saturated_chroma_median_shift": 3.222
+      },
+      "0.45": {
+        "render_digest": "f1bf82b24b0ec51e725408329291c8d1c5ac91edbeb465302ad16d7454c36ba0",
+        "delta_e76_median": 5.815,
+        "delta_e76_p95": 10.633,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 1.273,
+        "saturated_chroma_median_shift": 4.63
+      },
+      "0.65": {
+        "render_digest": "ab39fc51b31492be69dd65ce5959c66a23a485a8c8a29d3edeb3881aeff14b57",
+        "delta_e76_median": 8.339,
+        "delta_e76_p95": 14.88,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 1.745,
+        "saturated_chroma_median_shift": 6.623
+      },
+      "1.00": {
+        "render_digest": "337e89ecd084883bebb54c4afa8d5fc289518ceada166f9e54166958bf9dedcf",
+        "delta_e76_median": 12.475,
+        "delta_e76_p95": 22.013,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 26.1516,
+        "neutral_chroma_median_shift": 2.546,
+        "saturated_chroma_median_shift": 9.469
+      }
+    }
+  },
+  {
+    "id": "macaw",
+    "graph_sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+    "input_sha256": "d5ba2534d49f5104335f5665216aa76be9fd2728bd3066ae8595c6aac1d18b8d",
+    "lut_sha256": "b13304d92272ffeb02f4aaea6958e6fcc6d859d248aad439cbde6e8750a6e8d1",
+    "settings": {
+      "0.00": {
+        "render_digest": "b958f0104d7a84c11863888a1715ba2ebd996d3ec3cfa38155f96335c679c869",
+        "delta_e76_median": 0.0,
+        "delta_e76_p95": 0.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.0,
+        "saturated_chroma_median_shift": 0.0
+      },
+      "0.30": {
+        "render_digest": "412621215b031413abb13d783c5775e0cd80ab062d0caf6a37921ec3e0f146fe",
+        "delta_e76_median": 4.919,
+        "delta_e76_p95": 10.179,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 1.398,
+        "saturated_chroma_median_shift": 4.731
+      },
+      "0.45": {
+        "render_digest": "a00b145bb19f7fdb9aa55ed5ad2a0abf9f252ca0eda7086e9b9ecf4eb9f85380",
+        "delta_e76_median": 7.199,
+        "delta_e76_p95": 14.544,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 2.021,
+        "saturated_chroma_median_shift": 6.899
+      },
+      "0.65": {
+        "render_digest": "43ce66af0e2a112a1229c1cc18c046978b988a32fdf11d39727922a1c2b449e6",
+        "delta_e76_median": 10.09,
+        "delta_e76_p95": 19.913,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 2.726,
+        "saturated_chroma_median_shift": 9.576
+      },
+      "1.00": {
+        "render_digest": "ec1b6c9f1e8d492630267db767ac848407fef1e63cbab912146cb91d931acd96",
+        "delta_e76_median": 14.792,
+        "delta_e76_p95": 28.277,
+        "new_highlight_channel_clip_percent": 0.0504,
+        "new_shadow_channel_clip_percent": 20.3083,
+        "neutral_chroma_median_shift": 3.786,
+        "saturated_chroma_median_shift": 13.842
+      }
+    }
+  },
+  {
+    "id": "cassowary",
+    "graph_sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+    "input_sha256": "0aa0f1e3a40f49c35007135863854f8df107b6de7cbcc0c52ae0c6175632b087",
+    "lut_sha256": "d43680a84d303af7c22572c9eb03859d76a32f0f79a1797c431bac3d4d1f5dc0",
+    "settings": {
+      "0.00": {
+        "render_digest": "4d34e76ad8ac31f00848908fe7890ec19f33e3718d388190fd87a49057e3737d",
+        "delta_e76_median": 0.0,
+        "delta_e76_p95": 0.0,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 0.0,
+        "saturated_chroma_median_shift": 0.0
+      },
+      "0.30": {
+        "render_digest": "620609dbdc1b74221c5d08df67e05658737ad31fa7897441aa7fe32cb6e432a8",
+        "delta_e76_median": 2.262,
+        "delta_e76_p95": 6.042,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 1.653,
+        "saturated_chroma_median_shift": 1.19
+      },
+      "0.45": {
+        "render_digest": "1f3a942d2bf72c51a96375a114cda8cad1d1aaa27ed6e982e5039480578d3b5c",
+        "delta_e76_median": 3.375,
+        "delta_e76_p95": 8.812,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 2.388,
+        "saturated_chroma_median_shift": 1.65
+      },
+      "0.65": {
+        "render_digest": "2517e6341e4d52333154de62862108223a4631cf0306876c621f405fdce885ab",
+        "delta_e76_median": 4.851,
+        "delta_e76_p95": 12.343,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 0.0,
+        "neutral_chroma_median_shift": 3.246,
+        "saturated_chroma_median_shift": 2.435
+      },
+      "1.00": {
+        "render_digest": "e0d0e076710cc637b9ee1b481d4bd1ac010600e594b8e27a713006e9b7454515",
+        "delta_e76_median": 7.378,
+        "delta_e76_p95": 18.128,
+        "new_highlight_channel_clip_percent": 0.0,
+        "new_shadow_channel_clip_percent": 25.1111,
+        "neutral_chroma_median_shift": 4.62,
+        "saturated_chroma_median_shift": 3.733
+      }
+    }
+  }
+]
