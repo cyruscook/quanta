@@ -37,7 +37,11 @@ impl Service {
         )?;
         let left = context.render(revisions[0], &request.settings)?;
         let right = context.render(revisions[1], &request.settings)?;
-        let comparison = quanta_render::compare(&left, &right, frame, request.difference_scale)?;
+        let compare = match request.mode {
+            CompareMode::Aligned => quanta_render::compare_aligned,
+            CompareMode::Difference | CompareMode::Statistics => quanta_render::compare,
+        };
+        let comparison = compare(&left, &right, frame, request.difference_scale)?;
         let document = store.root().to_path_buf();
         let (preview, aligned_previews) = match request.mode {
             CompareMode::Difference => (

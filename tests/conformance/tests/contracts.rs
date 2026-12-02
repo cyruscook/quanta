@@ -769,6 +769,92 @@ async fn discovered_silhouette_covers_bright_openings_and_preserves_the_neighbor
 }
 
 #[tokio::test]
+async fn discovered_highlight_rolloff_compares_distinct_views() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("filmic.quanta");
+    let config = ProcessEnvironment::default();
+    let opened = Transport::Cli
+        .call(
+            Command::Open,
+            json!({
+                "document": document,
+                "source": fixture("linear-tiff/linear-rgb16-little.tiff"),
+                "interpretation": "scene-linear-srgb-v1"
+            }),
+            &config,
+        )
+        .await
+        .success();
+    let base = &opened["head"];
+    let discovered = Transport::Cli
+        .call(
+            Command::Discover,
+            json!({"document": document, "revision": base, "intent": "roll_off_highlights"}),
+            &config,
+        )
+        .await
+        .success();
+    let [apply, compare] = discovered["recipes"][0]["steps"]
+        .as_array()
+        .unwrap()
+        .as_slice()
+    else {
+        panic!("expected apply and compare steps");
+    };
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base.clone()),
+    ]);
+    run_discovered_step(Transport::Cli, apply, &mut bindings, &config).await;
+    assert_eq!(compare["command"], "compare");
+    let request = resolve(&compare["arguments"], &bindings);
+    let aligned = Transport::Cli
+        .call(Command::Compare, request.clone(), &config)
+        .await
+        .success();
+    assert_eq!(
+        Transport::Mcp
+            .call(Command::Compare, request.clone(), &config)
+            .await
+            .success(),
+        aligned
+    );
+    assert_eq!(aligned["left_settings"]["view"], "scene-clip-v1");
+    assert_eq!(aligned["right_settings"]["view"], "filmic-rgb-v1");
+    let previews = &aligned["aligned_previews"];
+    assert_ne!(previews["left"]["digest"], previews["right"]["digest"]);
+    for (side, revision) in [("left", base), ("right", &bindings["filmic_revision"])] {
+        let render = Transport::Cli
+            .call(
+                Command::Render,
+                json!({
+                    "document": document, "revision": revision,
+                    "long_edge": request["long_edge"], "targets": ["preview"]
+                }),
+                &config,
+            )
+            .await
+            .success();
+        assert_eq!(previews[side]["digest"], render["preview"]["digest"]);
+        assert_eq!(previews[side]["profile"], "srgb-v1");
+        assert_eq!(
+            previews[side]["frame"],
+            aligned["comparison"]["frame"]["id"]
+        );
+    }
+    for mode in ["difference", "statistics"] {
+        let mut request = request.clone();
+        request["mode"] = json!(mode);
+        let reply = Transport::Cli
+            .call(Command::Compare, request, &config)
+            .await;
+        assert!(reply.error);
+        assert_eq!(reply.body["error"]["code"], "invalid_parameter");
+        assert_eq!(reply.body["error"]["field"], "profile");
+    }
+}
+
+#[tokio::test]
 async fn discovered_dodge_lifts_a_backlit_cheek_without_changing_sky_or_texture() {
     let temp = tempfile::tempdir().unwrap();
     let document = temp.path().join("portrait.quanta");

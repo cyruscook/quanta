@@ -515,6 +515,26 @@ pub fn compare(
     common_frame: Option<&Frame>,
     difference_scale: f32,
 ) -> QResult<Comparison> {
+    compare_rendered(left, right, common_frame, difference_scale, true)
+}
+
+/// Align two revisions after each has been rendered through its own view into a shared output profile.
+pub fn compare_aligned(
+    left: &Rendered,
+    right: &Rendered,
+    common_frame: Option<&Frame>,
+    difference_scale: f32,
+) -> QResult<Comparison> {
+    compare_rendered(left, right, common_frame, difference_scale, false)
+}
+
+fn compare_rendered(
+    left: &Rendered,
+    right: &Rendered,
+    common_frame: Option<&Frame>,
+    difference_scale: f32,
+    require_same_view: bool,
+) -> QResult<Comparison> {
     let mismatch = |message| Error::new("frame_mismatch", message).field("frame");
     if !difference_scale.is_finite() || difference_scale <= 0.0 {
         return Err(Error::new(
@@ -530,10 +550,17 @@ pub fn compare(
     }
     let same_view = left.settings.view == right.settings.view
         && left.settings.working_domain == right.settings.working_domain;
-    if left.settings.profile != right.settings.profile || !same_view {
+    if left.settings.profile != right.settings.profile || (require_same_view && !same_view) {
         return Err(Error::new(
             "invalid_parameter",
             "Comparison requires the same numeric domain and view",
+        )
+        .field("profile"));
+    }
+    if !require_same_view && left.settings.profile == OutputProfile::Working {
+        return Err(Error::new(
+            "invalid_request",
+            "Aligned previews require an output profile",
         )
         .field("profile"));
     }

@@ -56,7 +56,7 @@ pub use graph::{ExecutionGraph, GraphInput, GraphNode, KernelClass};
 pub use masks::{MaskResources, RasterCoverage, RasterSource, create_mask};
 pub use measure::{
     BlackMeasurement, ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage,
-    Measurement, compare, measure, measure_observation, measure_with_checkpoints,
+    Measurement, compare, compare_aligned, measure, measure_observation, measure_with_checkpoints,
 };
 pub use raw_highlight::scratch_bytes as raw_highlight_scratch_bytes;
 pub use relative_depth::{DepthRange, RelativeDepth};
