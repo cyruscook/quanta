@@ -27,8 +27,16 @@ const fullscreenPane = {
   photo: byId("fullscreen-photo"),
   message: "fullscreen-message",
 };
+const pixelArea = byId("actual-pixel-area");
+const previewPanes = [{ area: photoInner, photo }, ...Object.values(comparisonPanes), fullscreenPane];
 const list = byId("revision-list");
 const previewZoom = new WeakMap();
+const photoDrags = new WeakMap();
+const zoomStops = [1, 1.25, 1.5, 2, 3, 4, 6, 8];
+const maxZoom = zoomStops.at(-1);
+const panKeys = {
+  ArrowLeft: [36, 0], ArrowRight: [-36, 0], ArrowUp: [0, 36], ArrowDown: [0, -36],
+};
 const folderSupported = typeof window.showDirectoryPicker === "function";
 const state = {
   project: null,
@@ -57,6 +65,7 @@ const state = {
   tree: revisionLineage({}),
   pair: null,
   visible: null,
+  visiblePair: null,
   maskRequest: null,
   longEdge: 1440,
 };
@@ -888,6 +897,7 @@ function clearPair() {
   state.pair?.controller.abort();
   state.pair = null;
   state.visible = null;
+  state.visiblePair = null;
   clearMask();
   clearFullscreenPreview();
   photo.replaceChildren();
@@ -898,6 +908,7 @@ function clearPair() {
     pane.photo.replaceChildren();
     pane.photo.hidden = true;
   }
+  renderZoomControls();
 }
 
 function previewSlot(id, longEdge, frame) {
@@ -920,12 +931,13 @@ function requestPair(force = false) {
   if (!state.selected) return;
   const { selected, baseline, side, longEdge } = state;
   const preferNativePreview = Boolean(state.review);
-  const key = `${selected}/${baseline ?? ""}/${longEdge}/${preferNativePreview}`;
+  const selectionKey = `${selected}/${baseline ?? ""}`;
+  const key = `${selectionKey}/${longEdge}/${preferNativePreview}`;
   if (state.pair?.key === key && !force) return;
   const previous = state.pair;
   previous?.controller.abort();
   const controller = new AbortController();
-  const pair = { key, controller, slots: {}, errors: {}, settled: false };
+  const pair = { key, selectionKey, controller, slots: {}, errors: {}, settled: false };
   const previousSlots = previous?.refit ?? previous?.slots;
   const previousA = previousSlots?.a;
   const previousB = previousSlots?.b;
@@ -978,40 +990,160 @@ function requestPair(force = false) {
 
 function fitPhoto(element, area, frame) {
   if (!frame) return;
-  const fit = Math.min(area.clientWidth / frame.width, area.clientHeight / frame.height);
+  const { width: areaWidth, height: areaHeight } = area.getBoundingClientRect();
+  const fit = Math.min(areaWidth / frame.width, areaHeight / frame.height);
   if (fit <= 0) return;
-  element.style.width = `${frame.width * fit}px`;
-  element.style.height = `${frame.height * fit}px`;
-  const zoom = previewZoom.get(element);
-  if (zoom) applyPreviewZoom(element, area, zoom);
+  const width = frame.width * fit;
+  const height = frame.height * fit;
+  const previous = previewZoom.get(element);
+  if (previous?.width === width && previous.height === height
+      && previous.areaWidth === areaWidth && previous.areaHeight === areaHeight) return;
+  const zoom = previous ?? { scale: 1, x: 0, y: 0 };
+  if (previous) {
+    // Keep the same point of the photograph at the center when the fitted dimensions change.
+    zoom.x *= width / zoom.width;
+    zoom.y *= height / zoom.height;
+  }
+  Object.assign(zoom, { width, height, areaWidth, areaHeight });
+  previewZoom.set(element, zoom);
+  element.style.width = `${width}px`;
+  element.style.height = `${height}px`;
+  applyPreviewZoom(element, zoom);
 }
 
 function resetPreviewZoom(element) {
+  stopPhotoDrag(element);
   previewZoom.delete(element);
   element.style.transform = "";
+  setPreviewPannable(element, false);
 }
 
-function applyPreviewZoom(element, area, zoom) {
+function setPreviewPannable(element, pannable) {
+  if (element.hasAttribute("data-pannable") === pannable) return;
+  element.toggleAttribute("data-pannable", pannable);
+  if (pannable) {
+    element.tabIndex = 0;
+    element.setAttribute("aria-describedby", "preview-pan-help");
+  } else {
+    stopPhotoDrag(element);
+    element.removeAttribute("tabindex");
+    element.removeAttribute("aria-describedby");
+  }
+}
+
+function applyPreviewZoom(element, zoom) {
   const limit = (imageSize, areaSize) => Math.max(0, (imageSize * zoom.scale - areaSize) / 2);
   const clamp = (value, max) => Math.max(-max, Math.min(max, value));
-  zoom.x = clamp(zoom.x, limit(element.offsetWidth, area.clientWidth));
-  zoom.y = clamp(zoom.y, limit(element.offsetHeight, area.clientHeight));
-  element.style.transform = zoom.scale === 1 ? "" : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
+  const maxX = limit(zoom.width, zoom.areaWidth);
+  const maxY = limit(zoom.height, zoom.areaHeight);
+  zoom.x = clamp(zoom.x, maxX);
+  zoom.y = clamp(zoom.y, maxY);
+  setPreviewPannable(element, zoom.scale > 1 && (maxX > 0 || maxY > 0));
+  element.style.transform = zoom.scale === 1 ? "" : `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`;
 }
 
-function zoomPreview(event, element, area) {
-  if (element.hidden || !event.deltaY || event.metaKey || event.ctrlKey) return;
-  event.preventDefault();
-  const zoom = previewZoom.get(element) ?? { scale: 1, x: 0, y: 0 };
-  const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientHeight : 1);
-  const scale = Math.max(1, Math.min(8, zoom.scale * Math.exp(-pixels * 0.002)));
-  const { left, top, width, height } = element.getBoundingClientRect();
+function setPreviewScale(element, zoom, scale, anchorX, anchorY) {
+  if (scale === zoom.scale) return;
   const ratio = scale / zoom.scale;
-  zoom.x += (event.clientX - left - width / 2) * (1 - ratio);
-  zoom.y += (event.clientY - top - height / 2) * (1 - ratio);
+  zoom.x += anchorX * (1 - ratio);
+  zoom.y += anchorY * (1 - ratio);
   zoom.scale = scale;
-  previewZoom.set(element, zoom);
-  applyPreviewZoom(element, area, zoom);
+  applyPreviewZoom(element, zoom);
+}
+
+function zoomPreview(event, element) {
+  const zoom = previewZoom.get(element);
+  if (!zoom || element.hidden || !event.deltaY || event.metaKey || event.ctrlKey) return;
+  const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? zoom.areaHeight : 1);
+  const scale = Math.max(1, Math.min(maxZoom, zoom.scale * Math.exp(-pixels * 0.002)));
+  if (scale === zoom.scale) return;
+  event.preventDefault();
+  const { left, top, width, height } = element.getBoundingClientRect();
+  setPreviewScale(element, zoom, scale, event.clientX - left - width / 2, event.clientY - top - height / 2);
+  renderZoomControls();
+}
+
+function stopPhotoDrag(element) {
+  const drag = photoDrags.get(element);
+  if (!drag) return;
+  photoDrags.delete(element);
+  element.removeAttribute("data-dragging");
+  if (element.hasPointerCapture(drag.id)) element.releasePointerCapture(drag.id);
+}
+
+function enablePhotoDrag(element, dragBy, canStart = () => true) {
+  element.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0 || photoDrags.has(element)
+        || !element.hasAttribute("data-pannable") || !canStart(event)) return;
+    element.setPointerCapture(event.pointerId);
+    photoDrags.set(element, { id: event.pointerId, x: event.clientX, y: event.clientY });
+    element.setAttribute("data-dragging", "");
+    element.focus({ preventScroll: true });
+    event.preventDefault();
+  });
+  element.addEventListener("pointermove", (event) => {
+    const drag = photoDrags.get(element);
+    if (drag?.id !== event.pointerId) return;
+    if (event.pointerType !== "touch" && !(event.buttons & 1)) {
+      stopPhotoDrag(element);
+      return;
+    }
+    dragBy(event.clientX - drag.x, event.clientY - drag.y);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    element.addEventListener(type, (event) => {
+      if (photoDrags.get(element)?.id === event.pointerId) stopPhotoDrag(element);
+    });
+  }
+}
+
+function panPreview(element, dx, dy) {
+  const zoom = previewZoom.get(element);
+  zoom.x += dx;
+  zoom.y += dy;
+  applyPreviewZoom(element, zoom);
+}
+
+function activeZoomPhotos(fullscreen) {
+  if (fullscreen && (!state.fullscreenSide || !pixelArea.hidden)) return [];
+  const photos = fullscreen ? [fullscreenPane.photo]
+    : state.sideBySide && !state.clean ? [comparisonPanes.a.photo, comparisonPanes.b.photo] : [photo];
+  return photos.filter((image) => !image.hidden && previewZoom.has(image));
+}
+
+function renderZoomControls() {
+  show("fullscreen-preview-zoom", pixelArea.hidden);
+  for (const fullscreen of [false, true]) {
+    const prefix = fullscreen ? "fullscreen-" : "";
+    const scales = activeZoomPhotos(fullscreen).map((element) => previewZoom.get(element).scale);
+    const scale = scales[0];
+    const fit = scales.length > 0 && scales.every((value) => value === 1);
+    byId(`${prefix}zoom-out`).toggleAttribute("disabled", !scales.some((value) => value > 1));
+    byId(`${prefix}zoom-in`).toggleAttribute("disabled", !scales.some((value) => value < maxZoom));
+    byId(`${prefix}zoom-fit`).toggleAttribute("disabled", !scales.length);
+    pressed(`${prefix}zoom-fit`, fit);
+    write(`${prefix}zoom-level`, scale === undefined ? "—"
+      : scales.every((value) => value === scale) ? `${Number(scale.toFixed(2))}×` : "Mixed");
+  }
+}
+
+function stepPreviewZoom(fullscreen, direction) {
+  for (const element of activeZoomPhotos(fullscreen)) {
+    const zoom = previewZoom.get(element);
+    const scale = direction === "in" ? zoomStops.find((value) => value > zoom.scale) ?? maxZoom
+      : direction === "out" ? zoomStops.findLast((value) => value < zoom.scale) ?? 1 : 1;
+    setPreviewScale(element, zoom, scale, -zoom.x, -zoom.y);
+  }
+  renderZoomControls();
+}
+
+function updatePixelPan() {
+  const scrollable = !pixelArea.hidden
+    && (pixelArea.scrollWidth > pixelArea.clientWidth || pixelArea.scrollHeight > pixelArea.clientHeight);
+  pixelArea.toggleAttribute("data-pannable", scrollable);
+  if (!scrollable) stopPhotoDrag(pixelArea);
 }
 
 function previewFailure(id, failure) {
@@ -1051,6 +1183,7 @@ function renderImagePane(pane, side, slots) {
     pane.photo.hidden = false;
     fitPhoto(pane.photo, pane.area, slot.frame);
   } else {
+    resetPreviewZoom(pane.photo);
     pane.photo.replaceChildren();
     pane.photo.hidden = true;
   }
@@ -1125,9 +1258,10 @@ function renderVisible() {
     if (pixelInspection && (pixelInspection.id !== revision || pixelInspection.project.key !== state.project?.key)) {
       closePixelInspection();
     }
-    if (pixelInspection) return;
+    if (pixelInspection && !pixelArea.hidden) return;
     const fullscreenSlots = preview?.id === revision ? { [viewingSide]: preview } : slots;
     renderImagePane(fullscreenPane, viewingSide, fullscreenSlots);
+    renderZoomControls();
     return;
   }
 
@@ -1135,6 +1269,7 @@ function renderVisible() {
   const compare = state.sideBySide && !state.clean;
   if (!compare && !byId("comparison-photos").hidden) {
     for (const { photo } of Object.values(comparisonPanes)) {
+      resetPreviewZoom(photo);
       photo.replaceChildren();
       photo.hidden = true;
     }
@@ -1142,9 +1277,11 @@ function renderVisible() {
   show("comparison-photos", compare);
   show("photo-inner", !compare);
   if (compare) {
+    stopPhotoDrag(photo);
     show("preview-message", false);
     renderComparison(slots, stale);
     renderComparisonGeometry(pair, slots);
+    renderZoomControls();
     return;
   }
   const failure = pair?.errors[side];
@@ -1153,16 +1290,30 @@ function renderVisible() {
   const displayed = slot ?? (state.review && state.visible?.id !== activeId ? null : state.visible);
   if (!displayed && state.review) {
     state.visible = null;
+    state.visiblePair = null;
+    resetPreviewZoom(photo);
     photo.replaceChildren();
     photo.hidden = true;
   }
-  if (displayed && (state.visible !== displayed || photo.firstChild !== displayed.canvas)) {
-    clearMask();
-    if (state.visible?.id !== displayed.id) resetPreviewZoom(photo);
-    state.visible = displayed;
-    photo.replaceChildren(displayed.canvas);
-    photo.hidden = false;
-    fitPhoto(photo, photoInner, displayed.frame);
+  if (displayed) {
+    const changedPair = slot && pair.selectionKey !== state.visiblePair;
+    const changedPhoto = state.visible !== displayed || photo.firstChild !== displayed.canvas;
+    if (changedPair || changedPhoto) {
+      const switchedRevision = state.visible?.id !== displayed.id;
+      if (changedPair || (switchedRevision && !sameGeometry(state.visible?.frame.receipt?.frame, displayed.frame.receipt?.frame))) {
+        resetPreviewZoom(photo);
+      } else if (switchedRevision) {
+        stopPhotoDrag(photo);
+      }
+      if (changedPhoto) {
+        clearMask();
+        state.visible = displayed;
+        photo.replaceChildren(displayed.canvas);
+        photo.hidden = false;
+      }
+      fitPhoto(photo, photoInner, displayed.frame);
+    }
+    if (slot) state.visiblePair = pair.selectionKey;
   }
   const current = state.visible;
   const loading = !pair?.settled && !slot && !failure;
@@ -1192,6 +1343,7 @@ function renderVisible() {
   updatePreviewStatus(statusText, failure ? "error" : loading ? "loading" : stale || older ? "stale" : "ready", current?.id);
   renderComparisonGeometry(pair, slots);
   updateMask();
+  renderZoomControls();
 }
 
 function renderComparisonGeometry(pair, slots) {
@@ -1317,11 +1469,13 @@ function closePixelInspection() {
   pixelInspection?.controller.abort();
   if (pixelInspection?.url) URL.revokeObjectURL(pixelInspection.url);
   pixelInspection = null;
-  byId("actual-pixel-area").replaceChildren();
-  show("actual-pixel-area", false);
+  pixelArea.replaceChildren();
+  pixelArea.hidden = true;
+  updatePixelPan();
   show("actual-pixel-status", false);
   show("fullscreen-area", true);
   pressed("actual-pixels", false);
+  renderZoomControls();
 }
 
 async function togglePixelInspection() {
@@ -1332,6 +1486,9 @@ async function togglePixelInspection() {
   }
   const id = fullscreenSide() === "a" ? state.baseline : state.selected;
   const project = state.project;
+  const zoom = previewZoom.get(fullscreenPane.photo);
+  const focusX = zoom ? 0.5 - zoom.x / (zoom.scale * zoom.width) : 0.5;
+  const focusY = zoom ? 0.5 - zoom.y / (zoom.scale * zoom.height) : 0.5;
   const inspection = { id, project, controller: new AbortController() };
   pixelInspection = inspection;
   pressed("actual-pixels", true);
@@ -1347,19 +1504,22 @@ async function togglePixelInspection() {
     inspection.url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
     const image = new Image();
     image.alt = `Full-resolution preview of revision ${prefix(id)}`;
+    image.draggable = false;
     image.src = inspection.url;
     await image.decode();
     if (pixelInspection !== inspection) return;
     const { width, height } = receipt.frame;
     image.width = width;
     image.height = height;
-    const area = byId("actual-pixel-area");
-    area.replaceChildren(image);
+    pixelArea.replaceChildren(image);
+    stopPhotoDrag(fullscreenPane.photo);
     show("fullscreen-area", false);
-    show("actual-pixel-area", true);
-    area.scrollTo((width - area.clientWidth) / 2, (height - area.clientHeight) / 2);
-    area.focus({ preventScroll: true });
+    pixelArea.hidden = false;
     write("actual-pixel-status", `${width} × ${height} · 100%`);
+    renderZoomControls();
+    pixelArea.scrollTo(width * focusX - pixelArea.clientWidth / 2, height * focusY - pixelArea.clientHeight / 2);
+    updatePixelPan();
+    pixelArea.focus({ preventScroll: true });
   } catch (error) {
     if (pixelInspection !== inspection) return;
     closePixelInspection();
@@ -1371,6 +1531,7 @@ async function togglePixelInspection() {
 
 function openFullscreen() {
   if (!state.selected || fullscreenDialog.open) return;
+  for (const pane of previewPanes) stopPhotoDrag(pane.photo);
   state.fullscreenSide = state.sideBySide && !state.clean ? "b" : state.side;
   clearMask();
   renderVisible();
@@ -1398,6 +1559,7 @@ function finishFullscreen() {
   clearFullscreenPreview();
   state.fullscreenSide = null;
   nativeFullscreen = false;
+  resetPreviewZoom(fullscreenPane.photo);
   fullscreenPane.photo.replaceChildren();
   fullscreenPane.photo.hidden = true;
   renderVisible();
@@ -1832,10 +1994,27 @@ compact.addEventListener("change", ({ matches }) => {
   renderPanels();
 });
 const previewResize = new ResizeObserver(layoutChanged);
-for (const { area, photo: image } of [{ area: photoInner, photo }, ...Object.values(comparisonPanes), fullscreenPane]) {
+for (const { area, photo: image } of previewPanes) {
   previewResize.observe(area);
-  image.addEventListener("wheel", (event) => zoomPreview(event, image, area), { passive: false });
+  image.addEventListener("wheel", (event) => zoomPreview(event, image), { passive: false });
+  enablePhotoDrag(image, (dx, dy) => panPreview(image, dx, dy));
+  image.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || !image.hasAttribute("data-pannable")
+        || !Object.hasOwn(panKeys, event.key)) return;
+    panPreview(image, ...panKeys[event.key]);
+    event.preventDefault();
+  });
 }
+for (const fullscreen of [false, true]) {
+  const prefix = fullscreen ? "fullscreen-" : "";
+  for (const direction of ["out", "fit", "in"]) {
+    byId(`${prefix}zoom-${direction}`).addEventListener("click", () => stepPreviewZoom(fullscreen, direction));
+  }
+}
+enablePhotoDrag(pixelArea, (dx, dy) => pixelArea.scrollBy(-dx, -dy),
+  (event) => event.pointerType !== "touch" && event.target instanceof HTMLImageElement);
+new ResizeObserver(updatePixelPan).observe(pixelArea);
+renderZoomControls();
 storage.watch(useProject);
 if (!folderSupported) {
   write("welcome-footnote", "Import a copy of your project folder. Your photograph stays on this device.");

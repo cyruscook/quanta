@@ -337,7 +337,11 @@ async function verifyDisplayModes(page, project) {
     await page.locator('#revision-level').click();
   }
 
-  await checkWheelZoom(page, "#comparison-photo-b");
+  const otherPane = await left.boundingBox();
+  await checkZoomAndPan(page, '#comparison-photo-b', '#comparison-area-b', async () => {
+    assert.deepEqual(await left.boundingBox(), otherPane, 'Panning B should leave the A pane in place');
+    assert.equal(await page.locator('#zoom-level').textContent(), 'Mixed');
+  });
   await fullscreenButton.click();
   await fullscreen.locator(`canvas[data-revision="${project.selected}"]`).waitFor();
   if (['chromium', 'firefox'].includes(page.context().browser().browserType().name())) {
@@ -351,7 +355,14 @@ async function verifyDisplayModes(page, project) {
     const edge = Math.max(192, Math.min(1984, Math.ceil(bounds * density / 64) * 64));
     return canvas && Math.max(canvas.width, canvas.height) === edge;
   });
-  await checkWheelZoom(page, "#fullscreen-photo");
+  await checkZoomAndPan(page, '#fullscreen-photo', '#fullscreen-area');
+  const fullscreenPreview = fullscreen.locator('canvas[data-preview]');
+  await page.locator('#fullscreen-zoom-in').click();
+  await page.locator('#fullscreen-photo').evaluate(image => image.focus({ preventScroll: true }));
+  await page.keyboard.press('ArrowUp');
+  const zoomedFullscreen = await fullscreenPreview.boundingBox();
+  const fullscreenArea = await page.locator('#fullscreen-area').boundingBox();
+  const focusY = (fullscreenArea.y + fullscreenArea.height / 2 - zoomedFullscreen.y) / zoomedFullscreen.height;
   await fullscreen.getByRole('button', { name: 'Actual pixels' }).click();
   const actual = fullscreen.locator('#actual-pixel-area img');
   await page.waitForFunction(() => document.querySelector('#actual-pixel-area img')
@@ -361,8 +372,12 @@ async function verifyDisplayModes(page, project) {
   const full = await project.reference(project.selected, {});
   assert.deepEqual(await actual.evaluate(img => [img.naturalWidth, img.naturalHeight, img.clientWidth, img.clientHeight]),
     [full.frame.width, full.frame.height, full.frame.width, full.frame.height]);
+  assert.ok(await page.locator('#fullscreen-preview-zoom').isHidden());
+  await checkActualPixelPan(page, focusY);
   await fullscreen.getByRole('button', { name: 'Actual pixels' }).click();
-  await fullscreen.locator('#fullscreen-photo canvas').waitFor();
+  await fullscreenPreview.waitFor();
+  assert.deepEqual(await fullscreenPreview.boundingBox(), zoomedFullscreen,
+    'Closing Actual pixels should restore the fullscreen preview zoom and pan');
   await fullscreen.getByRole('button', { name: 'Exit fullscreen' }).click();
   await fullscreen.waitFor({ state: 'hidden' });
   await left.waitFor();
@@ -387,7 +402,8 @@ async function verifyDisplayModes(page, project) {
   await page.locator('#view-b').click();
   await frame(page, project.selected);
   assert.deepEqual(await canvasData(page), original, 'Leaving fullscreen restores the ordinary review render');
-  await checkWheelZoom(page, "#photo");
+  await checkZoomAndPan(page, '#photo', '#photo-inner');
+  await checkZoomControls(page, project);
   await page.locator('#compare-saved').click();
 }
 
@@ -1024,18 +1040,108 @@ async function linkedSourceFlow(browser, url, location) {
   }
 }
 
-async function checkWheelZoom(page, selector) {
-  const preview = page.locator(`${selector} canvas[data-preview]`);
+async function checkZoomAndPan(page, photoSelector, areaSelector, checkOtherPane) {
+  const selector = `${photoSelector} canvas[data-preview]`;
+  const preview = page.locator(selector);
   await preview.hover();
-  const fitted = (await preview.boundingBox()).width;
+  const fitted = await preview.boundingBox();
+  const area = await page.locator(areaSelector).boundingBox();
+  const horizontal = fitted.width / area.width > fitted.height / area.height;
+  const axis = horizontal ? 'x' : 'y';
+  const size = horizontal ? 'width' : 'height';
+  const center = { x: Math.round(area.x + area.width / 2), y: Math.round(area.y + area.height / 2) };
+  const offset = 24;
+  const anchor = { ...center, [axis]: center[axis] + offset };
+  const move = ({ x, y }) => page.mouse.move(x, y);
+  const near = (actual, expected, message) => {
+    assert.ok(Math.abs(actual - expected) < 2, `${photoSelector}: ${message} (${actual} vs ${expected})`);
+  };
+
+  await move(anchor);
   await page.mouse.wheel(0, -350);
   await page.waitForFunction(({ selector, fitted }) => {
     return document.querySelector(selector).getBoundingClientRect().width > fitted * 1.5;
-  }, { selector, fitted });
+  }, { selector, fitted: fitted.width });
+  const zoomed = await preview.boundingBox();
+  const imagePoint = (anchor[axis] - fitted[axis]) / fitted[size];
+  near(zoomed[axis] + imagePoint * zoomed[size], anchor[axis], 'Wheel zoom should keep the point under the pointer');
+
+  await move(center);
+  await page.mouse.down();
+  await move(anchor);
+  const dragged = await preview.boundingBox();
+  near(dragged[axis], zoomed[axis] + offset, 'Dragging should move the photograph with the pointer');
+  near(dragged[size], zoomed[size], 'Dragging should preserve the zoom');
+  await checkOtherPane?.();
+
+  await move({ ...center, [axis]: area[axis] - 12 });
+  await page.mouse.up();
+  const atEdge = await preview.boundingBox();
+  near(atEdge[axis] + atEdge[size], area[axis] + area[size], 'Dragging outside the pane should clamp at the image edge');
+  await move(center);
+  assert.deepEqual(await preview.boundingBox(), atEdge, 'Releasing outside the pane should end the drag');
+  const revision = await preview.getAttribute('data-revision');
+  await page.keyboard.press(horizontal ? 'ArrowLeft' : 'ArrowUp');
+  assert.ok((await preview.boundingBox())[axis] > atEdge[axis], 'An arrow key should pan the focused photograph');
+  assert.equal(await preview.getAttribute('data-revision'), revision);
+
   await page.mouse.wheel(0, 700);
   await page.waitForFunction(({ selector, fitted }) => {
     return Math.abs(document.querySelector(selector).getBoundingClientRect().width - fitted) < 1;
-  }, { selector, fitted });
+  }, { selector, fitted: fitted.width });
+  const reset = await preview.boundingBox();
+  near(reset.x, fitted.x, 'Returning to fit should center the photograph horizontally');
+  near(reset.y, fitted.y, 'Returning to fit should center the photograph vertically');
+  await page.mouse.down();
+  await move(anchor);
+  await page.mouse.up();
+  assert.deepEqual(await preview.boundingBox(), reset, 'Dragging a fitted photograph should leave it centered');
+}
+
+async function checkZoomControls(page, project) {
+  const preview = page.locator(mainCanvas);
+  const fit = page.locator('#zoom-fit');
+  const out = page.locator('#zoom-out');
+  const zoomIn = page.locator('#zoom-in');
+  const fitted = await preview.boundingBox();
+  assert.equal(await fit.getAttribute('aria-pressed'), 'true');
+  assert.ok(await out.isDisabled());
+  await zoomIn.click();
+  assert.ok((await preview.boundingBox()).width > fitted.width);
+  assert.equal(await fit.getAttribute('aria-pressed'), 'false');
+  await page.locator('#photo').evaluate(image => image.focus({ preventScroll: true }));
+  await page.keyboard.press('ArrowUp');
+  const framing = await preview.boundingBox();
+  await page.locator('#view-a').click();
+  await frame(page, project.base);
+  assert.deepEqual(await preview.boundingBox(), framing, 'Switching between matching revisions should retain framing');
+  await page.locator('#view-b').click();
+  await frame(page, project.selected);
+  await out.click();
+  assert.deepEqual(await preview.boundingBox(), fitted);
+  await zoomIn.click();
+  await fit.click();
+  assert.deepEqual(await preview.boundingBox(), fitted);
+  assert.equal(await page.locator('#zoom-level').textContent(), '1×');
+}
+
+async function checkActualPixelPan(page, focusY) {
+  const area = page.locator('#actual-pixel-area');
+  const scroll = await area.evaluate(element => ({
+    top: element.scrollTop, height: element.clientHeight, content: element.scrollHeight,
+  }));
+  const range = scroll.content - scroll.height;
+  if (range <= 0) return;
+  const expected = Math.max(0, Math.min(range, focusY * scroll.content - scroll.height / 2));
+  assert.ok(Math.abs(scroll.top - expected) < 2, 'Actual pixels should preserve the vertical focus of the preview');
+  if (range - scroll.top < 40) return;
+
+  const { x, y, width, height } = await area.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2, y + height / 2 - 40);
+  await page.mouse.up();
+  await page.waitForFunction(top => document.querySelector('#actual-pixel-area').scrollTop === top + 40, scroll.top);
 }
 
 async function reviewLinkFlow(browser, url, location) {
