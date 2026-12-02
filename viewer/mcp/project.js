@@ -28,7 +28,7 @@
     const agentStatus = text => { node("agent-progress").textContent = text; node("agent-progress").hidden = !text; };
 
     function controls() {
-      for (const id of ["use-current-photo","choose-photo","project-choice","edit-brief","check-candidates","adjust-photo","export-head","export-revision","refine-revision","delivery-download","export-create"]) {
+      for (const id of ["use-current-photo","choose-photo","project-choice","edit-brief","check-candidates","adjust-photo","export-head","export-revision","refine-revision","delivery-download","delivery-open","export-format","export-profile","export-create","export-close"]) {
         node(id).disabled = busy;
       }
       node("develop-brief").disabled = busy || !host.canShareFeedback || !brief.value.trim();
@@ -36,13 +36,14 @@
       node("project-panel").setAttribute("aria-busy", String(busy));
     }
 
-    async function run(task, report = status) {
+    async function run(task, report = status, focusAfter) {
       if (busy) return;
       busy = true;
       controls();
       try { await task(); }
-      catch (error) { report(error.message || "Could not complete this action. Try again."); }
+      catch (error) { report(error.message || "Could not complete this action. Try again."); return; }
       finally { busy = false; controls(); scheduleCheck(); }
+      focusAfter?.focus();
     }
 
     async function library() {
@@ -101,14 +102,16 @@
       picker.value = data.id;
       node("choose-photo").classList.remove("primary");
       node("workflow-draft").textContent = "Use in editing brief";
-      node("project-heading").textContent = data.name;
+      node("project-heading").textContent = "Develop photograph";
+      node("photo-source-label").hidden = false;
+      if (switched) node("photo-source").open = false;
       node("project-help").textContent = data.width + " × " + data.height + " pixels · Original preserved";
       node("choose-photo").textContent = "Upload another photo";
       node("project-controls").hidden = false;
       renderReviews();
       controls();
-      if (!currentFile) {
-        node("studio-title").textContent = "Photo studio";
+      if (!currentFile?.name.toLowerCase().endsWith(".quantabrief")) {
+        node("studio-title").textContent = "Saved photograph";
         node("studio-photo-name").textContent = data.name;
         const image = node("studio-photo");
         image.parentElement.dataset.file = "";
@@ -162,7 +165,6 @@
         await library();
         await selectProject(data);
         status("Photo imported. Describe the edit or adjust the photograph directly.");
-        brief.focus();
       } catch (error) {
         await bridge.project("cancel", {id:start.id}).catch(() => {});
         throw error;
@@ -175,13 +177,12 @@
       await library();
       await selectProject(data);
       status("Photo imported. Describe the edit below.");
-      brief.focus();
-    });
+    }, status, brief);
     node("choose-photo").onclick = () => node("photo-upload").click();
     node("photo-upload").onchange = event => {
       const file = event.target.files[0];
       event.target.value = "";
-      void run(() => upload(file));
+      if (file) void run(() => upload(file), status, brief);
     };
     picker.onchange = () => {
       const id = picker.value;
@@ -223,7 +224,7 @@
       if (!review) return;
       const saved = review.revision === project.head;
       node("decision-heading").textContent = saved ? "Saved version" : "Choose this version";
-      node("decision-description").textContent = review.label + (saved ? " is the saved project revision." : " is the selected candidate. Saving updates the project head.");
+      node("decision-description").textContent = review.label + (saved ? " is saved. You can export it at full resolution." : " is ready to save or export. Your original stays available.");
       controls();
     }
     node("approve-revision").onclick = () => run(async () => {
@@ -244,15 +245,21 @@
         brief.focus(); controls();
       });
     };
-    function showExport(revision, label) {
-      exportRevision = revision;
+    function clearDelivery() {
       delivery = undefined;
       if (deliveryUrl) URL.revokeObjectURL(deliveryUrl);
       deliveryUrl = undefined;
       node("delivery").hidden = true;
       node("delivery-link").hidden = true;
+      node("delivery-link").removeAttribute("href");
       node("delivery-download").hidden = false;
       node("export-status").textContent = "";
+    }
+    for (const id of ["export-format", "export-profile"]) node(id).onchange = clearDelivery;
+    dialog.addEventListener("close", clearDelivery);
+    function showExport(revision, label) {
+      exportRevision = revision;
+      clearDelivery();
       node("export-source").textContent = project.name + " · " + label;
       dialog.showModal();
     }
@@ -262,6 +269,7 @@
     node("export-close").onclick = () => { if (!busy) dialog.close(); };
     dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
     node("export-create").onclick = () => run(async () => {
+      clearDelivery();
       exportStatus("Rendering the full-resolution export…");
       const format = node("export-format").value;
       delivery = await bridge.project("export", {id:project.id, revision:exportRevision, format, profile:node("export-profile").value});
@@ -307,14 +315,24 @@
         controls();
       },
       showStudio(file) {
-        studioVisible = true; currentFile = file;
+        studioVisible = true;
+        if (file && file.resourceUri !== currentFile?.resourceUri) {
+          project = undefined;
+          setPending(null);
+          node("project-controls").hidden = true;
+          node("photo-source-label").hidden = true;
+          node("photo-source").open = true;
+          status("");
+          agentStatus("");
+        }
+        currentFile = file;
         node("use-current-photo").hidden = !file || !/\.(jpe?g|png)$/i.test(file.name);
         review = null;
         renderDecision();
         node("project-panel").hidden = false;
         void run(async () => {
           const projects = await library();
-          const saved = project?.id || recall(activeKey);
+          const saved = project?.id || (!file && recall(activeKey));
           if (saved && projects.some(p => p.id === saved)) await selectProject(await bridge.project("state", {id:saved}));
         });
       },

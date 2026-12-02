@@ -3,7 +3,7 @@ use std::{env, fs, io::Write, path::PathBuf};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use quanta_core::{Error, Result};
 use quanta_service::{Command, Service};
-use rmcp::model::{CallToolResult, Icon, JsonObject, MetaObject, Tool, ToolAnnotations};
+use rmcp::model::{CallToolResult, Icon, IconTheme, JsonObject, MetaObject, Tool, ToolAnnotations};
 use serde_json::{Value, json};
 
 use crate::review_app::{RESOURCE_URI, Sessions};
@@ -97,12 +97,23 @@ pub fn tools() -> Vec<Tool> {
             .with_annotations(ToolAnnotations::new().read_only(name != UPDATE))
             .with_meta(MetaObject(object(metadata)));
         if name == HOME || name == FILE {
-            tool = tool.with_icons(vec![
+            let themed_icon = |theme, svg: &[u8]| {
                 Icon::new(format!(
                     "data:image/svg+xml;base64,{}",
-                    STANDARD.encode(include_bytes!("../../../viewer/site/assets/quanta.svg"))
+                    STANDARD.encode(svg)
                 ))
-                .with_mime_type("image/svg+xml"),
+                .with_mime_type("image/svg+xml")
+                .with_theme(theme)
+            };
+            tool = tool.with_icons(vec![
+                themed_icon(
+                    IconTheme::Light,
+                    include_bytes!("../../../viewer/site/assets/quanta.svg"),
+                ),
+                themed_icon(
+                    IconTheme::Dark,
+                    include_bytes!("../../../viewer/site/assets/Quanta-Q-Dark.svg"),
+                ),
             ]);
         }
         let schema = match name {

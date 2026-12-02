@@ -1,6 +1,11 @@
 import type { ViewerActions, ViewerView } from "./view-state";
 
 export function ProjectEntry({ view, actions }: { view: ViewerView; actions: () => ViewerActions }) {
+  let projectTools!: HTMLDialogElement;
+  function chooseTool(action: () => void) {
+    projectTools.close();
+    action();
+  }
   return (
     <>
       <header class="topbar">
@@ -12,22 +17,49 @@ export function ProjectEntry({ view, actions }: { view: ViewerView; actions: () 
         <div class="top-indicator" id="update-status" role="status" aria-live="polite">{view.project.update}</div>
         <div class="top-actions">
           <button id="leave-review" onClick={() => actions().leaveReview()} type="button" hidden={!view.project.canLeaveReview}>Exit review</button>
-          <button id="open-folder" onClick={() => actions().openFolder()} type="button" hidden={!view.project.showFolderAction}>Open folder</button>
-          <button id="import-snapshot" onClick={() => actions().importSnapshot()} type="button" hidden={!view.project.showSnapshotAction}>Import snapshot</button>
+          <button id="project-tools" type="button" aria-haspopup="dialog" aria-controls="project-tools-dialog" hidden={!view.project.isOpen || view.project.inReview} onClick={() => projectTools.showModal()}>Project tools</button>
           <button id="refresh" onClick={() => actions().refresh()} type="button" hidden={!view.project.canRefresh}>{view.project.refreshLabel}</button>
-          <button id="new-project" onClick={() => actions().createProject()} type="button" hidden={!view.authoring.canCreate || !view.project.isOpen}>New project</button>
           <button id="edit-copy" onClick={() => actions().makeEditable()} type="button" hidden={!view.authoring.canMakeEditable}>Make editable copy</button>
           <button id="save-project" onClick={() => actions().saveProject()} type="button" class="primary" hidden={!view.authoring.editable} disabled={!view.authoring.canSave}>Save revision</button>
-          <button id="download-project" onClick={() => actions().downloadProject()} type="button" hidden={!view.authoring.canDownload}>Export project</button>
-          <button id="export-folder" onClick={() => actions().exportToFolder()} type="button" hidden={!view.authoring.canExportToFolder} disabled={view.authoring.exportingToFolder}>Export to folder</button>
           <button id="cancel-folder-export" onClick={() => actions().cancelFolderExport()} type="button" hidden={!view.authoring.exportingToFolder}>Cancel folder export</button>
-          <button id="install-model" onClick={() => actions().chooseModel()} type="button" hidden={!view.authoring.canInstallModel || !view.project.isOpen}>Install model pack</button>
-          <a id="download-model" class="button-link" rel="noopener noreferrer" href={view.authoring.modelDownload || undefined} hidden={!view.authoring.modelDownload || !view.project.isOpen}>Download grade pack</a>
           <button id="show-export" onClick={() => actions().openExport()} type="button" hidden={!view.project.canExport}>Export image</button>
-          <a class="button-link" href="../docs/">Docs</a>
-          <button id="show-help" onClick={() => actions().openHelp()} type="button" hidden={view.project.canLeaveReview} aria-label="Viewer help" class="icon-button">?</button>
+          <a class="button-link" href="../docs/" hidden={view.project.isOpen && !view.project.inReview}>Docs</a>
+          <button id="show-help" onClick={() => actions().openHelp()} type="button" hidden={view.project.canLeaveReview || (view.project.isOpen && !view.project.inReview)} aria-label="Viewer help">Help</button>
         </div>
       </header>
+
+      <dialog ref={projectTools} id="project-tools-dialog" aria-labelledby="project-tools-title">
+        <header class="dialog-heading"><h2 id="project-tools-title">Project tools</h2>
+          <form method="dialog"><button type="submit" autofocus>Close</button></form>
+        </header>
+        <section hidden={!view.authoring.canCreate && !view.project.showFolderAction && !view.project.showSnapshotAction && !view.authoring.canOpenArchive}>
+          <h3>Open</h3>
+          <div class="tool-actions">
+            <button id="new-project" onClick={() => chooseTool(actions().createProject)} type="button" hidden={!view.authoring.canCreate || !view.project.isOpen}>New project</button>
+            <button id="open-folder" onClick={() => chooseTool(actions().openFolder)} type="button" hidden={!view.project.showFolderAction}>Open folder</button>
+            <button id="import-snapshot" onClick={() => chooseTool(actions().importSnapshot)} type="button" hidden={!view.project.showSnapshotAction}>Import snapshot</button>
+            <button type="button" hidden={!view.authoring.canOpenArchive} onClick={() => chooseTool(actions().openArchive)}>Open project archive</button>
+          </div>
+        </section>
+        <section hidden={!view.authoring.canDownload && !view.authoring.canExportToFolder}>
+          <h3>Back up project</h3>
+          <div class="tool-actions">
+            <button id="download-project" onClick={() => chooseTool(actions().downloadProject)} type="button" hidden={!view.authoring.canDownload}>Export project</button>
+            <button id="export-folder" onClick={() => chooseTool(actions().exportToFolder)} type="button" hidden={!view.authoring.canExportToFolder} disabled={view.authoring.exportingToFolder}>Export to folder</button>
+          </div>
+        </section>
+        <section hidden={!view.authoring.canInstallModel && !view.authoring.modelDownload}>
+          <h3>Model packs</h3>
+          <div class="tool-actions">
+            <button id="install-model" onClick={() => chooseTool(actions().chooseModel)} type="button" hidden={!view.authoring.canInstallModel || !view.project.isOpen}>Install model pack</button>
+            <a id="download-model" onClick={() => projectTools.close()} class="button-link" rel="noopener noreferrer" href={view.authoring.modelDownload || undefined} hidden={!view.authoring.modelDownload || !view.project.isOpen}>Download grade pack</a>
+          </div>
+        </section>
+        <div class="tool-actions tool-help">
+          <a href="../docs/">Documentation</a>
+          <button type="button" onClick={() => chooseTool(actions().openHelp)}>Viewer help</button>
+        </div>
+      </dialog>
 
       <input id="snapshot-input" type="file" ref={(input) => input.setAttribute("webkitdirectory", "")} multiple hidden />
       <input id="linked-source-input" type="file" hidden />
@@ -45,24 +77,37 @@ export function ProjectEntry({ view, actions }: { view: ViewerView; actions: () 
       </div>
 
       <main id="welcome" class="welcome" hidden={view.project.isOpen}>
-        <section class="welcome-card" aria-labelledby="welcome-title">
-          <div class="welcome-art" aria-hidden="true"><span></span></div>
-          <h1 id="welcome-title">{view.welcome.title}</h1>
-          <p id="welcome-description">{view.welcome.description}</p>
-          <div class="welcome-actions">
-            <button id="welcome-new" onClick={() => actions().createProject()} class="primary" type="button" hidden={!view.authoring.canCreate}>Import photograph</button>
-            <button id="welcome-open" onClick={() => actions().openFolder()} type="button" hidden={!view.project.canOpenFolder}>Open folder</button>
-            <button id="welcome-import" onClick={() => actions().importSnapshot()} type="button" hidden={!view.project.canImportSnapshot}>Import snapshot</button>
-            <button id="welcome-archive" onClick={() => actions().openArchive()} type="button" hidden={!view.authoring.canOpenArchive}>Open project archive</button>
-            <button id="welcome-model" onClick={() => actions().chooseModel()} type="button" hidden={!view.authoring.canInstallModel}>Install model pack</button>
-            <a id="welcome-download-model" class="button-link" rel="noopener noreferrer" href={view.authoring.modelDownload || undefined} hidden={!view.authoring.modelDownload}>Download grade pack</a>
+        <section class="welcome-card" aria-labelledby="welcome-title" aria-busy={view.welcome.importing}>
+          <div class="welcome-art" aria-hidden="true"></div>
+          <div class="welcome-content">
+            <h1 id="welcome-title">{view.welcome.title}</h1>
+            <p id="welcome-description">{view.welcome.description}</p>
+            <div class="welcome-actions">
+              <button disabled={view.welcome.importing} id="welcome-new" onClick={() => actions().createProject()} class="primary" type="button" hidden={!view.authoring.canCreate}>{view.welcome.importing ? "Opening file…" : "Import photograph"}</button>
+            </div>
+            <div class="welcome-group" hidden={!view.project.canOpenFolder && !view.project.canImportSnapshot && !view.authoring.canOpenArchive}>
+              <h2>Open a project</h2>
+              <div class="welcome-actions">
+                <button id="welcome-open" onClick={() => actions().openFolder()} type="button" hidden={!view.project.canOpenFolder}>Open folder</button>
+                <button id="welcome-import" onClick={() => actions().importSnapshot()} type="button" hidden={!view.project.canImportSnapshot}>Import snapshot</button>
+                <button disabled={view.welcome.importing} id="welcome-archive" onClick={() => actions().openArchive()} type="button" hidden={!view.authoring.canOpenArchive}>Open project archive</button>
+              </div>
+            </div>
+            <div class="welcome-group model-tools" hidden={!view.authoring.canInstallModel && !view.authoring.modelDownload}>
+              <h2>Model packs</h2>
+              <div class="welcome-actions">
+                <button id="welcome-model" onClick={() => actions().chooseModel()} type="button" hidden={!view.authoring.canInstallModel}>Install model pack</button>
+                <a id="welcome-download-model" class="button-link" rel="noopener noreferrer" href={view.authoring.modelDownload || undefined} hidden={!view.authoring.modelDownload}>Download grade pack</a>
+              </div>
+            </div>
+            <p class="welcome-footnote" id="welcome-footnote" hidden={view.project.canLeaveReview}>{typeof window.showDirectoryPicker === "function"
+              ? "Browser projects are saved on this device. Export a project archive to keep a portable copy."
+              : "Photographs and edits stay on this device. Export project archives to keep portable copies."}</p>
           </div>
-          <p class="welcome-footnote" id="welcome-footnote" hidden={view.project.canLeaveReview}>{typeof window.showDirectoryPicker === "function"
-            ? "Browser projects are saved on this device. Export a project archive to keep a portable copy."
-            : "Photographs and edits stay on this device. Export project archives to keep portable copies."}</p>
         </section>
-        <p class="welcome-footnote"><a href="../THIRD-PARTY.html">Third-party notices</a></p>
-        <span class="build build-welcome" id="version-welcome" title={view.build.commit}>{view.build.label}</span>
+        <footer class="welcome-footer"><a href="../THIRD-PARTY.html">Third-party notices</a>
+          <span class="build" id="version-welcome" title={view.build.commit}>{view.build.label}</span>
+        </footer>
       </main>
     </>
   );

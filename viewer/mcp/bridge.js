@@ -170,6 +170,10 @@
 
     function updateContext(changes) {
       if (Object.hasOwn(changes, "openai/modelContext")) modelContextSeen = true;
+      // A theme-only update invalidates colour tokens supplied for the previous appearance.
+      if (changes.theme && changes.theme !== context.theme && !Object.hasOwn(changes, "styles")) {
+        context = { ...context, styles: undefined };
+      }
       context = { ...context, ...changes };
       onHostContext?.(context);
       scheduleSize();

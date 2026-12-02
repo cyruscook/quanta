@@ -267,6 +267,10 @@ code { font-size: .88em; }
   outline-offset: 4px;
 }
 
+.comparison-choices { display: inline-flex; gap: 2px; border: 1px solid var(--stroke); border-radius: 8px; padding: 3px; }
+.comparison-choices button { border: 0; border-radius: 5px; padding: 7px 14px; color: var(--muted); background: transparent; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.comparison-choices button[aria-pressed="true"] { background: #384035; color: #eff8e5; }
+#comparison-choices:not(:empty) { margin-top: .75rem; }
 .hero-photo figcaption {
   display: flex;
   justify-content: space-between;
@@ -332,7 +336,23 @@ code { font-size: .88em; }
   margin-block: 3.4rem 4rem;
 }
 
-.docs-content { max-width: 760px; }
+.docs-main { display: grid; grid-template-columns: minmax(155px, .34fr) minmax(0, 760px); gap: clamp(28px, 5vw, 80px); align-items: start; }
+.docs-index { position: sticky; top: 2rem; display: grid; gap: 3px; padding-left: 16px; border-left: 1px solid var(--stroke); }
+.docs-index strong { font-size: .83rem; margin-bottom: 6px; }
+.docs-index a { width: fit-content; color: var(--muted); padding-block: 5px; text-underline-offset: 3px; }
+.docs-content { min-width: 0; max-width: 760px; }
+.setup-list { border-top: 1px solid var(--stroke); }
+.setup-list a { position: relative; padding: 14px 30px 14px 0; display: grid; gap: 3px; border-bottom: 1px solid var(--stroke); text-decoration: none; }
+.setup-list a::after { content: "→"; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); color: var(--accent); }
+.setup-list a:hover strong { color: var(--accent); text-decoration: underline; }
+.setup-list span { color: var(--muted); font-size: .9rem; line-height: 1.45; }
+.docs-content blockquote { margin: 1rem 0; padding: 8px 18px; border-left: 3px solid var(--accent); font: 1.2rem/1.5 Georgia, serif; }
+@media (max-width: 800px) {
+  .docs-main { display: flex; flex-direction: column; gap: 20px; }
+  .docs-index { position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 14px; padding: 0; border: 0; font-size: .83rem; }
+  .docs-index strong { width: 100%; margin: 0; }
+  .docs-content { width: 100%; }
+}
 
 .docs-content h1 {
   font-size: clamp(2.9rem, 6.3vw, 4.75rem);
@@ -433,4 +453,10 @@ code { font-size: .88em; }
   .site-nav a > span { display: none; }
   .site-header .brand img { width: clamp(84px, 27vw, 96px); height: auto; }
   .hero h1 { font-size: clamp(2.75rem, 11.2vw, 3.4rem); }
+}
+
+@media (pointer: coarse) {
+  .site-nav a, .docs-index a { display: inline-flex; align-items: center; min-height: 44px; }
+  .comparison-choices button, .copy-button { min-height: 44px; }
+  .copy-mount:not(:empty) + pre { margin-top: 3.5rem; }
 }

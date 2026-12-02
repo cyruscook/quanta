@@ -28,9 +28,9 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <h1 id="hero-title">Photo editing<br>for <em>agents.</em></h1>
-        <p>Give your agent an editing brief. Quanta turns its edits into versions you can compare, give feedback on, and export.</p>
+        <p>Describe the look you want in ChatGPT or Claude. Compare the edits against your original, refine your favourite, and export the full-resolution photograph.</p>
         <div class="actions">
-          <a class="button primary" href="./docs/#install">Get started<span aria-hidden="true">→</span></a>
+          <a class="button primary" href="./docs/#install">Set up Quanta<span aria-hidden="true">→</span></a>
           <a class="button secondary" href="./viewer/">Open Viewer<span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -38,8 +38,9 @@
         <div class="comparison-mount" id="comparison">
           <img class="hero-image" src="./site/assets/coast-lifted.webp" width="1200" height="800" alt="Sea stacks and breaking waves at dusk, with the exposure lifted by 0.85 EV." fetchpriority="high">
         </div>
+        <div id="comparison-choices"></div>
         <figcaption>
-          <span>Example edit · AI-generated source</span>
+          <span>Coastal dusk · AI-generated photograph</span>
           <code>exposure&nbsp; +0.85 EV</code>
         </figcaption>
       </figure>
@@ -50,11 +51,11 @@
       <ol class="workflow-list">
         <li>
           <h3>Give your agent a brief</h3>
-          <p>Share a photograph and tell your agent what you want to change. It edits through the Quanta CLI or MCP server.</p>
+          <p>Open a photo in Quanta Studio or give your agent its local path. Describe the light, colour, or detail you want to change.</p>
         </li>
         <li>
           <h3>Compare candidate edits</h3>
-          <p>Open the <code>.quanta</code> project in Viewer to compare revisions and tell your agent exactly which edit to refine.</p>
+          <p>Inspect versions in your conversation or open the project in Viewer. Leave feedback on the revision you want to refine.</p>
         </li>
         <li>
           <h3>Save the one you want</h3>

@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "quanta",
   "display_name": "Quanta",
-  "description": "Develop and review photographs with the local Quanta MCP server.",
+  "description": "Develop photographs locally, compare edits in your conversation, and give feedback before saving or exporting.",
   "author": {
     "name": "cyruscook",
     "url": "https://github.com/cyruscook"

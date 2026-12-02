@@ -205,6 +205,7 @@ async function desktopFlow(host, launch) {
   await host.notify('ui/notifications/host-context-changed', { theme: 'dark' });
   await waitFor('a legitimate host theme change', async () => (await root.getAttribute('data-theme')) === 'dark');
   await checkWordmark(frame, 'dark');
+  assert.notEqual(await frame.locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(255, 255, 255)');
   assert.equal(await frame.locator('#review-title').isVisible(), false, 'A sibling frame cannot launch a review');
   await host.notify('ui/notifications/host-context-changed', { theme: 'light' });
   await host.notify('ui/notifications/tool-result', launch);
@@ -359,6 +360,7 @@ async function projectFlow(host, mcp) {
   await waitFor('candidate saved from sidebar', async () => (await frame.locator('#decision-heading').innerText()) === 'Saved version');
   assert.equal((await mcp.success('quanta_open',{document:state.document})).head,candidate.revision.id);
   await frame.locator('#export-revision').click();
+  await screenshot(host.page, 'export-mobile-light.png');
   await frame.locator('#export-format').selectOption('png');
   await frame.locator('#export-create').click();
   await frame.locator('#delivery').waitFor();
@@ -371,6 +373,9 @@ async function projectFlow(host, mcp) {
   assert.match(await frame.locator('#delivery-link').getAttribute('href'), /^blob:/);
   const downloaded = host.requests.filter(r => r.args.action === 'download').map(r => Buffer.from(r.reply.structuredContent.data,'base64'));
   assert.deepEqual(Buffer.concat(downloaded),native);
+  await frame.locator('#export-format').selectOption('jpeg');
+  assert.ok(await frame.locator('#delivery').isHidden(), 'Changing the format clears the previous export');
+  assert.equal(await frame.locator('#delivery-link').getAttribute('href'), null);
   await frame.locator('#export-close').click();
   await frame.locator('#studio-back').click();
   await frame.locator('#quick-adjust summary').click();
@@ -451,6 +456,20 @@ try {
   } finally { await studio.close(); }
   const projectHost = await sandbox.open(browser, mcp, {theme:'light', viewport:{width:390,height:844}});
   try { await projectFlow(projectHost,mcp); } finally { await projectHost.close(); }
+  const fileHost = await sandbox.open(browser, mcp, {
+    theme: 'light', viewport: { width: 320, height: 640 }, openedPhoto: { path: source, blob: await readFile(source, 'base64') },
+  });
+  try {
+    const file = { name: 'espresso-saucer.png', resourceUri: 'host-resource://espresso' };
+    await fileHost.show(await mcp.call('quanta_photo', { file }));
+    await fileHost.frame.locator('#studio-photo:visible').waitFor();
+    const importButton = fileHost.frame.getByRole('button', { name: 'Edit this photo' });
+    await importButton.click();
+    await fileHost.frame.locator('#edit-brief:enabled').waitFor();
+    assert.equal(await fileHost.frame.locator('#studio-title').textContent(), 'Saved photograph');
+    await screenshot(fileHost.page, 'file-project-light.png');
+    fileHost.verify();
+  } finally { await fileHost.close(); }
   const desktop = await sandbox.open(browser, mcp, {
     theme: 'light', viewport: { width: 1120, height: 760 }, failFirstPreview: true, spoofFirstLaunch: true,
   });

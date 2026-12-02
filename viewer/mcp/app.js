@@ -35,6 +35,8 @@ let briefVersion;
 let briefDirty = false;
 let savingBrief = false;
 let studioBusy = false;
+const recentLimit = 4;
+let allReviews = false;
 const workflowPicker = byId("workflow-choice");
 
 function applyDeepLink() {
@@ -82,6 +84,7 @@ async function loadPhoto() {
       byId("brief-status").textContent = briefVersion ? "" : "Read-only file";
       return;
     }
+    if (projectUI.hasProject()) return;
     byId("studio-photo").src = src;
     byId("studio-photo").hidden = false;
     showMessage("photo-status", "");
@@ -109,9 +112,20 @@ function renderStudio(data) {
     byId("open-original").hidden = !host.canOpenFile;
     void loadPhoto();
   }
+  renderRecentReviews();
+  const previous = workflowPicker.value;
+  workflowPicker.replaceChildren(...library.workflows.map(w => new Option(w.name, w.uri)));
+  if (library.workflows.some(w => w.uri === previous)) workflowPicker.value = previous;
+  applyDeepLink();
+  updateWorkflow();
+  registerWorkflowTool();
+  projectUI.showStudio(file);
+}
+
+function renderRecentReviews() {
   const list = byId("studio-reviews");
   list.replaceChildren();
-  for (const review of library.reviews) {
+  for (const review of allReviews ? library.reviews : library.reviews.slice(0, recentLimit)) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = review.title || "Photo review";
@@ -126,14 +140,17 @@ function renderStudio(data) {
     hint.textContent = "Ask Quanta to compare revisions. Your comparisons will appear here.";
     list.append(hint);
   }
-  const previous = workflowPicker.value;
-  workflowPicker.replaceChildren(...library.workflows.map(w => new Option(w.name, w.uri)));
-  if (library.workflows.some(w => w.uri === previous)) workflowPicker.value = previous;
-  applyDeepLink();
-  updateWorkflow();
-  registerWorkflowTool();
-  projectUI.showStudio(file);
+  const toggle = byId("toggle-reviews");
+  toggle.hidden = library.reviews.length <= recentLimit;
+  toggle.textContent = allReviews ? "Show fewer reviews" : `Show all ${library.reviews.length} reviews`;
+  toggle.setAttribute("aria-expanded", String(allReviews));
 }
+
+byId("toggle-reviews").onclick = () => {
+  allReviews = !allReviews;
+  renderRecentReviews();
+  if (allReviews) byId("studio-reviews").children[recentLimit]?.focus();
+};
 
 let workflowToolRegistered = false;
 function registerWorkflowTool() {
@@ -254,6 +271,7 @@ function setHostContext(context = {}) {
   for (const [source, target] of [["--color-background-primary","--paper"],["--color-text-primary","--ink"],["--color-text-secondary","--muted"],["--color-border-primary","--line"]]) {
     const value = context.styles?.variables?.[source];
     if (typeof value === "string" && CSS.supports("color",value)) document.documentElement.style.setProperty(target,value);
+    else document.documentElement.style.removeProperty(target);
   }
   const { theme, safeAreaInsets, displayMode: mode } = context;
   const root = document.documentElement;
@@ -689,6 +707,11 @@ document.addEventListener("keydown", (event) => {
   byId("inspect").focus();
 });
 wipe.addEventListener("input", layoutPhotos);
+stage.addEventListener("click", event => {
+  if (view === "wipe" && !stage.hasAttribute("data-pannable") && event.target.closest(".photo-window")) {
+    updateWipe(event.clientX);
+  }
+});
 new ResizeObserver(layoutPhotos).observe(stage);
 window.addEventListener("resize", layoutPhotos);
 

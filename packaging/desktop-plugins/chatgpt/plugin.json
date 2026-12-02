@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "quanta",
-  "description": "Develop photographs with a local Quanta MCP server on Apple Silicon.",
+  "description": "Develop photos locally on Apple Silicon. Compare versions, give feedback, and export your chosen edit.",
   "homepage": "https://cyruscook.github.io/quanta/",
   "repository": "https://github.com/cyruscook/quanta",
   "extensions": {

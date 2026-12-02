@@ -169,6 +169,12 @@ async function pagesRoutes(browser, siteUrl, viewerUrl, build) {
     assert.equal(await comparison.inputValue(), '50');
     await comparison.press('ArrowRight');
     assert.equal(await comparison.getAttribute('aria-valuetext'), '51 percent original, 49 percent edited');
+    for (const [name, position] of [['Original', '100'], ['Edited', '0'], ['Split view', '50']]) {
+      const view = page.getByRole('button', { name, exact: true });
+      await view.click();
+      assert.equal(await comparison.inputValue(), position);
+      assert.equal(await view.getAttribute('aria-pressed'), 'true');
+    }
     assert.equal((await page.goto(docsUrl)).status(), 200);
     await page.getByRole('heading', { level: 1, name: 'Using Quanta' }).waitFor();
     assert.equal((await page.goto(viewerUrl)).status(), 200);

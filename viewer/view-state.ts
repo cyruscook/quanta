@@ -77,8 +77,9 @@ export function createViewerView() {
       canGrade: false,
     },
     welcome: {
+      importing: false,
       title: "Edit a photograph",
-      description: "Import a photograph to start editing, or open a Quanta project to review its revisions.",
+      description: "Drop a photograph or project ZIP here, or choose a file to get started.",
     },
     notice: {
       message: "",

@@ -25,7 +25,7 @@ Author from a local JPEG, still PNG, supported TIFF, or a supported CR2 or DNG o
 
 Browser originals are limited to 128 MiB and 24 megapixels. Previews are limited to 4 megapixels and 4096 pixels per edge. Full-resolution export uses the revision’s output grid, up to 24 megapixels and 256 MiB encoded, subject to the working-memory budget. Export options are 8-bit sRGB JPEG, 8-bit or 16-bit sRGB PNG or TIFF, and 16-bit display-linear sRGB TIFF. Use native export for revisions outside these limits.
 
-The browser commits editing commands to IndexedDB. Use **Export project** or `backup` to keep a portable ZIP of up to 512 MiB. Where the browser supports writable directory access, **Export to folder** asks you to choose a parent directory. Quanta writes and verifies the project objects before publishing `manifest.json`. Grant access to the same destination to resume an interrupted export. Choose a new destination if a completed project already uses that name.
+The browser commits editing commands to IndexedDB. Use **Project tools → Export project** or `backup` to keep a portable ZIP of up to 512 MiB. Where the browser supports writable directory access, **Export to folder** asks you to choose a parent directory. Quanta writes and verifies the project objects before publishing `manifest.json`. Grant access to the same destination to resume an interrupted export. Choose a new destination if a completed project already uses that name.
 
 For offline editing, open the Viewer once from a secure origin and wait until its service worker is active. Subsequent offline visits use the cached app shell and local project data.
 

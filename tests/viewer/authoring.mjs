@@ -17,6 +17,7 @@ const { server, url, setServing } = await serveViewer(site);
 const temp = await mkdtemp(join(tmpdir(), 'quanta-browser-author-'));
 
 async function grantedFolderReplay(page, engine, revision, pixelDigest) {
+  await page.locator('#project-tools').click();
   await page.locator('#export-folder').click();
   await page.locator('#toast').filter({ hasText: 'Project exported to portrait-6.quanta.' }).waitFor();
   const entries = await page.evaluate(async () => {
@@ -41,6 +42,7 @@ async function grantedFolderReplay(page, engine, revision, pixelDigest) {
   }
   cli(native, 'verify', { document });
   assert.equal(cli(native, 'render', { document, revision, targets: ['receipt'] }).pixel_digest, pixelDigest);
+  await page.locator('#project-tools').click();
   await page.locator('#export-folder').click();
   await page.locator('#notice-message').filter({ hasText: 'A project already exists' }).waitFor();
 }
@@ -62,7 +64,15 @@ async function run(browser, name) {
       };
     });
     await page.goto(url);
-    await pick(page, '#welcome-new', source);
+    if (name === 'chrome' || name === 'chromium') {
+      await page.locator('#welcome').evaluate((welcome, bytes) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([Uint8Array.from(bytes)], 'portrait-6.jpg', { type: 'image/jpeg' }));
+        welcome.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+      }, [...await readFile(source)]);
+    } else {
+      await pick(page, '#welcome-new', source);
+    }
     await managed(page);
     const document = await page.evaluate(() => window.quanta.project());
     const initial = await ok(page, 'describe', { document, operation: 'exposure' });
@@ -126,6 +136,7 @@ async function run(browser, name) {
     assert.equal((await ok(page, 'describe', { document })).head, saved);
 
     const snapshot = page.waitForEvent('download');
+    await page.locator('#project-tools').click();
     await page.locator('#download-project').click();
     const archive = join(temp, `${name}.zip`);
     await (await snapshot).saveAs(archive);

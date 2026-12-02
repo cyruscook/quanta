@@ -125,6 +125,7 @@ try {
   assert.equal((await browserResult(page, 'describe', { document })).head, revision);
   const browserPng = await exportBrowser(page, document, revision);
   const arriving = page.waitForEvent('download');
+  await page.locator('#project-tools').click();
   await page.locator('#download-project').click();
   const archive = join(output, 'browser-authored.zip');
   await (await arriving).saveAs(archive);

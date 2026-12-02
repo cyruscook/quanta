@@ -80,6 +80,7 @@ async function portableReplay(browser, directory) {
     await page.locator('#save-project').click();
     await page.locator('#save-project:disabled').waitFor();
     const arriving = page.waitForEvent('download');
+    await page.locator('#project-tools').click();
     await page.locator('#download-project').click();
     const zip = join(directory, 'grade.zip');
     await (await arriving).saveAs(zip);

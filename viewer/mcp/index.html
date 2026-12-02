@@ -27,17 +27,30 @@
         <img id="studio-photo" src="../site/assets/coast-original.webp" alt="Sea stacks and surf at dusk">
         <div class="studio-caption"><h1 id="studio-title">Photo studio</h1><span id="studio-photo-name"></span></div>
       </div>
+      <section id="brief-panel" aria-labelledby="brief-heading" hidden>
+        <h2 id="brief-heading">Edit brief</h2>
+        <label for="brief-text">Notes for this photograph</label>
+        <textarea id="brief-text" rows="5" maxlength="16000" readonly></textarea>
+        <button id="save-brief" class="primary" type="button" disabled>Save notes</button>
+        <button id="reload-brief" type="button" hidden>Discard edits and reload</button>
+        <p id="brief-status" role="status"></p>
+      </section>
       <section id="project-panel" aria-labelledby="project-heading" hidden>
-        <div class="studio-section"><h2 id="project-heading">Develop a photograph</h2>
-          <button type="button" id="use-current-photo" hidden>Edit this photo</button><button type="button" id="choose-photo" class="primary">Upload photo</button>
-          <input id="photo-upload" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,.raf" hidden>
-        </div>
-        <p id="project-help">Choose a photograph to edit, compare and export. Your original stays untouched.</p>
-        <details id="import-options"><summary>TIFF import options</summary>
-          <label for="source-interpretation">Interpret untagged TIFF as</label>
-          <select id="source-interpretation"><option value="">Use embedded profile</option><option value="srgb-v1">sRGB</option><option value="scene-linear-srgb-v1">Scene-linear sRGB</option><option value="display-linear-srgb-v1">Display-linear sRGB</option></select>
+        <div class="studio-section"><h2 id="project-heading">Develop a photograph</h2></div>
+        <p id="project-help">Import a JPEG, PNG, TIFF, CR2, DNG or RAF up to 256 MiB. Quanta keeps a local copy of your original.</p>
+        <details id="photo-source" open>
+          <summary id="photo-source-label" hidden>Change photograph</summary>
+          <div class="project-actions">
+            <button type="button" id="use-current-photo" hidden>Edit this photo</button>
+            <button type="button" id="choose-photo" class="primary">Upload photo</button>
+            <input id="photo-upload" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,.raf" hidden>
+          </div>
+          <details id="import-options"><summary>TIFF import options</summary>
+            <label for="source-interpretation">Interpret untagged TIFF as</label>
+            <select id="source-interpretation"><option value="">Use embedded profile</option><option value="srgb-v1">sRGB</option><option value="scene-linear-srgb-v1">Scene-linear sRGB</option><option value="display-linear-srgb-v1">Display-linear sRGB</option></select>
+          </details>
+          <label id="project-selector" hidden>Studio project<select id="project-choice"></select></label>
         </details>
-        <label id="project-selector" hidden>Studio project<select id="project-choice"></select></label>
         <p id="project-progress" role="status"></p>
         <div id="project-controls" hidden>
           <label for="edit-brief">Editing brief</label>
@@ -58,17 +71,10 @@
       </section>
       <p id="photo-status" class="notice" role="status" hidden></p>
       <button id="open-original" type="button" hidden>Open file in desktop</button>
-      <section id="brief-panel" aria-labelledby="brief-heading" hidden>
-        <h2 id="brief-heading">Edit brief</h2>
-        <label for="brief-text">Notes for this photograph</label>
-        <textarea id="brief-text" rows="5" maxlength="16000" readonly></textarea>
-        <button id="save-brief" class="primary" type="button" disabled>Save notes</button>
-        <button id="reload-brief" type="button" hidden>Discard edits and reload</button>
-        <p id="brief-status" role="status"></p>
-      </section>
       <section aria-labelledby="recent-heading">
         <div class="studio-section"><h2 id="recent-heading">Recent reviews</h2><button id="refresh-library" type="button">Refresh</button></div>
         <div id="studio-reviews"></div>
+        <button id="toggle-reviews" type="button" aria-controls="studio-reviews" aria-expanded="false" hidden></button>
       </section>
       <section aria-labelledby="workflow-heading">
         <div class="studio-section"><h2 id="workflow-heading">Photographic workflows</h2></div>
@@ -76,7 +82,7 @@
         <select id="workflow-choice"></select>
         <p id="workflow-description"></p>
         <details id="workflow-details" hidden><summary>Review guidance</summary><p id="workflow-guidance"></p></details>
-        <button id="workflow-draft" class="primary" type="button">Add to chat draft</button>
+        <button id="workflow-draft" type="button">Add to chat draft</button>
       </section>
     </section>
     <p id="studio-status" role="status" hidden></p>
@@ -189,18 +195,20 @@
       <p id="decision-status" role="status"></p>
     </section>
     <dialog id="export-dialog" aria-labelledby="export-heading">
-      <div class="summary-header"><h2 id="export-heading">Export photograph</h2><button id="export-close" type="button" aria-label="Close export">×</button></div>
-      <p id="export-source"></p>
-      <label for="export-format">File format</label>
-      <select id="export-format"><option value="jpeg">JPEG · 8-bit</option><option value="png">PNG · 8-bit</option><option value="tiff">TIFF · 16-bit</option></select>
-      <label for="export-profile">Color profile</label>
-      <select id="export-profile"><option value="srgb">sRGB</option><option value="display_p3">Display P3</option></select>
-      <button class="primary" id="export-create" type="button">Export full resolution</button>
-      <p id="export-status" role="status"></p>
-      <div id="delivery" hidden><p id="delivery-name"></p><p id="delivery-path"></p>
-        <button id="delivery-open" type="button" hidden>Open exported file</button>
-        <button id="delivery-download" type="button">Prepare download</button>
-        <a id="delivery-link" hidden>Download photograph</a>
+      <div class="summary-header"><h2 id="export-heading">Export photograph</h2><button class="icon-button" id="export-close" type="button" aria-label="Close export">×</button></div>
+      <div class="export-body">
+        <p id="export-source"></p>
+        <label for="export-format">File format</label>
+        <select id="export-format"><option value="jpeg">JPEG · 8-bit</option><option value="png">PNG · 8-bit</option><option value="tiff">TIFF · 16-bit</option></select>
+        <label for="export-profile">Color profile</label>
+        <select id="export-profile"><option value="srgb">sRGB</option><option value="display_p3">Display P3</option></select>
+        <button class="primary" id="export-create" type="button">Export full resolution</button>
+        <p id="export-status" role="status"></p>
+        <div id="delivery" hidden><p id="delivery-name"></p><p id="delivery-path"></p>
+          <button id="delivery-open" type="button" hidden>Open exported file</button>
+          <button id="delivery-download" type="button">Prepare download</button>
+          <a id="delivery-link" hidden>Download photograph</a>
+        </div>
       </div>
     </dialog>
   </main>

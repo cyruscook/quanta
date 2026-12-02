@@ -3,10 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <style>
+    :root { font: 100%/1.65 system-ui, sans-serif; color-scheme: light dark; }
+    body { margin: 0; }
+    main { max-width: 70ch; padding: clamp(1.25rem, 5vw, 4rem); margin: auto; overflow-wrap: anywhere; }
+    h1, h2 { line-height: 1.15; letter-spacing: -.035em; }
+    h2 { margin-block-start: 2rem; }
+    a { text-underline-offset: .18em; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  </style>
   <title>Quanta third-party notices</title>
 </head>
 <body>
   <main>
+    <a href="./viewer/">← Quanta Viewer</a>
     <h1>Quanta third-party notices</h1>
     <h2>RAW decoding</h2>
     <p>The Quanta WebAssembly renderer incorporates rawler 0.8.0 under the GNU Lesser General Public

@@ -25,21 +25,37 @@
   </header>
 
   <main class="frame docs-main" id="main" tabindex="-1">
+    <nav class="docs-index" aria-label="On this page">
+      <strong>On this page</strong>
+      <a href="#install">Choose your setup</a>
+      <a href="#agent">Make a first edit</a>
+      <a href="#cli">CLI example</a>
+    </nav>
     <article class="docs-content">
       <h1>Using Quanta</h1>
       <p>Ask your agent to develop a photograph, then compare its edits in your conversation or in Quanta Viewer.</p>
 
       <section id="install" aria-labelledby="install-heading">
-        <h2 id="install-heading">Install</h2>
-        <p>For ChatGPT Desktop or Claude Desktop, follow the <a href="https://github.com/cyruscook/quanta/blob/HEAD/docs/desktop-plugins.md">desktop plugin installation guide</a>. For the command line, install with Homebrew or download the binaries for your platform from <a href="https://github.com/cyruscook/quanta/releases/latest">GitHub Releases</a>.</p>
+        <h2 id="install-heading">Choose your setup</h2>
+        <div class="setup-list">
+          <a href="https://github.com/cyruscook/quanta/blob/HEAD/docs/desktop-plugins.md#install-in-chatgpt-desktop"><strong>ChatGPT Desktop</strong><span>Install Quanta Studio in a local Work environment on Apple Silicon.</span></a>
+          <a href="https://github.com/cyruscook/quanta/blob/HEAD/docs/desktop-plugins.md#install-in-claude-desktop"><strong>Claude Desktop</strong><span>Install the desktop extension for Apple Silicon or Linux x86-64.</span></a>
+          <a href="../viewer/"><strong>Quanta Viewer</strong><span>Open a local photo, project folder, or ZIP in your browser.</span></a>
+        </div>
+        <h3>Command line</h3>
+        <p>Install with Homebrew, or download the CLI and MCP server for your platform from <a href="https://github.com/cyruscook/quanta/releases/latest">GitHub Releases</a>.</p>
         <div class="code-block">
           <div class="copy-mount" data-copy-label="installation command"></div>
-          <pre><code>brew install cyruscook/tap/quanta</code></pre>
+          <pre tabindex="0" aria-label="Homebrew installation command"><code>brew install cyruscook/tap/quanta</code></pre>
         </div>
       </section>
 
       <section id="agent" aria-labelledby="agent-heading">
-        <h2 id="agent-heading">Edit with an agent</h2>
+        <h2 id="agent-heading">Make a first edit</h2>
+        <p>In ChatGPT Desktop, open Quanta Studio, choose <strong>Upload photo</strong>, and enter an editing brief. In Claude Desktop, give your agent the photo’s local path. Try this brief with either host.</p>
+        <blockquote>Make a brighter version and a warmer version. Keep the highlights in the sky and show me both against the original.</blockquote>
+        <p>Compare the versions, comment on the one you prefer, then ask your agent to refine it. Save your choice and export when you’re ready.</p>
+        <h3>Connect another agent</h3>
         <ol>
           <li>Point your agent to the <a href="https://github.com/cyruscook/quanta/blob/HEAD/skills/quanta/SKILL.md">Quanta Agent Skill</a>. It can run the <code>quanta</code> CLI or connect to <code>quanta-mcp</code> as a stdio MCP server.</li>
           <li>Give the agent the photograph’s local path and a brief. For example, ask for a brighter exposure and a version that preserves more highlight detail.</li>

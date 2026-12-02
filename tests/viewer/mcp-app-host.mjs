@@ -97,7 +97,7 @@ export async function serveReviewApp(html) {
     'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; base-uri 'none'; form-action 'none'",
   });
   const host = await serve('<!doctype html><title>Quanta MCP App test host</title><style>html,body{margin:0}iframe{display:block;width:100%;height:100dvh;border:0}</style>');
-  async function open(browser, mcp, { theme, viewport, mobile = false, failFirstPreview = false, spoofFirstLaunch = false }) {
+  async function open(browser, mcp, { theme, viewport, mobile = false, failFirstPreview = false, spoofFirstLaunch = false, openedPhoto }) {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme, hasTouch: mobile });
     const unexpectedRequests = [];
     const errors = [];
@@ -120,11 +120,13 @@ export async function serveReviewApp(html) {
         return { isError: true, content: [{ type: 'text', text: 'Preview temporarily unavailable' }],
           structuredContent: { error: { code: 'test_unavailable', message: 'Preview temporarily unavailable' } } };
       }
-      const reply = await mcp.call(name, args);
+      const reply = openedPhoto && args.action === 'import_file'
+        ? await mcp.result('tools/call', { name, arguments: args, _meta: { 'openai/resource': { path: openedPhoto.path } } })
+        : await mcp.call(name, args);
       requests.push({ name, args, reply });
       return reply;
     });
-    await page.addInitScript(({ appOrigin, privateTools, theme, viewport, spoofFirstLaunch }) => {
+    await page.addInitScript(({ appOrigin, privateTools, theme, viewport, spoofFirstLaunch, photoBlob }) => {
       if (window.parent !== window) return;
       let iframe;
       let toolResult;
@@ -180,6 +182,10 @@ export async function serveReviewApp(html) {
               result = await window.callQuanta(params);
               break;
             case 'resources/read':
+              if (photoBlob && params._meta?.['openai/resource']?.representation === 'blob') {
+                result = { contents: [{ uri: params.uri, blob: photoBlob }] };
+                break;
+              }
               result = { contents: [{ uri: params.uri, text: brief.text, _meta: { 'openai/resource': { writable: true, etag: brief.etag } } }] };
               break;
             case 'resources/subscribe':
@@ -212,7 +218,7 @@ export async function serveReviewApp(html) {
           if (id !== undefined) dispatch(source, { id, error: { code: -32603, message } });
         }
       });
-    }, { appOrigin: app.origin, privateTools, theme, viewport, spoofFirstLaunch });
+    }, { appOrigin: app.origin, privateTools, theme, viewport, spoofFirstLaunch, photoBlob: openedPhoto?.blob });
     await page.goto(host.origin);
     const show = result => page.evaluate(result => window.quantaTestHost.open(result), result);
     const frame = page.frameLocator('#review-app');

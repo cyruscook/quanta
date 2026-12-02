@@ -71,7 +71,7 @@ button, select {
 button { cursor: pointer; font-weight: 610; }
 button:hover:not(:disabled), select:hover { background: var(--field); }
 button:disabled, select:disabled { color: var(--muted); opacity: .68; cursor: default; }
-button:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visible, .photo-stage:focus-visible {
+:is(button, a, input, textarea, select, summary, .photo-stage):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -441,12 +441,19 @@ dialog::backdrop { background: rgb(13 19 12 / .55); }
 #studio { max-width: 64rem; margin: 1rem auto; }
 .studio-hero { position: relative; isolation: isolate; border-radius: 14px; overflow: hidden; background: #242723; }
 .studio-hero img { display: block; width: 100%; height: clamp(170px, 26vw, 340px); object-fit: cover; }
-.studio-hero[data-file] img { object-fit: contain; height: clamp(200px, 40vh, 480px); }
-.studio-caption { color: white; background: linear-gradient(transparent, #101913d9); position: absolute; inset: auto 0 0; padding: 3rem 1.4rem 1rem; overflow-wrap: anywhere; }
+.studio-hero[data-file] { background: var(--mat); border: 1px solid var(--line); }
+.studio-hero[data-file] img { object-fit: contain; height: clamp(200px, 38vh, 450px); }
+.studio-caption { color: white; background: linear-gradient(transparent, #101913e8); position: absolute; inset: auto 0 0; padding: 3rem 1.4rem 1rem; overflow-wrap: anywhere; }
 .studio-caption h1 { color: inherit; font: 500 clamp(30px, 4vw, 54px)/1.1 Georgia, serif; letter-spacing: -.035em; }
+.studio-hero[data-file] .studio-caption {
+  position: static; padding: 10px 14px; background: var(--surface); color: var(--ink);
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+}
+.studio-hero[data-file] h1 { font-family: inherit; line-height: 1.4; font-size: 1rem; font-weight: 650; letter-spacing: -.02em; }
+#studio-photo-name { color: var(--muted); }
 #studio section { padding: 1.25rem 0; border-bottom: 1px solid var(--line); }
-.studio-section { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .8rem; }
-#studio h2 { font-size: 1.17rem; }
+.studio-section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .8rem; }
+#studio h2 { font-size: 1.17rem; overflow-wrap: anywhere; }
 #studio-reviews { display: grid; gap: .4rem; }
 #studio-reviews button { display: grid; text-align: start; padding: .7rem 1rem; gap: .15rem; overflow-wrap: anywhere; }
 #studio-reviews small, #workflow-description, #studio-reviews p { color: var(--muted); }
@@ -457,21 +464,31 @@ dialog::backdrop { background: rgb(13 19 12 / .55); }
 
 #brief-text { display: block; width: 100%; margin: .5rem 0; }
 #brief-status { margin-block: .5rem; }
-.studio-hero[data-file]:has(img[hidden]) .studio-caption { position: static; padding: 1rem; }
+
 #open-original { margin-top: .75rem; }
 
 #workflow-details { margin: -.35rem 0 1rem; color: var(--muted); }
 #workflow-details summary { cursor: pointer; width: fit-content; }
 #workflow-guidance { margin: .5rem 0 0; }
-#studio-reviews { max-height: 20rem; overflow: auto; padding: 3px; margin: -3px; }
+#toggle-reviews { margin-block-start: .6rem; }
 @media (min-width: 760px) {
   #studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2rem; }
   #studio > :not(section), #brief-panel { grid-column: 1 / -1; }
+  #studio > .studio-hero { grid-column: 1; align-self: start; }
+  #studio .studio-hero img { height: clamp(245px, 30vw, 390px); }
+  #studio > #project-panel { grid-column: 2; border-block: 0; padding-top: 0; }
+  #studio > section { min-width: 0; }
 }
 #project-panel, #project-decision { grid-column: 1 / -1; }
 #project-panel label, #export-dialog label { display: block; margin-top: .8rem; }
 #project-panel input[type=range], #project-panel textarea, #project-choice, #export-format, #export-profile { display: block; width: 100%; }
-#project-panel input[type=range] { accent-color: var(--accent); }
+#project-panel input[type=range] { accent-color: var(--accent); min-height: 30px; margin-inline: 0; cursor: pointer; }
+#studio textarea { resize: vertical; min-height: 5rem; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; background: var(--surface); color: var(--ink); }
+#studio textarea::placeholder { color: var(--muted); }
+#studio select { max-width: 100%; text-overflow: ellipsis; }
+#studio summary { padding-block: 6px; cursor: pointer; }
+#project-progress, #agent-progress, #decision-description { overflow-wrap: anywhere; }
+#project-controls { border-top: 1px solid var(--line); margin-top: .8rem; }
 #project-panel output { float: right; font-variant-numeric: tabular-nums; }
 #project-help, #decision-description, #export-source, #delivery-path { color: var(--muted); }
 #project-progress:not(:empty), #decision-status:not(:empty), #agent-progress, #export-status:not(:empty) { margin: .65rem 0; }
@@ -481,6 +498,15 @@ dialog::backdrop { background: rgb(13 19 12 / .55); }
 #quick-adjust button { margin-top: .65rem; }
 #project-decision { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 10px; }
 #export-dialog { max-width: min(29rem, 94vw); overflow-wrap: anywhere; }
-#export-format, #export-profile, #export-create { margin-bottom: .8rem; }
+.export-body { min-height: 0; padding: 16px; overflow: auto; }
+.export-body label { margin-bottom: .35rem; }
+#export-create { width: 100%; margin-block: 1rem .25rem; }
+#delivery { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+#delivery-name { font-weight: 650; }
+#delivery-link { display: inline-flex; align-items: center; min-height: 36px; font-weight: 650; }
+@media (pointer: coarse) {
+  #studio :is(button, select, summary), #project-decision button, #export-dialog :is(button, select, a) { min-height: 44px; }
+  #studio :is(select, textarea), #export-dialog select { font-size: 16px; }
+}
 #delivery-path { font-size: .86rem; margin-block: .4rem .8rem; user-select: all; }
 #delivery-link { color: var(--accent); }

@@ -254,7 +254,7 @@ export function startViewer(setView) {
         description: reviewLinkError ? "Ask your agent for a new review link."
           : reviewLink ? (folderSupported ? `Choose ${reviewLink.name} or import its snapshot.`
             : `Import a snapshot of ${reviewLink.name}.`)
-          : "Import a photograph to start editing, or open a Quanta project to review its revisions.",
+          : "Drop a photograph or project ZIP here, or choose a file to get started.",
       });
     }
     renderNotice();
@@ -1959,21 +1959,55 @@ export function startViewer(setView) {
     renderTop();
   }
 
-  byId("new-project-input").addEventListener("change", (event) => {
-    const file = event.currentTarget.files[0];
-    event.currentTarget.value = "";
-    if (!file) return;
-    const stem = file.name.replace(/\.[^.]+$/u, "");
-    void fileAction(async () => {
-      announce("Importing photograph…");
-      await author.run("open", { document: stem, source: file.name }, { files: { source: file } });
-      announce("Photograph imported.");
+  let importing = false;
+  async function importFile(file, archive) {
+    if (!file || importing) return;
+    importing = true;
+    setView("welcome", "importing", true);
+    try {
+      await fileAction(async () => {
+        announce(archive ? "Opening project archive…" : "Importing photograph…");
+        if (archive) {
+          await author.importArchive(file);
+        } else {
+          const stem = file.name.replace(/\.[^.]+$/u, "");
+          await author.run("open", { document: stem, source: file.name }, { files: { source: file } });
+        }
+        announce(archive ? "Project archive opened." : "Photograph imported.");
+      });
+    } finally {
+      importing = false;
+      setView("welcome", "importing", false);
+    }
+  }
+  for (const id of ["new-project-input", "archive-input"]) {
+    byId(id).addEventListener("change", ({ currentTarget }) => {
+      const file = currentTarget.files[0];
+      currentTarget.value = "";
+      void importFile(file, id === "archive-input");
     });
+  }
+  const welcome = byId("welcome");
+  welcome.addEventListener("dragover", event => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    const allowed = !importing && !state.reviewLink && !state.reviewLinkError;
+    event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+    welcome.toggleAttribute("data-dragging", allowed);
   });
-  byId("archive-input").addEventListener("change", (event) => {
-    const file = event.currentTarget.files[0];
-    event.currentTarget.value = "";
-    if (file) void fileAction(() => author.importArchive(file));
+  welcome.addEventListener("dragleave", event => {
+    if (!welcome.contains(event.relatedTarget)) welcome.removeAttribute("data-dragging");
+  });
+  welcome.addEventListener("drop", event => {
+    event.preventDefault();
+    welcome.removeAttribute("data-dragging");
+    if (importing || state.project || state.reviewLink || state.reviewLinkError) return;
+    const files = event.dataTransfer.files;
+    if (files.length !== 1 || event.dataTransfer.items[0]?.webkitGetAsEntry?.()?.isDirectory) {
+      announce("Drop one photograph or project ZIP. Use Open folder or Import snapshot for a project folder.");
+      return;
+    }
+    void importFile(files[0], /\.zip$/i.test(files[0].name));
   });
   byId("model-input").addEventListener("change", (event) => {
     const files = [...event.currentTarget.files];
