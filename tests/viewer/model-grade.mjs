@@ -12,6 +12,7 @@ const site = resolve(process.argv[2]);
 const binary = resolve(process.argv[3]);
 const mcp = resolve(process.argv[4] ?? join(dirname(binary), 'quanta-mcp'));
 const pack = resolve(process.env.QUANTA_TEST_GRADE_PACK_DIR);
+const packArchive = process.env.QUANTA_TEST_GRADE_PACK_ZIP;
 const source = join(root, 'benchmarks/agentic-drive/cases/photo-01/photo-01-source.jpg');
 const manifest = join(pack, 'manifest.json');
 const graph = join(pack, 'grade.onnx');
@@ -42,7 +43,7 @@ async function portableReplay(browser, directory, engine) {
     ]);
     await page.waitForFunction(() => document.querySelector('#notice-message').textContent.includes('is damaged'));
     assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, uninstalled);
-    await pickFiles(page, '#welcome-model', [manifest, graph]);
+    await pickFiles(page, '#welcome-model', packArchive || [manifest, graph]);
     await page.locator('#toast').filter({ hasText: 'Installed quanta-adaptive-grade' }).waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#welcome-model').waitFor();

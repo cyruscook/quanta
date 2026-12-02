@@ -4,7 +4,7 @@ import { readReviewLink } from "./review-link.js";
 import { createReviewSession } from "./review-session.js";
 import { createRemoveAuthor } from "./remove-author.js";
 import { createAuthoring, downloadFile } from "./author.js";
-import { installModelPack, modelPackStatus, modelRegistry } from "./model-packs.js";
+import { installModelFiles, installModelPack, modelPackStatus, modelRegistry } from "./model-packs.js";
 import { projectFolderName } from "./project-archive.js";
 import {
   maskPixels, operationLabel, recipeChanges, revisionLineage,
@@ -2096,8 +2096,8 @@ byId("model-input").addEventListener("change", (event) => {
   event.currentTarget.value = "";
   if (!files.length) return;
   void fileAction(async () => {
-    const manifest = files.find((file) => file.name === "manifest.json");
-    const model = await installPack(manifest, files);
+    const model = await installModelFiles(files);
+    await refreshModelStatus();
     announce(`Installed ${model.id} ${model.revision}.`);
   });
 });

@@ -1,4 +1,5 @@
 import { ProjectAccessError, sha256 } from './storage.js';
+import { readModelPackArchive } from './project-archive.js';
 
 const registryUrl = new URL('./models/runtime.json', import.meta.url);
 const DATABASE = 'quanta-models';
@@ -43,6 +44,13 @@ function transact(mode, run) {
       }
     };
   });
+}
+
+export async function installModelFiles(files) {
+  const [first] = files;
+  const contents = files.length === 1 && /\.zip$/iu.test(first.name)
+    ? await readModelPackArchive(first, { maxBytes: MAX_PACK_BYTES }) : files;
+  return installModelPack(contents.find(({ name }) => name === 'manifest.json'), contents);
 }
 
 export async function installModelPack(manifestFile, files) {

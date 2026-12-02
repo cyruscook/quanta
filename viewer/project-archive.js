@@ -90,58 +90,80 @@ function fileName(view, start, size) {
   return decoder.decode(new Uint8Array(view.buffer, view.byteOffset + start, size));
 }
 
-export async function readProjectArchive(file, { signal } = {}) {
-  requireArchive(file.size >= END && file.size <= MAX_ARCHIVE_BYTES, 'The snapshot is outside the browser archive limits.');
+async function readStoredEntries(file, { signal, validate, pathFor, maxBytes, maxEntries }) {
+  validate(file.size >= END && file.size <= maxBytes, 'The archive is outside the browser archive limits.');
   const endAt = file.size - END;
   const end = await sliceView(file, endAt, END);
   const count = end.getUint16(10, true);
   const length = end.getUint32(12, true);
   const start = end.getUint32(16, true);
-  requireArchive(end.getUint32(0, true) === 0x06054b50 && end.getUint32(4, true) === 0
-    && count > 0 && count === end.getUint16(8, true) && length <= MAX_DIRECTORY_BYTES
+  validate(end.getUint32(0, true) === 0x06054b50 && end.getUint32(4, true) === 0
+    && count > 0 && count <= maxEntries && count === end.getUint16(8, true) && length <= MAX_DIRECTORY_BYTES
     && start + length === endAt && end.getUint16(20, true) === 0,
-  'Select a Quanta project archive downloaded from the viewer.');
+  'Select a ZIP file supplied by Quanta.');
   const central = await sliceView(file, start, length);
   const entries = new Map();
-  let folder;
   let nextHeader = 0;
   let offset = 0;
   for (let i = 0; i < count; i++) {
     signal?.throwIfAborted();
-    requireArchive(offset + CENTRAL <= length && central.getUint32(offset, true) === 0x02014b50,
-      'The snapshot directory is incomplete.');
+    validate(offset + CENTRAL <= length && central.getUint32(offset, true) === 0x02014b50,
+      'The archive directory is incomplete.');
     const flags = central.getUint16(offset + 8, true);
     const method = central.getUint16(offset + 10, true);
     const crc = central.getUint32(offset + 16, true);
     const size = central.getUint32(offset + 24, true);
     const nameSize = central.getUint16(offset + 28, true);
     const localAt = central.getUint32(offset + 42, true);
-    requireArchive(flags === 0 && method === 0 && size === central.getUint32(offset + 20, true)
+    validate(flags === 0 && method === 0 && size === central.getUint32(offset + 20, true)
       && central.getUint16(offset + 30, true) === 0 && central.getUint32(offset + 32, true) === 0
       && offset + CENTRAL + nameSize <= length && localAt === nextHeader,
-    'The snapshot contains an unsupported ZIP entry.');
+    'The archive contains an unsupported ZIP entry.');
     const name = fileName(central, offset + CENTRAL, nameSize);
-    const split = name.indexOf('/');
-    const dirname = name.slice(0, split);
-    const path = name.slice(split + 1);
-    folder ??= dirname;
-    requireArchive(split > 0 && dirname === folder && dirname === projectFolderName(dirname)
-      && CONTENT.test(path) && !entries.has(path), 'The snapshot contains an invalid file path.');
+    const path = pathFor(name);
+    validate(path && !entries.has(path), 'The archive contains an invalid or repeated file path.');
     const dataAt = localAt + LOCAL + nameSize;
     nextHeader = dataAt + size;
-    requireArchive(nextHeader <= start, 'Snapshot file contents are incomplete.');
+    validate(nextHeader <= start, 'Archive file contents are incomplete.');
     const local = await sliceView(file, localAt, LOCAL + nameSize);
-    requireArchive(local.getUint32(0, true) === 0x04034b50 && local.getUint32(6, true) === 0
+    validate(local.getUint32(0, true) === 0x04034b50 && local.getUint32(6, true) === 0
       && local.getUint32(14, true) === crc && local.getUint32(18, true) === size
       && local.getUint32(22, true) === size && local.getUint16(26, true) === nameSize
       && local.getUint16(28, true) === 0 && fileName(local, LOCAL, nameSize) === name,
-    'The snapshot directory differs from its file contents.');
+    'The archive directory differs from its file contents.');
     const content = file.slice(dataAt, nextHeader);
-    requireArchive(await crc32(content, signal) === crc, `The snapshot entry ${path} is damaged.`);
+    validate(await crc32(content, signal) === crc, `The archive entry ${path} is damaged.`);
     entries.set(path, new File([content], path.split('/').at(-1), { lastModified: 0 }));
     offset += CENTRAL + nameSize;
   }
-  requireArchive(entries.has('manifest.json') && offset === length && nextHeader === start,
-    'The snapshot is missing its project manifest.');
+  validate(entries.has('manifest.json') && offset === length && nextHeader === start,
+    'The archive is missing its manifest or contains unexpected data.');
+  return entries;
+}
+
+export async function readProjectArchive(file, { signal } = {}) {
+  let folder;
+  const pathFor = (name) => {
+    const split = name.indexOf('/');
+    if (split < 1) return null;
+    const dirname = name.slice(0, split);
+    const path = name.slice(split + 1);
+    if (dirname !== projectFolderName(dirname) || !CONTENT.test(path)) return null;
+    folder ??= dirname;
+    return dirname === folder ? path : null;
+  };
+  const entries = await readStoredEntries(file, {
+    signal, validate: requireArchive, pathFor, maxBytes: MAX_ARCHIVE_BYTES, maxEntries: MAX_ENTRIES,
+  });
   return { name: folder, entries };
+}
+
+export async function readModelPackArchive(file, { maxBytes }) {
+  const validate = (condition, message) => {
+    if (!condition) throw new ProjectAccessError('invalid_model_pack', message);
+  };
+  return [...(await readStoredEntries(file, {
+    validate, maxBytes, maxEntries: 128,
+    pathFor: (name) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u.test(name) ? name : null,
+  })).values()];
 }
