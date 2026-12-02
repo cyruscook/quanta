@@ -25,7 +25,7 @@ corrupt[corrupt.length - 1] ^= 1;
 const { server, url, setServing } = await serveViewer(site);
 const temp = await mkdtemp(join(tmpdir(), 'quanta-grade-browser-'));
 
-async function portableReplay(browser, directory, engine) {
+async function portableReplay(browser, directory) {
   const context = await browser.newContext();
   const requests = [];
   context.on('request', req => requests.push([req.method(), req.url(), req.postData()]));
@@ -146,7 +146,7 @@ async function portableReplay(browser, directory, engine) {
           nativeResult.pixel_digest);
       } finally { await reopened.close(); }
     }
-    assertLocalRequests(requests, url, engine);
+    assertLocalRequests(requests, url);
     return { firstMs: Math.round(firstMs), pack: receipt.pack_manifest_sha256, lut: receipt.lut_sha256, freshLutMaxAbs };
   } finally { setServing(true); await context.close(); }
 }
@@ -156,7 +156,7 @@ try {
     const browser = await launchBrowser(name);
     const directory = await mkdtemp(join(temp, `${name}-`));
     try {
-      const evidence = await portableReplay(browser, directory, name);
+      const evidence = await portableReplay(browser, directory);
       console.log(JSON.stringify({ browser: `${name} ${browser.version()}`, ...evidence, result: 'pass' }));
     } finally { await browser.close(); }
   }

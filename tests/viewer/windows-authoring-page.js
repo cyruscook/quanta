@@ -83,7 +83,7 @@
   }
 
   async function renderFixture(sourceBase64, expectedBuild) {
-    const build = await fetch('./version.json').then(response => response.json());
+    const build = await fetch('../version.json').then(response => response.json());
     check(!expectedBuild || build.commit === expectedBuild, `Expected build ${expectedBuild}, got ${build.commit}`);
     check(typeof build.version === 'string' && build.version.length > 0, 'Missing viewer version');
     check(!crossOriginIsolated, 'Expected the single-thread deployment configuration');

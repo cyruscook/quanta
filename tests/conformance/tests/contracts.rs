@@ -169,7 +169,7 @@ async fn review_links_use_a_stable_local_project_identity_across_transports() {
     assert_eq!(link["fragment"], fragment);
     assert_eq!(
         link["url"],
-        format!("https://cyruscook.github.io/quanta/{fragment}")
+        format!("https://cyruscook.github.io/quanta/viewer/{fragment}")
     );
     assert_eq!(link["project_name"], "Art & é.quanta");
     assert_eq!(link["revision"], revision);

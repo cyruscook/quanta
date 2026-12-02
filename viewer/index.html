@@ -4,436 +4,68 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Quanta Viewer</title>
-  <link rel="stylesheet" href="./styles.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23252525'/%3E%3Ccircle cx='19' cy='19' r='9' fill='none' stroke='%23e6e6e6' stroke-width='2'/%3E%3Cpath d='m23 23 8 8' stroke='%23e6e6e6' stroke-width='2'/%3E%3C/svg%3E">
-  <script type="module" src="./app.js"></script>
+  <meta name="description" content="Quanta is an agent-first photo editor with reproducible edits, branching revisions, and a browser for reviewing photographs.">
+  <title>Quanta — Photo editing for agents</title>
+  <link rel="icon" href="./site/assets/quanta.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./site/site.css">
+  <script type="module" src="./site/home.jsx"></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="./" aria-label="Quanta Viewer home"><span class="brand-mark" aria-hidden="true"></span>Quanta <span class="brand-subtitle">Viewer</span></a>
-    <div class="project-context" id="project-context" hidden>
-      <h1 id="project-name"></h1>
-      <span id="project-mode" class="mode"></span>
-    </div>
-    <div class="top-indicator" id="update-status" role="status" aria-live="polite"></div>
-    <div class="top-actions">
-      <button id="leave-review" type="button" hidden>Exit review</button>
-      <button id="open-folder" type="button" hidden>Open folder</button>
-      <button id="import-snapshot" type="button" hidden>Import snapshot</button>
-      <button id="refresh" type="button" hidden>Refresh</button>
-      <button id="new-project" type="button" hidden>New project</button>
-      <button id="edit-copy" type="button" hidden>Make editable copy</button>
-      <button id="save-project" type="button" class="primary" hidden>Save revision</button>
-      <button id="download-project" type="button" hidden>Export project</button>
-      <button id="export-folder" type="button" hidden>Export to folder</button>
-      <button id="cancel-folder-export" type="button" hidden>Cancel folder export</button>
-      <button id="install-model" type="button" hidden>Install model pack</button>
-      <a id="download-model" class="button-link" rel="noopener noreferrer" hidden>Download grade pack</a>
-      <button id="show-export" type="button" hidden>Export image</button>
-      <button id="show-help" type="button" aria-label="Viewer help" class="icon-button">?</button>
-    </div>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header frame">
+    <a class="brand" href="./" aria-current="page">
+      <span class="brand-mark" aria-hidden="true"></span>Quanta
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="./docs/">Docs</a>
+      <a href="https://github.com/cyruscook/quanta">GitHub<span class="external-arrow" aria-hidden="true"></span></a>
+      <a class="nav-viewer" href="./viewer/">Viewer<span aria-hidden="true">→</span></a>
+    </nav>
   </header>
 
-  <input id="snapshot-input" type="file" webkitdirectory multiple hidden>
-  <input id="linked-source-input" type="file" hidden>
-  <input id="new-project-input" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,image/jpeg,image/png,image/tiff" hidden>
-  <input id="archive-input" type="file" accept=".zip,application/zip" hidden>
-  <input id="model-input" type="file" multiple accept=".zip,.json,.onnx" hidden>
-
-  <div class="notice" id="notice" hidden>
-    <span id="notice-message" role="alert"></span>
-    <div class="notice-actions">
-      <button id="reconnect" type="button" hidden>Reconnect folder</button>
-      <button id="choose-linked-source" type="button" hidden>Choose original photograph</button>
-      <button id="clear-review-link" type="button" hidden>Leave linked review</button>
-    </div>
-  </div>
-
-  <main id="welcome" class="welcome">
-    <section class="welcome-card" aria-labelledby="welcome-title">
-      <div class="welcome-art" aria-hidden="true"><span></span></div>
-      <h1 id="welcome-title">Review a photograph</h1>
-      <p id="welcome-description">Open a local .quanta project to compare the saved photograph with its retained revisions.</p>
-      <div class="welcome-actions">
-        <button id="welcome-new" class="primary" type="button">Import photograph</button>
-        <button id="welcome-open" type="button">Open folder</button>
-        <button id="welcome-import" type="button">Import snapshot</button>
-        <button id="welcome-archive" type="button">Open project archive</button>
-        <button id="welcome-model" type="button" hidden>Install model pack</button>
-        <a id="welcome-download-model" class="button-link" rel="noopener noreferrer" hidden>Download grade pack</a>
-      </div>
-      <p class="welcome-footnote" id="welcome-footnote">Browser projects are saved on this device. Export a project archive to keep a portable copy.</p>
-    </section>
-    <p class="welcome-footnote"><a href="./THIRD-PARTY.html">Third-party notices</a></p>
-    <span class="build build-welcome" id="version-welcome"></span>
-  </main>
-
-  <main id="workspace" class="workspace" hidden>
-    <aside class="history" id="history" aria-labelledby="history-heading">
-      <div class="panel-heading">
-        <h2 id="history-heading">Revisions</h2><span class="muted" id="revision-count"></span>
-      </div>
-      <div class="segmented rail-tabs" role="group" aria-label="Revision view">
-        <button id="revision-level" type="button" aria-pressed="true" aria-controls="revision-list">By level</button>
-        <button id="all-revisions" type="button" aria-pressed="false" aria-controls="revision-list">Full tree</button>
-      </div>
-      <div class="rail-context">
-        <div class="rail-navigation" id="rail-navigation" role="group" aria-label="Navigate revision levels" hidden>
-          <button id="revision-up" type="button" aria-controls="revision-list">↑ Up one level</button>
-          <button id="revision-roots" type="button" aria-controls="revision-list">Roots</button>
-        </div>
-        <h3 id="rail-level-heading" tabindex="-1">Root revisions</h3>
-        <button id="revision-level-parent" class="rail-parent" type="button" hidden>
-          <span id="rail-parent-name"></span><code id="rail-parent-id"></code>
-        </button>
-        <p class="muted" id="rail-level-status" aria-live="polite" aria-atomic="true"></p>
-      </div>
-      <ul class="revision-list" id="revision-list" role="list" aria-labelledby="rail-level-heading"></ul>
-    </aside>
-
-    <section class="review" aria-label="Photograph review">
-      <header class="review-focus" id="review-focus" hidden>
-        <div class="review-focus-copy">
-          <p id="review-title"></p>
-          <h2 id="review-item-title"></h2>
-        </div>
-        <div class="review-focus-actions">
-          <div class="review-display" role="group" aria-label="Photograph view">
-            <button id="review-view-pair" type="button" aria-controls="comparison-photos" aria-pressed="true">Side by side</button>
-            <button id="review-view-baseline" type="button" aria-pressed="false">Compared against</button>
-            <button id="review-view-candidate" type="button" aria-pressed="false">Revision</button>
-          </div>
-          <button id="review-fullscreen" type="button" aria-haspopup="dialog">Fullscreen</button>
-        </div>
-      </header>
-      <div class="comparison" id="comparison" aria-label="Comparison controls">
-        <div class="reference-group" role="group" aria-label="A/B comparison">
-          <div class="reference" id="reference-a">
-            <button id="view-a" class="reference-view" type="button" aria-label="A, view baseline" aria-pressed="false">
-              <span class="side-key" aria-hidden="true">A</span>
-              <span class="reference-text"><span id="name-a">Baseline</span><span class="assigned-name" id="name-a-assigned" hidden></span><code id="id-a"></code></span>
-            </button>
-            <button id="copy-a" class="icon-button copy" type="button" aria-label="Copy A revision ID" title="Copy A revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
-          </div>
-          <div class="reference" id="reference-b">
-            <button id="view-b" class="reference-view" type="button" aria-label="B, view selected revision" aria-pressed="true">
-              <span class="side-key" aria-hidden="true">B</span>
-              <span class="reference-text"><span id="name-b">Candidate</span><span class="assigned-name" id="name-b-assigned" hidden></span><code id="id-b"></code></span>
-            </button>
-            <button id="copy-b" class="icon-button copy" type="button" aria-label="Copy B revision ID" title="Copy B revision ID"><span class="copy-symbol" aria-hidden="true"></span></button>
-          </div>
-          <button id="side-by-side" type="button" aria-controls="comparison-photos" aria-pressed="false" disabled>Side by side</button>
-        </div>
-        <div class="baseline-controls" role="group" aria-label="Select comparison baseline">
-          <button id="compare-parent" type="button" aria-pressed="false">Compare with Parent</button>
-          <button id="compare-saved" type="button" aria-pressed="false">Compare with Saved</button>
-          <label class="visually-hidden" for="baseline">Other baseline</label>
-          <select id="baseline" title="Select another baseline"></select>
+  <main class="frame" id="main" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Photo editing<br>for <em>agents.</em></h1>
+        <p>Give your agent an editing brief. Quanta turns its edits into versions you can compare, give feedback on, and export.</p>
+        <div class="actions">
+          <a class="button primary" href="./docs/#install">Get started<span aria-hidden="true">→</span></a>
+          <a class="button secondary" href="./viewer/">Open Viewer<span aria-hidden="true">→</span></a>
         </div>
       </div>
-
-      <div class="viewport" id="viewport" data-surround="neutral">
-        <div class="photo-inner" id="photo-inner">
-          <div id="photo" class="photo" data-alpha="neutral" hidden></div>
+      <figure class="hero-photo">
+        <div class="comparison-mount" id="comparison">
+          <img class="hero-image" src="./site/assets/coast-lifted.webp" width="1200" height="800" alt="Sea stacks and breaking waves at dusk, with the exposure lifted by 0.85 EV." fetchpriority="high">
         </div>
-        <div class="comparison-photos" id="comparison-photos" aria-label="Side-by-side revision previews" role="group" hidden>
-          <section class="comparison-pane" aria-labelledby="comparison-label-a">
-            <h2 id="comparison-label-a" class="pane-label">
-              <span id="comparison-caption-a"></span>
-              <span class="assigned-name" id="comparison-caption-a-assigned" hidden></span>
-            </h2>
-            <div class="image-area" id="comparison-area-a">
-              <div id="comparison-photo-a" class="photo" data-alpha="neutral" hidden></div>
-              <p id="comparison-message-a" class="preview-message" role="status" hidden></p>
-            </div>
-          </section>
-          <section class="comparison-pane" aria-labelledby="comparison-label-b">
-            <h2 id="comparison-label-b" class="pane-label">
-              <span id="comparison-caption-b"></span>
-              <span class="assigned-name" id="comparison-caption-b-assigned" hidden></span>
-            </h2>
-            <div class="image-area" id="comparison-area-b">
-              <div id="comparison-photo-b" class="photo" data-alpha="neutral" hidden></div>
-              <p id="comparison-message-b" class="preview-message" role="status" hidden></p>
-            </div>
-          </section>
-        </div>
-        <div id="preview-message" class="preview-message" role="status" hidden></div>
-      </div>
-
-      <div class="preview-footer">
-        <div class="preview-zoom" id="preview-zoom" role="group" aria-label="Preview zoom">
-          <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
-          <output id="zoom-level" class="zoom-level" aria-label="Preview magnification relative to fit">—</output>
-          <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in" disabled>+</button>
-          <button id="zoom-fit" class="zoom-fit" type="button" aria-label="Fit preview to view" aria-pressed="false" disabled>Fit</button>
-        </div>
-        <div class="preview-details">
-          <span id="preview-status" aria-live="polite"></span>
-          <span id="geometry-status"></span>
-          <span id="version" class="build"></span>
-        </div>
-      </div>
-      <div class="view-toolbar" id="view-toolbar">
-        <button id="fullscreen-view" type="button" aria-haspopup="dialog">Fullscreen</button>
-        <button id="clean-view" type="button">Clean view <kbd aria-hidden="true">F</kbd></button>
-        <label class="compact-control">Surround
-          <select id="surround" aria-label="Surround">
-            <option value="neutral">Neutral</option><option value="dark">Dark gray</option>
-            <option value="white">White</option><option value="black">Black</option>
-          </select>
-        </label>
-        <label class="compact-control">Transparency
-          <select id="alpha" aria-label="Transparency background">
-            <option value="neutral">Neutral</option><option value="checkerboard">Checkerboard</option>
-            <option value="white">White</option><option value="black">Black</option>
-          </select>
-        </label>
-        <button id="show-selection" type="button" aria-haspopup="dialog" hidden>Select subject…</button>
-        <button id="show-grade" type="button" aria-haspopup="dialog" hidden>Suggest grade…</button>
-        <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>
-        <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
-        <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
-      </div>
+        <figcaption>
+          <span>Example edit · AI-generated source</span>
+          <code>exposure&nbsp; +0.85 EV</code>
+        </figcaption>
+      </figure>
     </section>
 
-    <aside class="review-feedback" id="review-feedback" aria-labelledby="review-feedback-heading" hidden>
-      <header class="review-feedback-header">
-        <div class="review-feedback-kicker">
-          <p id="review-position" aria-live="polite"></p>
-          <span id="review-state"></span>
-        </div>
-        <h2 id="review-feedback-heading" tabindex="-1">Your feedback</h2>
-      </header>
-      <nav id="review-items" class="review-items" aria-label="Review revisions"></nav>
-      <div class="review-notes">
-        <label id="review-comment-label" for="review-comment">Comment on this revision <span>Optional</span></label>
-        <textarea id="review-comment" rows="5" aria-describedby="review-draft-state review-feedback-error" placeholder="What works? What would you change?"></textarea>
-        <p id="review-draft-state" role="status"></p>
-        <p class="review-recorded-comment" id="review-recorded-comment" hidden></p>
-        <p class="review-feedback-error" id="review-feedback-error" role="alert" hidden></p>
-      </div>
-      <footer class="review-feedback-actions">
-        <div class="review-step-actions" id="review-step-actions">
-          <button id="review-previous" type="button">← Previous</button>
-          <button id="review-next" type="button">Next revision →</button>
-        </div>
-        <button class="primary" id="review-summary-open" type="button" aria-haspopup="dialog">Review &amp; submit</button>
-      </footer>
-    </aside>
-
-    <aside class="inspector" id="inspector" aria-labelledby="inspector-heading">
-      <div class="panel-heading"><h2 id="inspector-heading">Inspector</h2></div>
-      <div class="segmented inspector-tabs" role="group" aria-label="Inspector view">
-        <button id="show-changes" type="button" aria-controls="changes" aria-pressed="true">Changes</button>
-        <button id="show-masks" type="button" aria-controls="masks" aria-pressed="false">Masks</button>
-      </div>
-      <div class="inspector-body" id="changes"></div>
-      <div class="inspector-body" id="masks" hidden>
-        <p class="inspector-detail" id="mask-context"></p>
-        <label for="mask-select">Stored mask</label>
-        <select id="mask-select"></select>
-        <p class="inspector-detail" id="mask-type"></p>
-        <label for="mask-style">Display</label>
-        <select id="mask-style">
-          <option value="outline">Outline</option><option value="tint">Tint</option><option value="coverage">Coverage</option>
-        </select>
-        <label class="opacity" id="mask-opacity-label" for="mask-opacity" hidden>
-          <span>Opacity <output id="mask-opacity-value">45%</output></span>
-          <input id="mask-opacity" type="range" min="0" max="100" value="45">
-        </label>
-        <button id="hide-mask" type="button" disabled>Hide mask</button>
-        <p class="inspector-detail" id="mask-status" role="status"></p>
-      </div>
-    </aside>
+    <section class="workflow" aria-labelledby="workflow-title">
+      <h2 id="workflow-title">From brief to final image</h2>
+      <ol class="workflow-list">
+        <li>
+          <h3>Give your agent a brief</h3>
+          <p>Share a photograph and tell your agent what you want to change. It edits through the Quanta CLI or MCP server.</p>
+        </li>
+        <li>
+          <h3>Compare candidate edits</h3>
+          <p>Open the <code>.quanta</code> project in Viewer to compare revisions and tell your agent exactly which edit to refine.</p>
+        </li>
+        <li>
+          <h3>Save the one you want</h3>
+          <p>Choose a revision to save and export. Quanta keeps the original photograph and the full editing recipe for each revision.</p>
+        </li>
+      </ol>
+    </section>
   </main>
 
-  <dialog id="review-summary" class="review-summary" aria-labelledby="review-summary-heading">
-    <header class="dialog-heading">
-      <h2 id="review-summary-heading">Submit feedback</h2>
-      <form method="dialog"><button type="submit" autofocus>Close</button></form>
-    </header>
-    <p id="review-summary-description"></p>
-    <ol id="review-summary-items" class="review-summary-items"></ol>
-    <p id="review-submit-error" class="review-feedback-error" role="alert" hidden></p>
-    <div class="review-summary-actions">
-      <button id="review-submit" class="primary" type="button">Submit feedback</button>
-    </div>
-  </dialog>
-
-  <dialog id="fullscreen" class="fullscreen-dialog" aria-labelledby="fullscreen-heading">
-    <div class="fullscreen-stage" id="fullscreen-stage">
-      <header class="fullscreen-header">
-        <h2 id="fullscreen-heading" class="pane-label">
-          <span id="fullscreen-caption"></span>
-          <span class="assigned-name" id="fullscreen-caption-assigned" hidden></span>
-        </h2>
-        <div class="preview-zoom" id="fullscreen-preview-zoom" role="group" aria-label="Fullscreen preview zoom">
-          <button id="fullscreen-zoom-out" type="button" aria-label="Zoom out" title="Zoom out" disabled>−</button>
-          <output id="fullscreen-zoom-level" class="zoom-level" aria-label="Preview magnification relative to fit">—</output>
-          <button id="fullscreen-zoom-in" type="button" aria-label="Zoom in" title="Zoom in" disabled>+</button>
-          <button id="fullscreen-zoom-fit" class="zoom-fit" type="button" aria-label="Fit preview to view" aria-pressed="false" disabled>Fit</button>
-        </div>
-        <button id="actual-pixels" type="button" aria-pressed="false">Actual pixels</button>
-        <button id="exit-fullscreen" type="button" autofocus>Exit fullscreen</button>
-      </header>
-      <p id="actual-pixel-status" role="status" hidden></p>
-      <div class="viewport" id="fullscreen-viewport" data-surround="neutral">
-        <div id="actual-pixel-area" tabindex="0" aria-label="Full-resolution photograph" hidden></div>
-        <div class="photo-inner image-area" id="fullscreen-area">
-          <div class="photo" id="fullscreen-photo" data-alpha="neutral" hidden></div>
-          <p id="fullscreen-message" class="preview-message" role="status" hidden></p>
-        </div>
-      </div>
-    </div>
-  </dialog>
-  <dialog id="help" aria-labelledby="help-heading">
-    <header class="dialog-heading"><h2 id="help-heading">Viewer help</h2><form method="dialog"><button type="submit" aria-label="Close help">Close</button></form></header>
-    <h3>Keyboard</h3>
-    <dl class="key-list">
-      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Select a revision in the current view</dd></div>
-      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Go up a level or browse children from a revision row</dd></div>
-      <div><dt><kbd>A</kbd> <kbd>B</kbd> <kbd>Space</kbd></dt><dd>View either side or switch between them</dd></div>
-      <div><dt><kbd>F</kbd> <kbd>Esc</kbd></dt><dd>Enter or exit clean view</dd></div>
-      <div><dt><kbd>M</kbd></dt><dd>Open Masks or hide the visible mask</dd></div>
-    </dl>
-    <h3>Zoom and pan</h3>
-    <p>Use the zoom buttons or scroll over a preview to magnify it. The zoom readout is relative to Fit. Drag a zoomed photograph to pan, or focus it and use the arrow keys.</p>
-    <h3>Color viewing</h3>
-    <p>For critical color work, use a calibrated, profiled display. Keep room lighting stable, avoid glare and turn off screen tinting while judging color.</p>
-    <h3>Snapshot import</h3>
-    <p>Open a copied <code>.quanta</code> folder or a project archive exported by the viewer. Make an editable copy to save changes in browser storage.</p>
-    <h3>Remove an object</h3>
-    <p>Choose Remove on a rendered revision to mark the target and optional donors, protection and continuation lines. Add a donor region to assign specific donors to part of the target. Copy the request to your agent, then compare the resulting candidate with its parent.</p>
-    <p>To refine a removal, trace on the parent and give your agent the existing Remove node ID from Changes.</p>
-  </dialog>
-  <dialog id="copy-dialog" aria-labelledby="copy-heading">
-    <header class="dialog-heading"><h2 id="copy-heading">Copy revision ID</h2><form method="dialog"><button type="submit">Close</button></form></header>
-    <label class="visually-hidden" for="copy-value">Full revision ID</label>
-    <input id="copy-value" type="text" readonly>
-  </dialog>
-  <dialog id="export-dialog" aria-labelledby="export-heading">
-    <header class="dialog-heading">
-      <h2 id="export-heading">Export image</h2>
-      <form method="dialog"><button id="close-export" type="submit">Close</button></form>
-    </header>
-    <label class="export-revision" id="export-revision">Revision
-      <select id="export-revision-select" aria-describedby="export-dimensions" autofocus></select>
-    </label>
-    <p id="export-dimensions" role="status"></p>
-    <form id="export-form">
-      <fieldset class="export-options" id="export-options" aria-label="Export settings">
-        <label>Format <select id="export-format">
-          <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="tiff">TIFF</option>
-        </select></label>
-        <label>Color profile <select id="export-profile">
-          <option value="srgb">sRGB</option><option value="linear_srgb">Linear sRGB</option>
-        </select></label>
-        <label>Bit depth <select id="export-depth">
-          <option value="8">8-bit</option><option value="16">16-bit</option>
-        </select></label>
-        <label>Alpha <select id="export-alpha">
-          <option value="auto">Automatic</option><option value="straight">Preserve transparency</option>
-          <option value="composite_white">Composite over white</option>
-        </select></label>
-        <label id="export-compression-label">Compression <select id="export-compression"></select></label>
-        <label id="export-quality-label" hidden>JPEG quality
-          <input id="export-quality" type="number" min="1" max="100" value="90" required>
-        </label>
-        <label>Metadata <select id="export-metadata">
-          <option value="color_only">Output color only</option><option value="strip">Strip metadata</option>
-        </select></label>
-      </fieldset>
-      <p id="export-status" role="status"></p>
-      <div class="export-actions">
-        <button id="download-export" type="submit" class="primary">Download image</button>
-        <button id="copy-export" type="button">Copy agent request</button>
-      </div>
-      <p id="export-copy-status" role="status"></p>
-      <label class="visually-hidden" for="export-request">Agent export request</label>
-      <textarea id="export-request" rows="6" readonly hidden></textarea>
-    </form>
-  </dialog>
-  <dialog id="selection-dialog" aria-labelledby="selection-heading">
-    <header class="dialog-heading">
-      <h2 id="selection-heading">Select subject</h2>
-      <form method="dialog"><button type="submit">Close</button></form>
-    </header>
-    <div class="remove-tools">
-      <label>Click mode <select id="selection-mode">
-        <option value="include">Include</option>
-        <option value="exclude">Exclude</option>
-      </select></label>
-      <button id="selection-undo" type="button" disabled>Undo point</button>
-      <button id="selection-preview" type="button" disabled>Preview mask</button>
-    </div>
-    <div class="selection-stage">
-      <canvas id="selection-canvas" tabindex="0" aria-label="Place selection points on the photograph" aria-describedby="selection-instructions"></canvas>
-    </div>
-    <p id="selection-instructions">Click to place an include or exclude point. Use the arrow keys and Space to place points with the keyboard.</p>
-    <p id="selection-status" role="status"></p>
-    <form id="selection-form" class="remove-actions">
-      <label>Exposure (EV) <input id="selection-exposure" type="number" min="-6" max="6" value="0.35" step="any" required></label>
-      <button id="selection-apply" type="submit" class="primary" disabled>Apply masked exposure</button>
-    </form>
-  </dialog>
-  <dialog id="grade-dialog" aria-labelledby="grade-heading">
-    <header class="dialog-heading">
-      <h2 id="grade-heading">Suggest grade</h2>
-      <form method="dialog"><button type="submit">Close</button></form>
-    </header>
-    <form id="grade-form" class="remove-actions">
-      <label>Strength <input id="grade-strength" type="number" min="0" max="1" value="0.45" step="any" required></label>
-      <label>Mask <select id="grade-mask"></select></label>
-      <button id="grade-submit" class="primary" type="submit">Create candidate</button>
-    </form>
-    <p id="grade-status" role="status"></p>
-  </dialog>
-  <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-revision">
-    <header class="dialog-heading">
-      <h2 id="remove-heading">Draft a removal</h2>
-      <form method="dialog"><button type="submit">Close</button></form>
-    </header>
-    <p id="remove-revision"></p>
-    <div class="remove-tools">
-      <label id="remove-region-label" hidden>Edit <select id="remove-region" aria-describedby="remove-region-help"></select></label>
-      <button id="remove-add-region" type="button">Add donor region</button>
-      <button id="remove-delete-region" type="button" hidden>Delete region</button>
-      <p id="remove-region-help" hidden>Where region targets overlap, the first region in the list supplies the donors.</p>
-    </div>
-    <div class="remove-tools">
-      <label>Draw <select id="remove-tool" autofocus>
-        <option value="target">Target</option>
-        <option value="sampling">Global donors</option>
-        <option value="protection">Protection</option>
-        <option value="guide">Continuation line</option>
-      </select></label>
-      <p id="remove-tool-help"></p>
-    </div>
-    <div class="remove-stage" id="remove-stage">
-      <div class="photo" id="remove-photo" data-alpha="checkerboard">
-        <canvas id="remove-image" aria-hidden="true"></canvas>
-        <canvas id="remove-overlay" tabindex="0" aria-label="Draw on the photograph" aria-describedby="remove-drawing-help remove-tool-help"></canvas>
-      </div>
-    </div>
-    <p id="remove-drawing-help">Click points or drag to trace, then finish each outline. On the canvas, use the arrow keys to move and Space to add a point.</p>
-    <p id="remove-cursor" class="visually-hidden" role="status"></p>
-    <div class="remove-actions">
-      <button id="remove-finish" type="button">Finish shape</button>
-      <button id="remove-undo" type="button">Undo</button>
-      <button id="remove-clear" type="button">Clear tool</button>
-      <label title="0 disables grain matching. 1 uses full grain matching.">Grain <input id="remove-grain" type="number" min="0" max="1" step="any" value="1" required></label>
-    </div>
-    <p id="remove-status" role="status"></p>
-    <div class="remove-actions">
-      <button id="copy-remove" class="primary" type="button">Copy agent request</button>
-      <p id="remove-copy-status" role="status"></p>
-    </div>
-    <label class="visually-hidden" for="remove-request">Agent removal request</label>
-    <textarea id="remove-request" rows="6" readonly hidden></textarea>
-  </dialog>
-  <span id="preview-pan-help" hidden>Use the arrow keys to pan the zoomed photograph.</span>
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <footer class="site-footer frame">
+    <a class="brand footer-brand" href="./"><span class="brand-mark" aria-hidden="true"></span>Quanta</a>
+    <a href="./docs/">Documentation <span aria-hidden="true">→</span></a>
+  </footer>
 </body>
 </html>

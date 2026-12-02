@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
-import { dirname, extname, resolve, sep } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox } from 'playwright';
+import { assertLocalRequests, serveViewer } from './local-browser.mjs';
 
 const [directory, engine = 'chrome'] = process.argv.slice(2);
 assert.ok(directory, 'Pass the packaged viewer directory');
@@ -20,33 +19,9 @@ const gradePack = {
   graph: await readFile(new URL('grade.onnx', pack), 'base64'),
 };
 const script = fileURLToPath(new URL('./windows-authoring-page.js', import.meta.url));
-const contentTypes = {
-  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
-  '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm',
-};
+let assetRequestCount = 0;
+const { server, url } = await serveViewer(site, { onRequest: () => { assetRequestCount++; } });
 const requests = [];
-const unknownRequests = [];
-const server = createServer(async (request, response) => {
-  const path = new URL(request.url, 'http://localhost').pathname;
-  requests.push({ method: request.method, path });
-  if (request.method !== 'GET' || !path.startsWith('/quanta/')) {
-    response.writeHead(404).end();
-    return;
-  }
-  try {
-    const destination = resolve(site, decodeURIComponent(path.slice(8)) || 'index.html');
-    if (!destination.startsWith(site + sep)) {
-      response.writeHead(404).end();
-      return;
-    }
-    const bytes = await readFile(destination);
-    response.writeHead(200, { 'Content-Type': contentTypes[extname(destination)] ?? 'application/octet-stream' });
-    response.end(bytes);
-  } catch {
-    response.writeHead(404).end();
-  }
-}).listen(0, '127.0.0.1');
-await once(server, 'listening');
 
 async function stopServing() {
   if (!server.listening) return;
@@ -56,7 +31,6 @@ async function stopServing() {
   });
 }
 
-const url = `http://127.0.0.1:${server.address().port}/quanta/`;
 let browser;
 try {
   browser = engine === 'chrome'
@@ -64,18 +38,13 @@ try {
     : await firefox.launch();
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 } });
   const page = await context.newPage();
-  context.on('request', request => {
-    if (request.url().startsWith('data:') || request.url().startsWith('blob:')) return;
-    if (!request.url().startsWith(url) || request.method() !== 'GET' || request.postData() !== null) {
-      unknownRequests.push({ url: request.url(), method: request.method() });
-    }
-  });
+  context.on('request', request => requests.push([request.method(), request.url(), request.postData()]));
   await page.goto(url);
   await page.addScriptTag({ path: script });
   const authoring = await page.evaluate(({ fixture, sha }) =>
     globalThis.hostedAuthoring.renderFixture(fixture, sha),
   { fixture, sha: process.env.GITHUB_SHA ?? null });
-  assert.deepEqual(unknownRequests, []);
+  assertLocalRequests(requests, url);
 
   await stopServing();
   await context.setOffline(true);
@@ -87,14 +56,14 @@ try {
   await page.addScriptTag({ path: script });
   await page.evaluate(expected => globalThis.hostedAuthoring.replayFixture(expected), authoring);
   const offlineReloadAndExportMs = performance.now() - started;
-  assert.deepEqual(unknownRequests, []);
+  assertLocalRequests(requests, url);
 
   const report = {
     system: { platform: platform(), release: release(), architecture: arch(), cpu: cpus()[0]?.model,
       logicalCpuCount: cpus().length, memoryBytes: totalmem() },
     browser: { engine, version: browser.version(), distribution: engine === 'chrome' ? (chromiumExecutable ? 'Chromium override' : 'Chrome') : 'Playwright Firefox' },
     ...authoring,
-    offlineReloadAndExportMs, assetRequestCount: requests.length,
+    offlineReloadAndExportMs, assetRequestCount,
   };
   const json = JSON.stringify(report, null, 2) + '\n';
   await mkdir(dirname(reportPath), { recursive: true });

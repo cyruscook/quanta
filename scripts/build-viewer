@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the static review application for the GitHub Pages project path.
+# Build the static site and review app for the GitHub Pages project path.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,20 +30,21 @@ mkdir -p dist
 stage=$(mktemp -d dist/.viewer.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"
-# Keep the deployment limited to the application's source files and generated WASM assets.
-cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js,author.js,project-archive.js,offline.js,model-packs.js,model-runtime.js,AGENT.md,THIRD-PARTY.html} "$stage/"
-cp packaging/licenses/{rawler-LGPL-2.1,lensfun-calibration-CC-BY-SA-3.0}.txt "$stage/"
+public="$stage/public"
+mkdir "$public"
+cp viewer/{AGENT.md,THIRD-PARTY.html} "$public/"
+cp packaging/licenses/{rawler-LGPL-2.1,lensfun-calibration-CC-BY-SA-3.0}.txt "$public/"
 channel=development
 if [[ -n ${QUANTA_VIEWER_TAG:-} ]]; then channel=release; fi
-printf '{"version":"%s","commit":"%s","channel":"%s"}\n' "$version" "$commit" "$channel" > "$stage/version.json"
+printf '{"version":"%s","commit":"%s","channel":"%s"}\n' "$version" "$commit" "$channel" > "$public/version.json"
 
-mkdir "$stage/models"
+mkdir "$public/models"
 if [[ -n ${QUANTA_ORT_DIST:-} ]]; then
   grade_pack_url=${QUANTA_GRADE_PACK_URL:-}
   if [[ -z $grade_pack_url && -n ${QUANTA_VIEWER_TAG:-} && -n ${GITHUB_REPOSITORY:-} ]]; then
     grade_pack_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$QUANTA_VIEWER_TAG/quanta-adaptive-grade-1.zip"
   fi
-  python3 - "$QUANTA_ORT_DIST" "$stage/models" "$grade_pack_url" <<'PY'
+  python3 - "$QUANTA_ORT_DIST" "$public/models" "$grade_pack_url" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -94,16 +95,28 @@ registry = {
 (destination / "runtime.json").write_text(json.dumps(registry, separators=(",", ":")) + "\n", encoding="utf-8")
 PY
 else
-  printf '{"runtime":null,"packs":[]}\n' > "$stage/models/runtime.json"
+  printf '{"runtime":null,"packs":[]}\n' > "$public/models/runtime.json"
 fi
 
 build_dir=${CARGO_TARGET_DIR:-target}
 cargo build --locked --release --target wasm32-unknown-unknown -p quanta-wasm --target-dir "$build_dir"
-wasm-bindgen --target web --no-typescript --out-dir "$stage/wasm" \
+wasm-bindgen --target web --no-typescript --out-dir "$public/wasm" \
   "$build_dir/wasm32-unknown-unknown/release/quanta_wasm.wasm"
-test -s "$stage/wasm/quanta_wasm.js"
-test -s "$stage/wasm/quanta_wasm_bg.wasm"
+test -s "$public/wasm/quanta_wasm.js"
+test -s "$public/wasm/quanta_wasm_bg.wasm"
+
+if [[ ${1:-} == --assets-only ]]; then
+  mkdir -p target
+  rm -rf target/viewer-public
+  mv "$public" target/viewer-public
+  exit 0
+fi
+
+QUANTA_VIEWER_PUBLIC="$PWD/$public" npm --prefix viewer run bundle -- --outDir "$PWD/$stage/site" --emptyOutDir
+for file in index.html docs/index.html viewer/index.html version.json offline.js models/runtime.json wasm/quanta_wasm.js wasm/quanta_wasm_bg.wasm; do
+  test -s "$stage/site/$file"
+done
 
 rm -rf dist/viewer
-mv "$stage" dist/viewer
+mv "$stage/site" dist/viewer
 printf 'Built Quanta %s (%s) in dist/viewer\n' "$version" "$commit"

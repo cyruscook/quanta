@@ -13,6 +13,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--chrome); color: var(--foreground); height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+#app { display: contents; }
 [hidden] { display: none !important; }
 button, select, input, textarea { font: inherit; }
 button, select, .button-link {

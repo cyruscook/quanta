@@ -10,7 +10,7 @@ import { cli, digest, objectPath } from './projects.mjs';
 const [tag, commit, site, native, pack, packArchive, output] = process.argv.slice(2);
 assert.ok(output, 'Run scripts/check-live-portable-grade with the release tag and merged commit.');
 const local = site.startsWith('https:') ? null : await serveViewer(site);
-const url = local?.url ?? site;
+const url = local?.url ?? new URL('viewer/', site).href;
 const expectedBuild = { version: tag.slice(1), commit, channel: 'release' };
 const packId = 'quanta-adaptive-grade';
 const packUrl = `https://github.com/cyruscook/quanta/releases/download/${tag}/${packId}-1.zip`;
@@ -43,16 +43,16 @@ function modelStatus(page) {
 
 async function prepareOffline(context, page) {
   await page.goto(url);
-  const build = await page.evaluate(async () => (await fetch('./version.json')).json());
+  const build = await page.evaluate(async () => (await fetch('../version.json')).json());
   assert.deepEqual(build, expectedBuild, 'The live page must serve the requested release build');
-  const registry = await page.evaluate(async () => (await fetch('./models/runtime.json')).json());
+  const registry = await page.evaluate(async () => (await fetch('../models/runtime.json')).json());
   const registered = registry.packs.find(({ manifest }) => manifest.id === packId);
   assert.equal(registered.digest, digest(manifestBytes));
   assert.equal(registered.download_url, packUrl);
   await page.waitForFunction(() => navigator.serviceWorker?.controller);
   await context.setOffline(true);
   const uncachedRequest = await page.evaluate(async () => {
-    try { await fetch('./version.json?verify-network-is-offline', { cache: 'no-store' }); return true; }
+    try { await fetch('../version.json?verify-network-is-offline', { cache: 'no-store' }); return true; }
     catch { return false; }
   });
   assert.equal(uncachedRequest, false, 'An uncached request must fail while the installed app is offline');
@@ -186,7 +186,7 @@ try {
   cli(quanta, 'export', { document: nativeProject, revision: edited.id, destination: nativeEdited, ...encoding }, replayEnv);
   assert.equal(digest(await readFile(nativeEdited)), editedPng);
   assert.notEqual(editedPng, browserPng);
-  assertLocalRequests(requests, url, engine);
+  assertLocalRequests(requests, url);
 
   const evidence = {
     result: 'pass', mode: local ? 'local-preflight' : 'published-pages', url, build,

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, extname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox } from 'playwright';
+import { serveViewer } from './local-browser.mjs';
 import { cli, digest } from './projects.mjs';
 
 const [viewerDirectory, cliPath] = process.argv.slice(2);
@@ -42,25 +41,7 @@ if (cache) {
 const cases = requested ? sources.filter(({ file }) => requested.includes(file)) : sources;
 if (requested) assert.deepEqual(cases.map(({ file }) => file).sort(), [...requested].sort());
 
-const types = {
-  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
-  '.json': 'application/json', '.wasm': 'application/wasm',
-};
-const server = createServer(async (request, response) => {
-  const path = new URL(request.url, 'http://127.0.0.1').pathname;
-  const name = /^\/quanta\/(|[\w.-]+|wasm\/[\w.-]+)$/u.exec(path)?.[1];
-  if (request.method !== 'GET' || name === undefined) return response.writeHead(404).end();
-  try {
-    const file = join(site, name || 'index.html');
-    const bytes = await readFile(file);
-    response.writeHead(200, { 'Content-Type': types[extname(file)] }).end(bytes);
-  } catch {
-    response.writeHead(404).end();
-  }
-}).listen(0, '127.0.0.1');
-await once(server, 'listening');
-
-const url = `http://127.0.0.1:${server.address().port}/quanta/`;
+const { server, url } = await serveViewer(site);
 const temporary = await mkdtemp(join(tmpdir(), 'quanta-browser-camera-'));
 const engines = (process.env.QUANTA_BROWSER_CAMERA_ENGINES ?? 'chromium').split(',');
 const report = [];

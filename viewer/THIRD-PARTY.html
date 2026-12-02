@@ -20,9 +20,10 @@
       <a href="./version.json">version and commit</a>.</p>
     <p>To relink the viewer with a modified rawler, extract the archive and follow
       <code>packaging/BINARY-NOTICE.md</code> through the local dependency override and
-      <code>cargo update --offline -p rawler</code>. Then run <code>scripts/build-viewer</code>
-      with the pinned toolchain, wasm32 target and matching wasm-bindgen CLI. For an offline build,
-      set <code>CARGO_NET_OFFLINE=true</code>.
+      <code>cargo update --offline -p rawler</code>. Install the pinned frontend dependencies with
+      Node.js 24 and <code>npm ci --prefix viewer</code>. Then run <code>scripts/build-viewer</code>
+      with the pinned toolchain, wasm32 target and matching wasm-bindgen CLI. For an offline Rust
+      build, set <code>CARGO_NET_OFFLINE=true</code>.
       Set <code>QUANTA_ORT_DIST</code> to the absolute path of <code>packaging/runtime/web</code>
       if you need the optional grade runtime. The rebuilt viewer is in <code>dist/viewer</code>.</p>
     <h2>Lensfun calibration</h2>

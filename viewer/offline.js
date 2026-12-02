@@ -1,12 +1,6 @@
 const version = new URL(self.location.href).searchParams.get('build');
 const cacheName = `quanta-shell-${self.registration.scope}-${version}`;
-const shell = [
-  './', './index.html', './styles.css', './app.js', './author.js', './project-archive.js',
-  './review.js', './review-link.js', './review-session.js', './remove-author.js', './storage.js',
-  './render-client.js', './worker.js', './model-packs.js', './model-runtime.js', './models/runtime.json',
-  './THIRD-PARTY.html', './rawler-LGPL-2.1.txt', './lensfun-calibration-CC-BY-SA-3.0.txt',
-  './version.json', './wasm/quanta_wasm.js', './wasm/quanta_wasm_bg.wasm',
-].map((path) => new URL(path, self.registration.scope).href);
+const shell = shellFiles.map((path) => new URL(path, self.registration.scope).href);
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {

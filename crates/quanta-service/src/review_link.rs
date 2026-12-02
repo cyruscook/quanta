@@ -6,7 +6,7 @@ use crate::{
     ReviewReadRequest, ReviewReadResult, Service,
 };
 
-const VIEWER: &str = "https://cyruscook.github.io/quanta/";
+const VIEWER: &str = "https://cyruscook.github.io/quanta/viewer/";
 
 impl Service {
     pub fn review_link(&self, request: ReviewLinkRequest) -> Result<ReviewLinkResult> {

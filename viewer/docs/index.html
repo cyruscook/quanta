@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Install Quanta, give your agent an editing brief, and try your first photo edit from the command line.">
+  <title>Using Quanta</title>
+  <link rel="icon" href="../site/assets/quanta.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../site/site.css">
+  <script type="module" src="../site/docs.jsx"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header frame">
+    <a class="brand" href="../">
+      <span class="brand-mark" aria-hidden="true"></span>Quanta
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="./" aria-current="page">Docs</a>
+      <a href="https://github.com/cyruscook/quanta">GitHub<span class="external-arrow" aria-hidden="true"></span></a>
+      <a class="nav-viewer" href="../viewer/">Viewer<span aria-hidden="true">→</span></a>
+    </nav>
+  </header>
+
+  <main class="frame docs-main" id="main" tabindex="-1">
+    <article class="docs-content">
+      <h1>Using Quanta</h1>
+      <p>Quanta gives your agent tools to edit a photograph while you review its revisions in your browser.</p>
+
+      <section id="install" aria-labelledby="install-heading">
+        <h2 id="install-heading">Install</h2>
+        <p>Install with Homebrew, or download the binaries for your platform from <a href="https://github.com/cyruscook/quanta/releases/latest">GitHub Releases</a>.</p>
+        <div class="code-block">
+          <div class="copy-mount" data-copy-label="installation command"></div>
+          <pre><code>brew install cyruscook/tap/quanta</code></pre>
+        </div>
+      </section>
+
+      <section id="agent" aria-labelledby="agent-heading">
+        <h2 id="agent-heading">Edit with an agent</h2>
+        <ol>
+          <li>Point your agent to the <a href="https://github.com/cyruscook/quanta/blob/HEAD/skills/quanta/SKILL.md">Quanta Agent Skill</a>. It can run the <code>quanta</code> CLI or connect to <code>quanta-mcp</code> as a stdio MCP server.</li>
+          <li>Share a photograph and a brief. For example, ask for a brighter exposure and a version that preserves more highlight detail.</li>
+          <li>Open the resulting <code>.quanta</code> folder in <a href="../viewer/">Quanta Viewer</a>, or follow the review link your agent provides. Compare candidates, share feedback, and choose a revision to save or export.</li>
+        </ol>
+      </section>
+
+      <section id="cli" aria-labelledby="cli-heading">
+        <h2 id="cli-heading">Try the CLI</h2>
+        <p>Each command reads one JSON request and writes one JSON reply. This Bash example uses <code>jq</code> to open a photograph, create an exposure edit, and export the result. Change <code>source_image</code> to point to a local JPEG.</p>
+        <div class="code-block">
+          <div class="copy-mount" data-copy-label="CLI example"></div>
+          <pre tabindex="0" aria-label="Bash quickstart"><code>(
+set -euo pipefail
+source_image=./photo.jpg
+work=$(mktemp -d)
+doc="$work/photo.quanta"
+
+opened=$(jq -n --arg document "$doc" --arg source "$source_image" \
+  '{document:$document,source:$source}' | quanta open --json -)
+base=$(jq -er .head &lt;&lt;&lt;"$opened")
+
+candidate=$(jq -n --arg document "$doc" --arg base "$base" \
+  '{document:$document,base_revision:$base,edits:[{action:"insert",
+    node:{id:"lift",type:"exposure",version:1,params:{ev:0.35}}}]}' \
+  | quanta apply --json - | jq -er .revision.id)
+
+jq -n --arg document "$doc" --arg revision "$candidate" \
+  --arg destination "$work/developed.png" \
+  '{document:$document,revision:$revision,destination:$destination,format:"png"}' \
+  | quanta export --json -
+
+printf 'Project: %s\nExport: %s\n' "$doc" "$work/developed.png"
+)</code></pre>
+        </div>
+        <p>The exposure edit is a retained candidate. Open the project in Viewer to compare it with the saved revision. After review, use <code>save</code> to make the candidate the project’s editable head.</p>
+        <p>Run <code>quanta --schemas</code> for command contracts. Use <code>describe</code> for project and operation details and <code>discover</code> for common editing workflows.</p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer frame">
+    <a class="brand footer-brand" href="../"><span class="brand-mark" aria-hidden="true"></span>Quanta</a>
+    <a href="../viewer/">Open Viewer <span aria-hidden="true">→</span></a>
+  </footer>
+</body>
+</html>

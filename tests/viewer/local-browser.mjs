@@ -6,8 +6,16 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium, firefox, webkit } from 'playwright';
+import { checkSiteRequest, siteAsset } from './site-traffic.mjs';
 
-const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
+const types = {
+  '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css',
+  '.json': 'application/json', '.wasm': 'application/wasm', '.txt': 'text/plain', '.svg': 'image/svg+xml',
+  '.md': 'text/plain',
+  '.avif': 'image/avif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+  '.webp': 'image/webp', '.woff': 'font/woff', '.woff2': 'font/woff2',
+};
+const projectPath = '/quanta/';
 const engines = {
   chromium: [chromium, process.env.QUANTA_CHROMIUM_EXECUTABLE],
   chrome: [chromium, process.env.QUANTA_CHROME_EXECUTABLE, 'chrome'],
@@ -22,7 +30,7 @@ export async function launchBrowser(name) {
   return engine.launch({ executablePath, channel: executablePath ? undefined : channel });
 }
 
-export async function serveViewer(site) {
+export async function serveViewer(site, { onRequest } = {}) {
   let serving = true;
   const server = createServer(async (request, response) => {
     if (!serving) {
@@ -31,21 +39,22 @@ export async function serveViewer(site) {
     }
     try {
       const url = new URL(request.url, 'http://localhost');
-      const stem = /^\/quanta\/(|[\w.-]+|(?:models|wasm)\/[\w.-]+)$/u.exec(url.pathname)?.[1];
-      if (request.method !== 'GET' || stem === undefined
-          || url.search && !/^\?(?:probe|build=[a-f0-9]{40})$/u.test(url.search)) {
+      onRequest?.();
+      const stem = url.pathname.slice(projectPath.length);
+      if (request.method !== 'GET' || !url.pathname.startsWith(projectPath) || !siteAsset(stem, url.search)) {
         response.writeHead(400).end();
         return;
       }
-      const file = join(site, stem || 'index.html');
+      const file = join(site, url.pathname.endsWith('/') ? stem + 'index.html' : stem);
       response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
     } catch {
       response.writeHead(404).end();
     }
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const url = `http://127.0.0.1:${server.address().port}/quanta/`;
-  return { server, url, setServing: (available) => { serving = available; } };
+  const siteUrl = `http://127.0.0.1:${server.address().port}${projectPath}`;
+  const url = new URL('viewer/', siteUrl).href;
+  return { server, siteUrl, url, setServing: (available) => { serving = available; } };
 }
 
 export async function callBrowser(page, command, request, attachments = {}) {
@@ -97,14 +106,10 @@ export async function waitManaged(page) {
   await page.waitForFunction(() => document.querySelector('#project-mode').textContent === 'Browser project');
 }
 
-export function assertLocalRequests(requests, site, browser) {
+export function assertLocalRequests(requests, viewerUrl) {
+  const siteUrl = new URL('../', viewerUrl);
   for (const [method, destination, body] of requests) {
-    assert.equal(method, 'GET');
-    assert.equal(body, null);
-    // Edge can open its own downloads UI after a successful export.
-    const internalDownload = browser === 'edge' && new URL(destination).protocol === 'edge:';
-    assert.ok(internalDownload || destination.startsWith(site) || destination.startsWith('blob:')
-      || destination.startsWith('data:'), `Unexpected ${browser} request to ${destination}`);
+    checkSiteRequest({ method, url: destination, hasBody: body !== null }, siteUrl);
   }
 }
 
