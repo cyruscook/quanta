@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-  <rect width="40" height="40" rx="8" fill="#d5f5a1"/>
-  <circle cx="19" cy="19" r="9" fill="none" stroke="#151a13" stroke-width="2.5"/>
-  <path d="m23 23 8 8" fill="none" stroke="#151a13" stroke-width="2.5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="118" viewBox="0 0 124 118" role="img" aria-labelledby="title description">
+<title id="title">Quanta — Color wheel</title>
+<desc id="description">A nine-hue wheel with an open center and a sweeping ink-colored tail.</desc>
+<path d="M48.1286 6.7933 A50 50 0 0 1 82.0151 12.7075 L71.0085 31.7562 A28 28 0 0 0 52.032 28.4443 Z" fill="#F4673A" /><path d="M81.8336 12.6031 A50 50 0 0 1 103.9906 38.9154 L83.3147 46.4326 A28 28 0 0 0 70.9068 31.6977 Z" fill="#F8AD39" /><path d="M103.9186 38.7187 A50 50 0 0 1 103.9787 73.1174 L83.308 65.5857 A28 28 0 0 0 83.2744 46.3225 Z" fill="#CBD344" /><path d="M104.0499 72.9205 A50 50 0 0 1 81.9849 99.31 L70.9915 80.2536 A28 28 0 0 0 83.348 65.4755 Z" fill="#78AD69" /><path d="M82.1661 99.205 A50 50 0 0 1 48.3004 105.2374 L52.1282 83.5729 A28 28 0 0 0 71.093 80.1948 Z" fill="#318E8F" /><path d="M48.5067 105.2734 A50 50 0 0 1 18.6866 88.126 L35.5445 73.9906 A28 28 0 0 0 52.2438 83.5931 Z" fill="#3D71BF" /><path d="M18.8215 88.2862 A50 50 0 0 1 7 55.9825 L29 55.9902 A28 28 0 0 0 35.62 74.0803 Z" fill="#7661AD" /><path d="M7.0004 56.192 A50 50 0 0 1 18.709 23.8473 L35.557 37.9945 A28 28 0 0 0 29.0002 56.1075 Z" fill="#B95188" /><path d="M18.5747 24.0079 A50 50 0 0 1 48.3348 6.7566 L52.1475 28.4237 A28 28 0 0 0 35.4818 38.0844 Z" fill="#E45667" /><path d="M47 62 C58 60 64 65 74 75 L90 91 C98 99 105 101 119 96 L114 108 C102 115 90 113 79 103 L60 84 C54 78 48 76 40 76 Z" fill="#232635" />
 </svg>

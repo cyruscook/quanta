@@ -76,7 +76,8 @@ code { font-size: .88em; }
   width: 1.95rem;
   height: 1.95rem;
   flex: 0 0 auto;
-  background: url("./assets/quanta.svg") center / contain no-repeat;
+  border-radius: 6px;
+  background: #fafbf8 url("./assets/quanta.svg") center / 85% no-repeat;
 }
 
 .site-nav {

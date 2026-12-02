@@ -127,27 +127,18 @@ button.primary:hover:not(:disabled) { background: var(--accent-hover); }
 
 .brand-product { color: var(--muted); font-weight: 520; letter-spacing: 0; margin-inline-start: 3px; }
 .brand-mark {
-  position: relative;
-  display: block;
+  display: grid;
+  place-items: center;
   width: 22px;
   height: 22px;
   flex: none;
   border-radius: 5px;
-  background: #d5f5a1;
-  color: #151a13;
+  background: #fafbf8;
 }
 
-.brand-mark::before, .brand-mark::after { content: ""; position: absolute; }
-.brand-mark::before { top: 5px; left: 5px; width: 9px; height: 9px; border: 1.5px solid; border-radius: 50%; }
-.brand-mark::after {
-  top: 13px;
-  left: 12px;
-  width: 6px;
-  height: 1.5px;
-  background: currentColor;
-  border-radius: 1px;
-  transform: rotate(45deg);
-  transform-origin: 1px center;
+.brand-mark > :is(img, svg) {
+  width: 85%;
+  height: auto;
 }
 
 .viewer-link {

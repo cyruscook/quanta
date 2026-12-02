@@ -180,6 +180,7 @@ async function desktopFlow(host, launch) {
   await waitFor('the app to initialize', async () => (await host.events()).some(({ method }) => method === 'ui/notifications/initialized'));
   const root = frame.locator('html');
   assert.equal(await root.getAttribute('data-theme'), 'light');
+  assert.ok(await frame.locator('.brand-mark svg').isVisible(), 'The sandboxed app must display its bundled logo');
   await host.sendFromSibling('ui/notifications/tool-result', { ...launch, structuredContent: {
     ...body, review: { ...review, title: 'Unexpected review' },
   } });

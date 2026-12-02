@@ -145,13 +145,14 @@ fn resource_meta() -> MetaObject {
 
 fn bundled_html() -> &'static str {
     const HTML: &str = include_str!("../../../viewer/mcp/index.html");
+    const LOGO: &str = include_str!("../../../viewer/site/assets/quanta.svg");
     const STYLE: &str = include_str!("../../../viewer/mcp/app.css");
     const BRIDGE: &str = include_str!("../../../viewer/mcp/bridge.js");
     const MODEL: &str = include_str!("../../../viewer/mcp/review-model.js");
     const APP: &str = include_str!("../../../viewer/mcp/app.js");
     static BUNDLE: OnceLock<String> = OnceLock::new();
     BUNDLE.get_or_init(|| {
-        // The external script and stylesheet tags allow direct browser development.
+        // Inline assets for hosts that load the app as an isolated HTML resource.
         let app = APP
             .lines()
             .filter(|line| {
@@ -163,6 +164,7 @@ fn bundled_html() -> &'static str {
             "<link rel=\"stylesheet\" href=\"./app.css\">",
             &format!("<style>\n{STYLE}\n</style>"),
         )
+        .replace("<img src=\"../site/assets/quanta.svg\" alt=\"\">", LOGO)
         .replace(
             "<script src=\"./bridge.js\"></script>",
             &format!("<script>\n{BRIDGE}\n</script>"),
