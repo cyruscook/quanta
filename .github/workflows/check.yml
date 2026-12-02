@@ -92,9 +92,9 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
           cd dist
-          for package in "quanta-$version-source" "quanta-$version-linux-x86_64"; do
-            sha256sum -c "$package.tar.gz.sha256"
-            gh release upload "$GITHUB_REF_NAME" "$package.tar.gz" "$package.tar.gz.sha256" --clobber
+          for download in "quanta-$version-source.tar.gz" "quanta-$version-linux-x86_64.tar.gz" "quanta-$version-claude-linux-x86_64.mcpb"; do
+            sha256sum -c "$download.sha256"
+            gh release upload "$GITHUB_REF_NAME" "$download" "$download.sha256" --clobber
           done
           viewer="quanta-$version-viewer.zip"
           sha256sum -c "$viewer.sha256"
@@ -134,12 +134,15 @@ jobs:
           test "$(uname -m)" = arm64
           version="${GITHUB_REF_NAME#v}"
           source="quanta-$version-source"
-          package="quanta-$version-macos-arm64"
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
           gh release download "$GITHUB_REF_NAME" --dir dist --pattern "$source.tar.gz*"
           scripts/package-binaries dist "$version"
           cd dist
-          gh release upload "$GITHUB_REF_NAME" "$package.tar.gz" "$package.tar.gz.sha256" --clobber
+          for download in "quanta-$version-macos-arm64.tar.gz" "quanta-$version-claude-macos-arm64.mcpb" \
+            "quanta-$version-chatgpt-macos-arm64.zip" "quanta-$version-chatgpt-marketplace-macos-arm64.zip"; do
+            shasum -a 256 -c "$download.sha256"
+            gh release upload "$GITHUB_REF_NAME" "$download" "$download.sha256" --clobber
+          done
 
   clean-install:
     # GitHub restricts draft release assets to collaborators with push access.
@@ -169,7 +172,16 @@ jobs:
         run: |
           destination="$RUNNER_TEMP/release"
           version="${GITHUB_REF_NAME#v}"
-          gh release download "$GITHUB_REF_NAME" --dir "$destination" \
+          patterns=(
             --pattern "quanta-$version-source.tar.gz*" --pattern "quanta-$version-$PLATFORM.tar.gz*" \
             --pattern "quanta-$version-viewer.zip*" --pattern "quanta-adaptive-grade-1.zip*"
+            --pattern "quanta-$version-claude-$PLATFORM.mcpb*"
+          )
+          if [[ $PLATFORM == macos-arm64 ]]; then
+            patterns+=(
+              --pattern "quanta-$version-chatgpt-$PLATFORM.zip*"
+              --pattern "quanta-$version-chatgpt-marketplace-$PLATFORM.zip*"
+            )
+          fi
+          gh release download "$GITHUB_REF_NAME" --dir "$destination" "${patterns[@]}"
           scripts/verify-distribution "$destination" "$version" "$PLATFORM"

@@ -55,6 +55,11 @@ jobs:
         run: cargo build --release --locked -p quanta-cli -p quanta-mcp
       - name: Verify project storage and worker behavior
         run: node --test tests/viewer/*.test.mjs
+      - name: Review and submit feedback through the embedded MCP App
+        run: |
+          for browser in chrome firefox webkit; do
+            QUANTA_MCP_APP_BROWSER="$browser" scripts/check-mcp-app target/release/quanta-mcp
+          done
       - name: Smoke test under the GitHub Pages project path
         env:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit

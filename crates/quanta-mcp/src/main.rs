@@ -1,3 +1,5 @@
+mod review_app;
+
 use std::{fs::File, io::Read, sync::Arc};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -6,13 +8,16 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
-        Implementation, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam,
-        ServerCapabilities, ServerConfig, Tool,
+        Implementation, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+        ProgressNotificationParam, ReadResourceRequestParams, ReadResourceResponse,
+        ReadResourceResult, ServerCapabilities, ServerConfig, Tool,
     },
     service::{QuitReason, RequestContext},
     transport::stdio,
 };
 use serde_json::{Value, json};
+
+use review_app::{AppTool, Sessions};
 
 const MAX_ACTIVE_REQUESTS: usize = 20;
 const MAX_REVIEW_WAITS: usize = 8;
@@ -21,12 +26,56 @@ struct Quanta {
     service: Arc<Service>,
     requests: Arc<tokio::sync::Semaphore>,
     review_waits: Arc<tokio::sync::Semaphore>,
+    review_sessions: Arc<Sessions>,
+}
+
+#[derive(Clone, Copy)]
+enum ToolCall {
+    Command(Command),
+    App(AppTool),
+}
+
+impl ToolCall {
+    fn find(name: &str) -> Option<Self> {
+        Command::ALL
+            .into_iter()
+            .find(|command| command.mcp_name() == name)
+            .map(Self::Command)
+            .or_else(|| {
+                AppTool::ALL
+                    .into_iter()
+                    .find(|tool| tool.name() == name)
+                    .map(Self::App)
+            })
+    }
 }
 
 impl ServerHandler for Quanta {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        let extensions = [(
+            review_app::UI_EXTENSION.to_owned(),
+            serde_json::Map::from_iter([(
+                "mimeTypes".to_owned(),
+                json!([review_app::RESOURCE_MIME]),
+            )]),
+        )]
+        .into();
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_extensions_with(extensions)
+                .build(),
+        )
             .with_server_info(Implementation::new("quanta-mcp", env!("CARGO_PKG_VERSION")))
+            .with_instructions(
+                concat!(
+                    "Use quanta_review_create to show retained revisions and their baselines for human review. ",
+                    "Use quanta_review_app_open to reopen an existing review, and share its Viewer URL ",
+                    "when an embedded review is unavailable. Use quanta_review_wait or quanta_review_read ",
+                    "to retrieve the reviewer's submitted comments before acting on feedback.",
+                ),
+            )
     }
 
     async fn list_tools(
@@ -38,15 +87,45 @@ impl ServerHandler for Quanta {
             Command::ALL
                 .iter()
                 .map(|command| {
-                    Tool::new(
+                    let tool = Tool::new(
                         command.mcp_name(),
                         command.description(),
                         command.input_schema(),
                     )
-                    .with_raw_output_schema(command.output_schema().into())
+                    .with_raw_output_schema(command.output_schema().into());
+                    if *command == Command::ReviewCreate {
+                        tool.with_meta(review_app::launch_tool_meta())
+                    } else {
+                        tool.with_meta(review_app::model_tool_meta())
+                    }
                 })
+                .chain(AppTool::ALL.into_iter().map(AppTool::definition))
                 .collect(),
         ))
+    }
+
+    async fn list_resources(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult::with_all_items(vec![
+            review_app::resource(),
+        ]))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri != review_app::RESOURCE_URI {
+            return Err(ErrorData::resource_not_found(
+                "Unknown Quanta resource",
+                None,
+            ));
+        }
+        Ok(ReadResourceResult::new(vec![review_app::resource_contents()]).into())
     }
 
     async fn call_tool(
@@ -54,19 +133,16 @@ impl ServerHandler for Quanta {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let command = Command::ALL
-            .into_iter()
-            .find(|command| command.mcp_name() == request.name)
-            .ok_or_else(|| {
-                ErrorData::new(
-                    ErrorCode::METHOD_NOT_FOUND,
-                    format!("Unknown Quanta tool {}", request.name),
-                    None,
-                )
-            })?;
+        let tool = ToolCall::find(&request.name).ok_or_else(|| {
+            ErrorData::new(
+                ErrorCode::METHOD_NOT_FOUND,
+                format!("Unknown Quanta tool {}", request.name),
+                None,
+            )
+        })?;
         let arguments = Value::Object(request.arguments.unwrap_or_default());
-        let slots = match command {
-            Command::ReviewWait => &self.review_waits,
+        let slots = match tool {
+            ToolCall::Command(Command::ReviewWait) => &self.review_waits,
             _ => &self.requests,
         };
         let Ok(request_slot) = Arc::clone(slots).try_acquire_owned() else {
@@ -78,10 +154,24 @@ impl ServerHandler for Quanta {
         let service = self
             .service
             .with_request_cancellation(move || cancellation.is_cancelled());
+        let sessions = Arc::clone(&self.review_sessions);
 
         // A running command may finish persisting its result after the client disconnects.
         let result = tokio::task::spawn_blocking(move || {
             let _request_slot = request_slot;
+            let command = match tool {
+                ToolCall::Command(command) => command,
+                ToolCall::App(tool) => {
+                    return tool
+                        .call(&service, &sessions, arguments)
+                        .unwrap_or_else(|error| {
+                            CallToolResult::structured_error(json!(ErrorEnvelope { error }))
+                        });
+                }
+            };
+            let review_document = (command == Command::ReviewCreate)
+                .then(|| arguments.get("document")?.as_str().map(str::to_owned))
+                .flatten();
             match service.execute(command, arguments) {
                 Ok(body) => {
                     let images: Vec<_> = [
@@ -95,6 +185,9 @@ impl ServerHandler for Quanta {
                     .collect();
                     let mut result = CallToolResult::structured(body);
                     result.content.extend(images);
+                    if let Some(document) = review_document {
+                        sessions.attach_created(&service, &document, &mut result);
+                    }
                     result
                 }
                 Err(error) => CallToolResult::structured_error(json!(ErrorEnvelope { error })),
@@ -104,7 +197,7 @@ impl ServerHandler for Quanta {
         .map_err(|error| {
             ErrorData::internal_error(format!("Quanta worker failed: {error}"), None)
         })?;
-        if command == Command::ReviewWait
+        if matches!(tool, ToolCall::Command(Command::ReviewWait))
             && !context.ct.is_cancelled()
             && result
                 .structured_content
@@ -154,6 +247,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         service: Arc::new(Service::new()),
         requests: Arc::new(tokio::sync::Semaphore::new(MAX_ACTIVE_REQUESTS)),
         review_waits: Arc::new(tokio::sync::Semaphore::new(MAX_REVIEW_WAITS)),
+        review_sessions: Arc::new(Sessions::default()),
     }
     .serve(stdio())
     .await?;

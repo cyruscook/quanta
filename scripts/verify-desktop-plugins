@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Rehearse installed desktop packages using their bundled MCP configurations."""
+import argparse
+from filecmp import cmp
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+def compare(expected, actual):
+    assert cmp(expected, actual, shallow=False), f"Wrong payload at {actual}"
+
+
+def compare_tree(expected, actual):
+    source = {path.relative_to(expected) for path in expected.rglob("*") if path.is_file()}
+    target = {path.relative_to(actual) for path in actual.rglob("*") if path.is_file()}
+    assert source and source == target, (expected, actual, source ^ target)
+    for member in source:
+        compare(expected / member, actual / member)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("assets", type=Path)
+    parser.add_argument("version")
+    parser.add_argument("platform", choices=("linux-x86_64", "macos-arm64"))
+    parser.add_argument("native", type=Path)
+    parser.add_argument("source", type=Path)
+    args = parser.parse_args()
+    source_name = f"quanta-{args.version}-source.tar.gz"
+    repository = os.environ.get("GITHUB_REPOSITORY", "cyruscook/quanta")
+    source_url = f"https://github.com/{repository}/releases/download/v{args.version}/{source_name}"
+
+    def extract(host, suffix, destination):
+        name = f"quanta-{args.version}-{host}-{args.platform}.{suffix}"
+        destination.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["unzip", "-q", args.assets.resolve() / name, "-d", destination], check=True)
+
+    def verify_payload(root):
+        for name in ("BUILDINFO", "RAWLER-LGPL-2.1.txt", "DEPENDENCY-LICENSES.tsv", source_name + ".sha256"):
+            compare(args.native / name, root / name)
+        compare(args.native / "quanta-mcp", root / "server/quanta-mcp")
+        compare(args.source / "packaging/desktop-plugins/quanta.png", root / "assets/quanta.png")
+        assert os.access(root / "server/quanta-mcp", os.X_OK)
+        for name in ("licenses", "runtime"):
+            compare_tree(args.native / name, root / name)
+        pack = "quanta-adaptive-grade"
+        compare_tree(args.native / "offline-packs" / pack, root / "model-packs" / pack / "1")
+        notice = (root / "BINARY-NOTICE.md").read_text()
+        assert f"]({source_url})" in notice and f"]({source_url}.sha256)" in notice
+
+    def smoke(root):
+        subprocess.run([args.source / "scripts/smoke-install", args.native, args.source,
+                        "--desktop-plugin", root], check=True)
+
+    with TemporaryDirectory(prefix="Quanta Desktop ") as tmp:
+        work = Path(tmp)
+        claude = work / "Claude Extensions" / "quanta"
+        extract("claude", "mcpb", claude)
+        verify_payload(claude)
+        manifest = json.loads((claude / "manifest.json").read_text())
+        assert manifest["name"] == "quanta" and manifest["version"] == args.version
+        assert manifest["manifest_version"] == "0.3" and manifest["server"]["type"] == "node"
+        assert manifest["compatibility"]["platforms"] == [
+            "darwin" if args.platform == "macos-arm64" else "linux"
+        ]
+        assert (claude / manifest["server"]["entry_point"]).is_file()
+        assert (claude / manifest["icon"]).is_file()
+        # Rehearse clients that extract the archive with owner read/write permissions.
+        (claude / "server/quanta-mcp").chmod(0o600)
+        smoke(claude)
+
+        if args.platform == "macos-arm64":
+            chatgpt = work / "ChatGPT Work" / "quanta"
+            extract("chatgpt", "zip", chatgpt)
+            verify_payload(chatgpt)
+            manifest = json.loads((chatgpt / "plugin.json").read_text())
+            assert manifest["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+            assert manifest["name"] == "quanta" and manifest["version"] == args.version
+            assert (chatgpt / manifest["extensions"]["com.openai"]["interface"]["logo"]).is_file()
+            config = json.loads((chatgpt / "mcp.json").read_text())
+            assert config["$schema"] == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+            assert config["mcpServers"]["quanta"]["type"] == "stdio"
+            assert config["mcpServers"]["quanta"]["command"] == "./server/quanta-mcp"
+            compare_tree(args.source / "skills/quanta", chatgpt / "skills/quanta")
+
+            extract("chatgpt-marketplace", "zip", work)
+            market = work / "quanta-marketplace"
+            marketplace = json.loads((market / ".agents/plugins/marketplace.json").read_text())
+            assert marketplace["name"] == "quanta-local"
+            [entry] = marketplace["plugins"]
+            assert entry["name"] == manifest["name"] and entry["source"]["source"] == "local"
+            plugin = market / entry["source"]["path"]
+            compare_tree(chatgpt, plugin)
+            smoke(plugin)
+
+
+if __name__ == "__main__":
+    main()

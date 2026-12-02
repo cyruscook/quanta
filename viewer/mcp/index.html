@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Quanta photo review</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <main class="review-app">
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Quanta <span class="brand-product">Photo Review</span></span>
+      </div>
+      <a id="open-viewer" class="viewer-link" target="_blank" rel="noopener noreferrer" hidden>
+        Open in Viewer <span class="external-icon" aria-hidden="true"></span>
+      </a>
+    </header>
+
+    <section id="connection" class="connection" role="status">
+      <p id="connection-message">Waiting for a photo review…</p>
+    </section>
+
+    <div id="review" hidden>
+      <div class="review-heading">
+        <div class="review-name">
+          <h1 id="review-title"></h1>
+          <p id="project-name"></p>
+        </div>
+        <div class="revision-navigation" role="group" aria-label="Review revisions">
+          <span id="review-position" aria-live="polite"></span>
+          <div id="review-step-actions" class="revision-controls" hidden>
+            <button id="review-previous" class="icon-button" type="button" aria-label="Previous revision" title="Previous revision">
+              <span class="chevron left" aria-hidden="true"></span>
+            </button>
+            <label for="review-items" class="visually-hidden">Choose revision</label>
+            <select id="review-items"></select>
+            <button id="review-next" class="icon-button" type="button" aria-label="Next revision" title="Next revision">
+              <span class="chevron right" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <p id="review-notice" class="notice" role="status" hidden></p>
+
+      <div class="review-workspace">
+        <section class="comparison" aria-label="Photograph comparison">
+          <div class="comparison-toolbar">
+            <div class="view-modes" role="group" aria-label="Comparison view">
+              <button type="button" data-view="pair" aria-pressed="true" aria-controls="photo-stage">Side by side</button>
+              <button type="button" data-view="wipe" aria-pressed="false" aria-controls="photo-stage">Wipe</button>
+              <button type="button" data-view="baseline" aria-pressed="false" aria-controls="photo-stage">Baseline</button>
+              <button type="button" data-view="candidate" aria-pressed="false" aria-controls="photo-stage">Revision</button>
+            </div>
+            <button id="inspect" class="inspect-button" type="button" aria-controls="photo-stage" title="Inspect" disabled>
+              <span class="inspect-icon" aria-hidden="true"></span><span id="inspect-label">Inspect</span>
+            </button>
+          </div>
+
+          <p id="pan-help" class="visually-hidden">Use + or − to zoom, 0 to fit, 1 for actual size, and the arrow keys to pan after zooming.</p>
+          <div id="photo-stage" class="photo-stage" data-view="pair" aria-label="Preview inspection" role="group" aria-describedby="pan-help" aria-busy="false" tabindex="-1">
+            <figure class="photo-pane baseline-pane" aria-labelledby="baseline-caption">
+              <div class="photo-window">
+                <img id="baseline-photo" alt="Baseline preview" draggable="false" hidden>
+              </div>
+              <figcaption class="photo-caption" id="baseline-caption">
+                <span class="photo-key" aria-hidden="true">A</span>
+                <span><span class="caption-role">Compared against</span><span id="baseline-label" class="caption-label"></span></span>
+              </figcaption>
+            </figure>
+            <figure class="photo-pane candidate-pane" aria-labelledby="candidate-caption">
+              <div class="photo-window">
+                <img id="candidate-photo" alt="Revision preview" draggable="false" hidden>
+              </div>
+              <figcaption class="photo-caption" id="candidate-caption">
+                <span class="photo-key" aria-hidden="true">B</span>
+                <span><span class="caption-role">Revision</span><span id="candidate-label" class="caption-label"></span></span>
+              </figcaption>
+            </figure>
+            <div id="wipe-widget" class="wipe-widget" hidden>
+              <div class="wipe-line"></div>
+              <div class="wipe-handle" aria-hidden="true"><span class="chevron left"></span><span class="chevron right"></span></div>
+              <label for="wipe" class="visually-hidden">Width of baseline in the wipe comparison</label>
+              <input id="wipe" class="visually-hidden" type="range" min="0" max="100" value="50">
+            </div>
+            <div id="preview-status" class="preview-status" hidden>
+              <p id="preview-message" role="status"></p>
+              <button id="preview-retry" type="button" hidden>Retry preview</button>
+            </div>
+          </div>
+
+          <div class="inspection-toolbar">
+            <div class="zoom-controls" role="group" aria-label="Preview zoom">
+              <button id="zoom-out" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out (−)" disabled>−</button>
+              <output id="zoom-level" aria-label="Preview magnification">—</output>
+              <button id="zoom-in" class="icon-button" type="button" aria-label="Zoom in" title="Zoom in (+)" disabled>+</button>
+              <button id="zoom-fit" type="button" title="Fit preview (0)" disabled>Fit</button>
+              <button id="zoom-actual" type="button" title="Actual size (1)" aria-label="Actual size, one preview pixel per screen pixel" aria-pressed="false" disabled>1:1</button>
+            </div>
+            <span id="preview-detail"></span>
+          </div>
+        </section>
+
+        <section class="feedback" aria-labelledby="review-feedback-heading">
+          <div class="feedback-heading">
+            <h2 id="review-feedback-heading" tabindex="-1">Your feedback</h2>
+            <span id="review-state" class="review-state" role="status" hidden></span>
+          </div>
+          <label id="review-comment-label" for="review-comment">Comment on this revision</label>
+          <textarea id="review-comment" rows="3" placeholder="What do you like? What should change?" aria-describedby="review-feedback-error review-draft-state"></textarea>
+          <p id="review-recorded-comment" class="recorded-comment" hidden></p>
+          <p id="review-feedback-error" class="feedback-error" role="alert" hidden></p>
+          <p id="review-draft-state" class="draft-state"></p>
+          <div class="feedback-actions">
+            <button id="review-summary-open" class="primary" type="button" aria-haspopup="dialog">Review &amp; submit</button>
+            <button id="share-feedback" type="button" hidden>Send to chat</button>
+          </div>
+          <p id="share-status" class="draft-state" role="status" hidden></p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="review-summary" aria-labelledby="review-summary-heading" aria-describedby="review-summary-description">
+    <div class="summary-header">
+      <div>
+        <h2 id="review-summary-heading">Review your feedback</h2>
+        <p id="review-summary-description"></p>
+      </div>
+      <button id="review-summary-close" class="icon-button" type="button" aria-label="Close feedback summary" autofocus>×</button>
+    </div>
+    <ol id="review-summary-items"></ol>
+    <div class="summary-footer">
+      <p id="review-submit-error" class="feedback-error" role="alert" hidden></p>
+      <button id="review-submit" type="button" class="primary">Submit feedback</button>
+    </div>
+  </dialog>
+
+  <script src="./bridge.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -104,13 +104,13 @@ Check `revision.recipe.operations` in the result and compare the new revision wi
 
 ## Review a candidate with someone
 
-1. Call `review-create` (`quanta_review_create` in MCP) with the candidates and their baselines. Each item is a before-and-after pair in the same project. Record `review.id` and give the reviewer the returned `url`. For a self-hosted viewer, append the returned `fragment` to its URL.
+1. Give each candidate a short photographic label with `label` (for example, “Warm highlights”). Call `review-create` (`quanta_review_create` in MCP) with the candidates and their baselines. Each item is a before-and-after pair in the same project. Record `review.id`. In a desktop host with MCP Apps, this call opens the interactive review in the conversation. To resume it later, call `quanta_review_app_open` with the same `document` and `review_id`.
 
    ```json
    {"document":"/work/photo.quanta","title":"Exposure options","items":[{"baseline_revision":"BASE","candidate_revision":"CANDIDATE"}]}
    ```
 
-2. Have the reviewer open the link, authorize the matching live project folder, and submit their comments. A reviewer working from an imported snapshot can download the feedback file and send it back. Place the file with its original name in the project's `review/` directory. Call `review-wait` (`quanta_review_wait`) while they review. It returns as soon as feedback is available. A timeout returns `submission: null`, so you can wait again using the same ID. Set the timeout to fit the client's request deadline.
+2. Let the reviewer compare the photographs and submit their comments. In a desktop app, yield the turn so they can interact. On their next turn, retrieve the submitted comments with `quanta_review_read`. For a client without an embedded review, share the returned `url`. The reviewer can authorize the matching live folder in Viewer or import a snapshot and send back the downloaded feedback file. Place that file with its original name in the project's `review/` directory. For a self-hosted Viewer, append the returned `fragment` to its URL. To wait for external feedback, call `review-wait` (`quanta_review_wait`) with a timeout inside the client's request deadline. A timeout returns `submission: null`.
 
    ```json
    {"document":"/work/photo.quanta","review_id":"REVIEW_ID","timeout_ms":30000}

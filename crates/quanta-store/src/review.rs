@@ -170,11 +170,7 @@ impl Store {
         if length == 0 {
             return Ok(None);
         }
-        let invalid = |message: &str| {
-            Error::new("invalid_review_submission", message)
-                .field("review_id")
-                .detail("review_id", review.id.as_str())
-        };
+        let invalid = |message: &str| invalid_submission(&review.id, message);
         let mut bytes = Vec::with_capacity(length as usize);
         file.take(MAX_FEEDBACK_BYTES + 1)
             .read_to_end(&mut bytes)
@@ -193,21 +189,81 @@ impl Store {
                 "Review submission does not match this project and review",
             ));
         }
-        if submission.comments.len() != review.items.len()
-            || submission
-                .comments
-                .iter()
-                .zip(&review.items)
-                .any(|(comment, item)| {
-                    comment.item_id != item.id || comment.comment.len() > MAX_COMMENT_BYTES
-                })
-        {
-            return Err(invalid(
-                "Review submission must contain one comment of at most 4096 UTF-8 bytes for each item in order",
-            ));
-        }
+        validate_comments(review, &submission.comments)?;
         Ok(Some(submission))
     }
+
+    pub fn publish_review_submission(
+        &self,
+        project_id: &str,
+        review: &Review,
+        comments: Vec<ReviewComment>,
+    ) -> Result<ReviewSubmission> {
+        validate_comments(review, &comments)?;
+        let _lock = self.lock()?;
+        let manifest = self.read()?;
+        if manifest.project_id != project_id || manifest.reviews.get(&review.id) != Some(review) {
+            return Err(Error::new(
+                "review_unavailable",
+                "The project or review changed. Reopen the review.",
+            ));
+        }
+        if let Some(existing) = self.read_review_submission(project_id, review)? {
+            return Ok(existing);
+        }
+        let submitted_at_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+            .ok_or_else(|| Error::new("store_io", "System clock cannot timestamp feedback"))?;
+        let submission = ReviewSubmission {
+            version: 1,
+            project_id: project_id.to_owned(),
+            review_id: review.id.clone(),
+            submitted_at_ms: Some(submitted_at_ms),
+            comments,
+        };
+        let bytes = serde_json::to_vec(&submission)
+            .map_err(|error| invalid_submission(&review.id, &error.to_string()))?;
+        if bytes.len() as u64 > MAX_FEEDBACK_BYTES {
+            return Err(invalid_submission(
+                &review.id,
+                "Review submission is too large",
+            ));
+        }
+        files::publish_if_absent(self.root(), &feedback_path(self, &review.id), &bytes)?;
+        // The browser creates the destination before completing its atomic write.
+        self.read_review_submission(project_id, review)?
+            .ok_or_else(|| {
+                Error::new(
+                "review_submission_pending",
+                "The Viewer has reserved the feedback file. Finish submission there or try again.",
+            )
+            .retryable(true)
+            })
+    }
+}
+
+#[cfg(feature = "native")]
+fn validate_comments(review: &Review, comments: &[ReviewComment]) -> Result<()> {
+    if comments.len() != review.items.len()
+        || comments.iter().zip(&review.items).any(|(comment, item)| {
+            comment.item_id != item.id || comment.comment.len() > MAX_COMMENT_BYTES
+        })
+    {
+        return Err(invalid_submission(
+            &review.id,
+            "Review submission must contain one comment of at most 4096 UTF-8 bytes for each item in order",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "native")]
+fn invalid_submission(id: &str, message: &str) -> Error {
+    Error::new("invalid_review_submission", message)
+        .field("review_id")
+        .detail("review_id", id)
 }
 
 fn require_id(id: &str, field: &str) -> Result<()> {

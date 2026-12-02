@@ -9,7 +9,7 @@ use quanta_core::{
     Alpha, Edit, Error, Frame, InputDomain, Interpretation, Mask, MaskKind, MaskOperation,
     PlanStepKind, RENDERER_VERSION, Recipe, Rect, SourceIdentity, Transfer, digest_json, sha256,
 };
-use quanta_store::{InferenceRecord, ReviewItemRequest, Source, Store};
+use quanta_store::{InferenceRecord, ReviewComment, ReviewItemRequest, Source, Store};
 use serde_json::{Value, json};
 
 fn create(root: &Path, renderer: &str) -> Store {
@@ -290,6 +290,52 @@ fn only_complete_bound_feedback_is_read_and_preserved_in_snapshots() {
             .unwrap(),
         Some(actual)
     );
+}
+
+#[test]
+fn competing_review_submissions_leave_one_complete_record() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = create(directory.path(), RENDERER_VERSION);
+    let head = store.read().unwrap().head;
+    let review = store
+        .create_review(
+            None,
+            vec![ReviewItemRequest {
+                candidate_revision: head.clone(),
+                baseline_revision: head,
+            }],
+        )
+        .unwrap();
+    let manifest = store.read().unwrap();
+    let barrier = Barrier::new(2);
+    let submissions = thread::scope(|scope| {
+        let (store, manifest, review, barrier) = (&store, &manifest, &review, &barrier);
+        let submit = |comment: &'static str| {
+            scope.spawn(move || {
+                let comments = vec![ReviewComment {
+                    item_id: review.items[0].id.clone(),
+                    comment: comment.to_owned(),
+                }];
+                let store = Store::open(store.root()).unwrap();
+                barrier.wait();
+                store
+                    .publish_review_submission(&manifest.project_id, review, comments)
+                    .unwrap()
+            })
+        };
+        let first = submit("Lift the shadows");
+        let second = submit("Cool the highlights");
+        [first.join().unwrap(), second.join().unwrap()]
+    });
+    assert_eq!(submissions[0], submissions[1]);
+    assert!(submissions[0].submitted_at_ms.is_some());
+    assert_eq!(
+        store
+            .read_review_submission(&manifest.project_id, &review)
+            .unwrap(),
+        Some(submissions[0].clone()),
+    );
+    assert_eq!(store.read().unwrap(), manifest);
 }
 
 #[test]

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+mcp=${1:-$root/target/debug/quanta-mcp}
+node "$root/tests/viewer/mcp-app.mjs" "$mcp"

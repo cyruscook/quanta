@@ -19,6 +19,8 @@ mod requests;
 mod results;
 mod retouch;
 #[cfg(feature = "native")]
+mod review_app;
+#[cfg(feature = "native")]
 mod review_link;
 #[cfg(feature = "native")]
 mod review_wait;
@@ -35,6 +37,11 @@ pub use command::Command;
 pub use quanta_core::{Error, Result};
 pub use requests::*;
 pub use results::*;
+#[cfg(feature = "native")]
+pub use review_app::{
+    ReviewAppAccess, ReviewAppLaunch, ReviewAppOpenRequest, ReviewAppPreviewInfo,
+    ReviewAppPreviewRequest, ReviewAppSubmitRequest, ReviewAppSubmitResult,
+};
 #[cfg(feature = "native")]
 pub use review_wait::{ReviewWaitRequest, ReviewWaitResult};
 

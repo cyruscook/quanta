@@ -13,7 +13,12 @@ viewer="quanta-$version-viewer.zip"
 grade="quanta-adaptive-grade-1.zip"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-(cd "$assets" && shasum -a 256 -c "$binary.tar.gz.sha256" "$source.tar.gz.sha256" "$viewer.sha256" "$grade.sha256")
+checksums=("$binary.tar.gz.sha256" "$source.tar.gz.sha256" "$viewer.sha256" "$grade.sha256"
+  "quanta-$version-claude-$3.mcpb.sha256")
+if [[ $3 == macos-arm64 ]]; then
+  checksums+=("quanta-$version-chatgpt-$3.zip.sha256" "quanta-$version-chatgpt-marketplace-$3.zip.sha256")
+fi
+(cd "$assets" && shasum -a 256 -c "${checksums[@]}")
 tar -xzf "$assets/$binary.tar.gz" -C "$stage"
 tar -xzf "$assets/$source.tar.gz" -C "$stage"
 cmp "$assets/$source.tar.gz" "$stage/$binary/$source.tar.gz"
@@ -71,6 +76,7 @@ cd "$stage/$source"
 npm ci --prefix viewer --offline --cache "$PWD/packaging/npm-cache" --include=dev --no-audit --no-fund
 (cd viewer && node_modules/.bin/vp --version)
 scripts/smoke-install "$stage/$binary" "$PWD"
+scripts/verify-desktop-plugins "$assets" "$version" "$3" "$stage/$binary" "$PWD"
 mkdir -p "$stage/packs/quanta-adaptive-grade"
 cp -R "$stage/$binary/offline-packs/quanta-adaptive-grade" "$stage/packs/quanta-adaptive-grade/1"
 case "$3" in
