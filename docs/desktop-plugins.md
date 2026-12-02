@@ -27,6 +27,14 @@ codex plugin add quanta@quanta-local
 
 Workspace administrators with plugin uploads enabled can instead upload the **chatgpt** ZIP in **Admin Console → Plugins → Add → Upload plugin**. Members can then install the plugin for use in their local desktop environment. [OpenAI local plugin installation](https://developers.openai.com/plugins/build/plugins#install-a-local-plugin-manually) · [Plugins in ChatGPT](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt)
 
+## Open Quanta Studio
+
+Select **Quanta** in the Work sidebar, or add Quanta as a tab in a conversation. Under **Start an edit**, choose a photographic workflow and add it to your chat draft. Attach your photograph or give its local path. You can also search for a workflow by mentioning Quanta in the composer. Local marketplace links can open a particular workflow, for example [Refine detail](codex://plugins/quanta@quanta-local/app/quanta_studio?path=%2Fworkflows%2Frefine_detail).
+
+**Recent reviews** lists comparisons opened with the installed plugin. Quanta keeps up to 128 project locations in a local history file. Choose one to inspect the photographs and submit feedback. Reviews reopen from the project after restarting. If you move a project, ask Quanta to open the review at its new location. Set the initial comparison mode in the plugin’s **Review preferences**.
+
+In a compatible desktop host, open a JPEG or PNG with **Quanta Photo** to compose an edit request beside the image. A plain-text file with the extension `.quantabrief` holds notes for an edit. The studio can read the notes into a draft and save changes when the host grants versioned write access.
+
 ## Install in Claude Desktop
 
 1. Open **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension**.

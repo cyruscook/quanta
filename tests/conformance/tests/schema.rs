@@ -29,7 +29,7 @@ async fn cli_and_mcp_match_the_published_v3_schemas() {
     let config = ProcessEnvironment::default();
     let mcp = ().serve(TokioChildProcess::new(config.command(MCP)).unwrap()).await.unwrap();
     let tools = mcp.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), Command::ALL.len() + 3);
+    assert_eq!(tools.len(), Command::ALL.len() + 11);
     for command in Command::ALL {
         let entry = &expected["commands"][command.name()];
         let name = entry["mcp_tool"].as_str().unwrap();

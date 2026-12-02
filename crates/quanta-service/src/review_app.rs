@@ -202,6 +202,12 @@ impl ReviewAppAccess {
         Ok(manifest)
     }
 
+    pub fn current_submission(&self) -> Result<Option<ReviewSubmission>> {
+        self.snapshot()?;
+        self.store
+            .read_review_submission(&self.project_id, &self.review)
+    }
+
     pub fn submit(&self, comments: Vec<ReviewComment>) -> Result<ReviewAppSubmitResult> {
         let submission =
             self.store

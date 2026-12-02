@@ -80,6 +80,7 @@ def main():
             assert manifest["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
             assert manifest["name"] == "quanta" and manifest["version"] == args.version
             assert (chatgpt / manifest["extensions"]["com.openai"]["interface"]["logo"]).is_file()
+            assert (chatgpt / manifest["extensions"]["com.openai"]["onboardingSkill"]).is_file()
             config = json.loads((chatgpt / "mcp.json").read_text())
             assert config["$schema"] == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
             assert config["mcpServers"]["quanta"]["type"] == "stdio"

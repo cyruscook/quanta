@@ -64,7 +64,7 @@
     return lines.join("\n\n");
   }
 
-  function create({ onToolResult, onToolCancelled, onHostContext, onStatus } = {}) {
+  function create({ onToolResult, onToolCancelled, onHostContext, onStatus, onResourceUpdated } = {}) {
     const host = window.parent;
     const pending = new Map();
     let nextId = 1;
@@ -73,6 +73,10 @@
     let context = {};
     let state = "connecting";
     let session;
+    let modelContextSeen = false;
+    let studio = false;
+    let file;
+    let subscription;
     let observer;
     let animationFrame;
     let previousSize;
@@ -88,6 +92,8 @@
         state,
         canShareFeedback: mode !== null,
         shareMode: mode,
+        canOpenFile: isObject(capabilities.experimental?.["openai/files"]) && isObject(capabilities.serverTools),
+        canReadFile: isObject(capabilities.experimental?.["openai/resource"]),
         canOpenLink: isObject(capabilities.openLinks),
         canExpand: canDisplay("fullscreen"),
       });
@@ -117,6 +123,7 @@
     }
 
     function close(nextState) {
+      if (subscription && origin && file) post({ id: nextId++, method: "resources/unsubscribe", params: { uri: file.resourceUri } });
       window.removeEventListener("message", receive);
       window.removeEventListener("resize", scheduleSize);
       observer?.disconnect();
@@ -162,21 +169,24 @@
     }
 
     function updateContext(changes) {
+      if (Object.hasOwn(changes, "openai/modelContext")) modelContextSeen = true;
       context = { ...context, ...changes };
       onHostContext?.(context);
       scheduleSize();
     }
 
-    function rememberSubmission(submission, activeSession) {
+    function rememberSubmission(submission, activeSession, restoring = false) {
       if (activeSession !== session || activeSession.feedback) return;
       const feedback = savedFeedback(submission, activeSession);
       if (!feedback) return;
       activeSession.feedback = contextFeedback(feedback);
+      if (restoring && modelContextSeen) return;
       const support = capabilities.updateModelContext;
       const params = {};
       if (isObject(support?.structuredContent)) params.structuredContent = { quanta_review_feedback: activeSession.feedback };
       if (isObject(support?.text)) {
         const block = { type: "text", text: feedbackText(activeSession.feedback) };
+        if (isObject(capabilities.experimental?.["openai/modelContext"])) block._meta = { "openai/title": "Review feedback", "openai/group": { title: "Quanta" } };
         if (params.structuredContent) block.annotations = { audience: ["assistant"] };
         params.content = [block];
       }
@@ -187,6 +197,12 @@
 
     function receiveToolResult(result) {
       if (session || !isObject(result)) return;
+      if (result.structuredContent?.studio === true && !result.isError) {
+        studio = true;
+        file = result.structuredContent.file;
+        onToolResult?.(result);
+        return;
+      }
       const { review, project_id: projectId, url } = result.structuredContent ?? {};
       if (!result.isError && typeof review?.id === "string" && typeof projectId === "string"
         && Array.isArray(review.items)) {
@@ -199,7 +215,7 @@
           fallback: viewerUrl(url),
           feedback: null,
         };
-        rememberSubmission(result._meta?.[submissionKey], session);
+        rememberSubmission(result._meta?.[submissionKey], session, true);
       }
       if (!session?.token) state = "read-only";
       reportStatus();
@@ -233,6 +249,9 @@
       }
       if (Object.hasOwn(message, "id")) return;
       switch (message.method) {
+        case "notifications/resources/updated":
+          if (file && message.params?.uri === file.resourceUri) onResourceUpdated?.();
+          break;
         case "ui/notifications/tool-result":
           receiveToolResult(message.params);
           break;
@@ -304,6 +323,72 @@
 
     queueMicrotask(initialize);
     return {
+      workflowContext(workflow) {
+        if (!studio || !isObject(capabilities.experimental?.["openai/modelContext"]) || !isObject(capabilities.updateModelContext?.structuredContent)) return;
+        void request("ui/update-model-context", { structuredContent: { workflow: workflow.uri, title: workflow.name } }).catch(() => {});
+      },
+      async library() {
+        if (!studio) throw new Error("Open the Quanta sidebar to browse reviews.");
+        const { result } = await request("tools/call", { name: "quanta_studio", arguments: {} });
+        if (!result.structuredContent?.studio) throw new Error("Could not refresh reviews.");
+        session = undefined;
+        state = isObject(capabilities.serverTools) ? "ready" : "read-only";
+        reportStatus();
+        return result.structuredContent;
+      },
+      async resume(project, id) {
+        if (!studio || session) throw new Error("Open the review library first.");
+        const { result } = await request("tools/call", { name: "quanta_review_resume", arguments: { project, id } });
+        if (result.isError) throw new Error("This review is no longer available. Reopen it from the project.");
+        receiveToolResult(result);
+      },
+      async openOriginal() {
+        if (!file || !isObject(capabilities.experimental?.["openai/files"])) throw new Error("This host cannot open local files.");
+        const reply = await request("tools/call", { name: "quanta_opened_file", arguments: {} });
+        const path = reply.result?.structuredContent?.path;
+        if (!path) throw new Error("The host did not grant access to this local file.");
+        await request("openai/files/open", { path });
+      },
+      async saveBrief(text, briefVersion) {
+        if (!file || !briefVersion || !file.name.toLowerCase().endsWith(".quantabrief")) throw new Error("This brief is read-only.");
+        const { result } = await request("openai/resources/write", { uri: file.resourceUri, text, ifMatch: briefVersion });
+        if (result.outcome !== "saved") throw new Error("The file changed. Your edits are still here. Copy them before reloading.");
+      },
+      async photo() {
+        if (!studio || !file || !isObject(capabilities.experimental?.["openai/resource"])) throw new Error("Photo previews require file access from the host.");
+        const uri = file.resourceUri;
+        if (!subscription) {
+          subscription = request("resources/subscribe", { uri }).catch(() => {});
+        }
+        const brief = file.name.toLowerCase().endsWith(".quantabrief");
+        const { result } = await request("resources/read", { uri, _meta: { "openai/resource": { representation: brief ? "text" : "blob" } } });
+        if (brief) {
+          const item = result.contents?.find(item => item.uri === uri && typeof item.text === "string");
+          if (!item || item.text.length > 16000) throw new Error("This brief cannot be displayed. Use a text file of up to 16,000 characters.");
+          const metadata = item._meta?.["openai/resource"];
+          const version = metadata?.writable === true && typeof metadata.etag === "string" ? metadata.etag : null;
+          return { text: item.text, version };
+        }
+        const image = result.contents?.find(item => item.uri === uri && typeof item.blob === "string");
+        if (!image || image.blob.length > 32 * 1024 * 1024) throw new Error("This photo is too large or unavailable for an embedded preview.");
+        const type = image.blob.startsWith("/9j/") ? "image/jpeg" : image.blob.startsWith("iVBORw0KGgo") ? "image/png" : null;
+        if (!type) throw new Error("Choose a JPEG or PNG photograph for preview.");
+        return "data:" + type + ";base64," + image.blob;
+      },
+      async draftWorkflow(workflow, notes) {
+        const mode = shareMode();
+        if (!studio || !mode) throw new Error("This host cannot add a workflow to chat.");
+        const id = workflow.uri.slice("quanta://workflows/".length);
+        const text = "Use Quanta’s " + workflow.name + " workflow (" + id + ") on " + (file && !file.name.toLowerCase().endsWith(".quantabrief") ? file.name : "my photograph") + ". Show me the candidate alongside the original before saving.";
+        const block = { type: "text", text: notes ? text + "\n\nPhotographer’s brief:\n" + notes : text };
+        if (mode === "draft") block._meta = { "openai/title": workflow.name };
+        const content = [block];
+        if (file && isObject(capabilities.message?.resourceLink)) content.push({ type: "resource_link", uri: file.resourceUri, name: file.name });
+        const params = { role: "user", content };
+        if (mode === "draft") params._meta = { "openai/message": { target: "active", send: false } };
+        const { result } = await request("ui/message", params);
+        if (!isObject(result) || result.isError) throw new Error("The host could not add this workflow to chat.");
+      },
       loadPreview(itemId) {
         if (!session?.itemIds.includes(itemId)) return Promise.reject(new Error("This comparison is unavailable."));
         return callTool("quanta_review_app_preview", { item_id: itemId });

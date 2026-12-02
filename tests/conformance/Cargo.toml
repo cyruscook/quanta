@@ -19,6 +19,7 @@ test = false
 bench = false
 
 [dependencies]
+tempfile.workspace = true
 base64 = "0.22"
 getrandom = "0.4"
 quanta-core = { path = "../../crates/quanta-core" }
@@ -34,5 +35,4 @@ image.workspace = true
 rmcp = { version = "3.12.0", default-features = false, features = ["client", "transport-child-process"] }
 serde.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
 tokio = { version = "1", features = ["io-util", "process", "time"] }

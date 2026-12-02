@@ -76,7 +76,10 @@ impl AppTool {
     ) -> Result<CallToolResult> {
         match self {
             Self::Open => {
-                let launch = service.review_app_open(parse_request(arguments)?)?;
+                let request: ReviewAppOpenRequest = parse_request(arguments)?;
+                let document = request.document.clone();
+                let launch = service.review_app_open(request)?;
+                let _ = crate::history::remember(&document, &launch.body);
                 let body = json!(launch.body);
                 Ok(CallToolResult::structured(body).with_meta(sessions.launch_meta(launch).ok()))
             }
@@ -164,6 +167,15 @@ fn bundled_html() -> &'static str {
             "<link rel=\"stylesheet\" href=\"./app.css\">",
             &format!("<style>\n{STYLE}\n</style>"),
         )
+        .replace(
+            "../site/assets/coast-original.webp",
+            &format!(
+                "data:image/webp;base64,{}",
+                STANDARD.encode(include_bytes!(
+                    "../../../viewer/site/assets/coast-original.webp"
+                ))
+            ),
+        )
         .replace("<img src=\"../site/assets/quanta.svg\" alt=\"\">", LOGO)
         .replace(
             "<script src=\"./bridge.js\"></script>",
@@ -177,9 +189,85 @@ fn bundled_html() -> &'static str {
 }
 
 #[derive(Default)]
-pub struct Sessions(Mutex<VecDeque<(String, Arc<ReviewAppAccess>)>>);
+pub struct Sessions(Mutex<VecDeque<Session>>);
+
+struct Session {
+    token: String,
+    access: Arc<ReviewAppAccess>,
+    body: quanta_service::ReviewCreateResult,
+    labels: Value,
+}
 
 impl Sessions {
+    pub fn recent(&self) -> Result<Vec<Value>> {
+        let sessions = self.0.lock().map_err(|_| unavailable_session())?;
+        let mut reviews: Vec<Value> = sessions
+            .iter()
+            .rev()
+            .map(|entry| crate::history::summary(&entry.body))
+            .collect();
+        drop(sessions);
+        reviews.extend(
+            crate::history::entries()
+                .into_iter()
+                .map(|mut entry| entry["review"].take()),
+        );
+        let mut seen = std::collections::HashSet::new();
+        reviews.retain(|review| {
+            seen.insert((review["project"].to_string(), review["id"].to_string()))
+        });
+        Ok(reviews)
+    }
+
+    pub fn resume(&self, service: &Service, project: &str, id: &str) -> Result<CallToolResult> {
+        if let Some(entry) = crate::history::entries()
+            .into_iter()
+            .find(|entry| entry["review"]["project"] == project && entry["review"]["id"] == id)
+        {
+            let available = self
+                .0
+                .lock()
+                .map_err(|_| unavailable_session())?
+                .iter()
+                .any(|s| s.body.project_id == project && s.body.review.id == id);
+            if !available {
+                let launch = service
+                    .review_app_open(ReviewAppOpenRequest {
+                        document: entry["document"]
+                            .as_str()
+                            .ok_or_else(unavailable_session)?
+                            .into(),
+                        review_id: id.into(),
+                        linked_source: None,
+                    })
+                    .map_err(|_| unavailable_session())?;
+                if launch.body.project_id != project {
+                    return Err(unavailable_session());
+                }
+                let body = json!(launch.body);
+                return Ok(
+                    CallToolResult::structured(body).with_meta(Some(self.launch_meta(launch)?))
+                );
+            }
+        }
+        let (body, access, mut metadata) = {
+            let sessions = self.0.lock().map_err(|_| unavailable_session())?;
+            let s = sessions
+                .iter()
+                .rev()
+                .find(|s| s.body.project_id == project && s.body.review.id == id)
+                .ok_or_else(unavailable_session)?;
+            (
+                json!(s.body),
+                Arc::clone(&s.access),
+                json!({"quanta/reviewToken":s.token,"quanta/reviewLabels":s.labels}),
+            )
+        };
+        metadata["quanta/reviewSubmission"] = json!(access.current_submission()?);
+        metadata["quanta/comparison"] = json!(crate::studio::preference().ok());
+        Ok(CallToolResult::structured(body).with_meta(Some(meta(metadata))))
+    }
+
     pub fn attach_created(&self, service: &Service, document: &str, result: &mut CallToolResult) {
         let Some(body) = &result.structured_content else {
             return;
@@ -197,6 +285,7 @@ impl Sessions {
         if body.get("project_id").and_then(Value::as_str) == Some(&launch.body.project_id)
             && body.get("review") == Some(&json!(launch.body.review))
         {
+            let _ = crate::history::remember(std::path::Path::new(document), &launch.body);
             result.meta = self.launch_meta(launch).ok();
         }
     }
@@ -209,9 +298,15 @@ impl Sessions {
         if sessions.len() == MAX_SESSIONS {
             sessions.pop_front();
         }
-        sessions.push_back((token.clone(), Arc::new(launch.access)));
+        sessions.push_back(Session {
+            token: token.clone(),
+            access: Arc::new(launch.access),
+            body: launch.body,
+            labels: json!(launch.labels),
+        });
         Ok(meta(json!({
             "quanta/reviewToken": token,
+            "quanta/comparison":crate::studio::preference().ok(),
             "quanta/reviewSubmission": launch.submission,
             "quanta/reviewLabels": launch.labels,
         })))
@@ -219,11 +314,11 @@ impl Sessions {
 
     fn access(&self, token: &str) -> Result<Arc<ReviewAppAccess>> {
         let mut sessions = self.0.lock().map_err(|_| unavailable_session())?;
-        let Some(index) = sessions.iter().position(|(key, _)| key == token) else {
+        let Some(index) = sessions.iter().position(|s| s.token == token) else {
             return Err(unavailable_session());
         };
         let entry = sessions.remove(index).expect("session index was found");
-        let access = Arc::clone(&entry.1);
+        let access = Arc::clone(&entry.access);
         sessions.push_back(entry);
         Ok(access)
     }

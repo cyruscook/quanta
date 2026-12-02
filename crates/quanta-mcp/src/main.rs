@@ -1,4 +1,6 @@
+mod history;
 mod review_app;
+mod studio;
 
 use std::{fs::File, io::Read, sync::Arc};
 
@@ -31,6 +33,7 @@ struct Quanta {
 
 #[derive(Clone, Copy)]
 enum ToolCall {
+    Studio(&'static str),
     Command(Command),
     App(AppTool),
 }
@@ -47,18 +50,47 @@ impl ToolCall {
                     .find(|tool| tool.name() == name)
                     .map(Self::App)
             })
+            .or_else(|| {
+                [
+                    studio::HOME,
+                    studio::FILE,
+                    studio::RESUME,
+                    studio::MENTIONS,
+                    studio::READ,
+                    studio::UPDATE,
+                ]
+                .into_iter()
+                .find(|n| *n == name)
+                .map(Self::Studio)
+            })
     }
 }
 
 impl ServerHandler for Quanta {
     fn get_info(&self) -> ServerConfig {
-        let extensions = [(
-            review_app::UI_EXTENSION.to_owned(),
-            serde_json::Map::from_iter([(
-                "mimeTypes".to_owned(),
-                json!([review_app::RESOURCE_MIME]),
-            )]),
-        )]
+        let extensions = [
+            (
+                "openai/mentions".into(),
+                json!({"searchTool":studio::MENTIONS})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+            (
+                "openai/settings".into(),
+                json!({"readTool":studio::READ,"updateTool":studio::UPDATE})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+            (
+                review_app::UI_EXTENSION.to_owned(),
+                serde_json::Map::from_iter([(
+                    "mimeTypes".to_owned(),
+                    json!([review_app::RESOURCE_MIME]),
+                )]),
+            ),
+        ]
         .into();
         ServerConfig::new(
             ServerCapabilities::builder()
@@ -100,6 +132,7 @@ impl ServerHandler for Quanta {
                     }
                 })
                 .chain(AppTool::ALL.into_iter().map(AppTool::definition))
+                .chain(studio::tools())
                 .collect(),
         ))
     }
@@ -119,6 +152,19 @@ impl ServerHandler for Quanta {
         request: ReadResourceRequestParams,
         _: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
+        if let Some(id) = request.uri.strip_prefix(studio::PREFIX) {
+            let recipe = self
+                .service
+                .execute(Command::Discover, json!({"intent":id}))
+                .map_err(|_| {
+                    ErrorData::resource_not_found("Unknown photographic workflow", None)
+                })?;
+            return Ok(ReadResourceResult::new(vec![
+                rmcp::model::ResourceContents::text(recipe.to_string(), request.uri)
+                    .with_mime_type("application/json"),
+            ])
+            .into());
+        }
         if request.uri != review_app::RESOURCE_URI {
             return Err(ErrorData::resource_not_found(
                 "Unknown Quanta resource",
@@ -133,6 +179,18 @@ impl ServerHandler for Quanta {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        if request.name == studio::BRIEF {
+            return studio::brief(&request, &context).await;
+        }
+        if request.name == studio::LOCATION {
+            let path = context
+                .meta
+                .get("openai/resource")
+                .and_then(|r| r.get("path"))
+                .and_then(Value::as_str)
+                .filter(|p| std::path::Path::new(p).is_absolute());
+            return Ok(CallToolResult::structured(json!({"path":path})).into());
+        }
         let tool = ToolCall::find(&request.name).ok_or_else(|| {
             ErrorData::new(
                 ErrorCode::METHOD_NOT_FOUND,
@@ -161,6 +219,11 @@ impl ServerHandler for Quanta {
             let _request_slot = request_slot;
             let command = match tool {
                 ToolCall::Command(command) => command,
+                ToolCall::Studio(name) => {
+                    return studio::call(name, arguments, &service, &sessions).unwrap_or_else(
+                        |error| CallToolResult::structured_error(json!(ErrorEnvelope { error })),
+                    );
+                }
                 ToolCall::App(tool) => {
                     return tool
                         .call(&service, &sessions, arguments)

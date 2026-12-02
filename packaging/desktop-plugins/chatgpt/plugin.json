@@ -6,6 +6,7 @@
   "repository": "https://github.com/cyruscook/quanta",
   "extensions": {
     "com.openai": {
+      "onboardingSkill": "./skills/quanta-setup/SKILL.md",
       "interface": {
         "displayName": "Quanta",
         "shortDescription": "Develop and review photos",

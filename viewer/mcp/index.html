@@ -22,6 +22,37 @@
       <p id="connection-message">Waiting for a photo review…</p>
     </section>
 
+    <section id="studio" hidden aria-labelledby="studio-title">
+      <div class="studio-hero">
+        <img id="studio-photo" src="../site/assets/coast-original.webp" alt="Sea stacks and surf at dusk">
+        <div class="studio-caption"><h1 id="studio-title">Photo studio</h1><span id="studio-photo-name"></span></div>
+      </div>
+      <p id="photo-status" class="notice" role="status" hidden></p>
+      <button id="open-original" type="button" hidden>Open file in desktop</button>
+      <section id="brief-panel" aria-labelledby="brief-heading" hidden>
+        <h2 id="brief-heading">Edit brief</h2>
+        <label for="brief-text">Notes for this photograph</label>
+        <textarea id="brief-text" rows="5" maxlength="16000" readonly></textarea>
+        <button id="save-brief" class="primary" type="button" disabled>Save notes</button>
+        <button id="reload-brief" type="button" hidden>Discard edits and reload</button>
+        <p id="brief-status" role="status"></p>
+      </section>
+      <section aria-labelledby="recent-heading">
+        <div class="studio-section"><h2 id="recent-heading">Recent reviews</h2><button id="refresh-library" type="button">Refresh</button></div>
+        <div id="studio-reviews"></div>
+      </section>
+      <section aria-labelledby="workflow-heading">
+        <div class="studio-section"><h2 id="workflow-heading">Start an edit</h2></div>
+        <label for="workflow-choice">Photographic workflow</label>
+        <select id="workflow-choice"></select>
+        <p id="workflow-description"></p>
+        <details id="workflow-details" hidden><summary>Review guidance</summary><p id="workflow-guidance"></p></details>
+        <button id="workflow-draft" class="primary" type="button">Add to chat draft</button>
+      </section>
+    </section>
+    <p id="studio-status" role="status" hidden></p>
+    <button id="studio-back" type="button" hidden>‹ Back to studio</button>
+
     <div id="review" hidden>
       <div class="review-heading">
         <div class="review-name">

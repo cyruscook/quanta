@@ -62,6 +62,7 @@ def main():
                     "type": "stdio",
                     "command": f"./{SERVER}",
                     "env": {
+                        "QUANTA_STUDIO_HISTORY": "1",
                         "QUANTA_MODEL_PACKS_DIR": "${PLUGIN_ROOT}/model-packs",
                         "QUANTA_ONNXRUNTIME_LIBRARY": f"${{PLUGIN_ROOT}}/runtime/{library}",
                     },
@@ -69,6 +70,7 @@ def main():
             },
         })
         write_tree(archive, prefix, native / "skills", "skills/")
+        archive.write(templates / "chatgpt/setup/SKILL.md", prefix + "skills/quanta-setup/SKILL.md")
         for name in ("docs/compatibility.md", "viewer/AGENT.md"):
             archive.write(source / name, prefix + name)
 

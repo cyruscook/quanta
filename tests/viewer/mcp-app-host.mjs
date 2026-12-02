@@ -6,10 +6,10 @@ import { createInterface } from 'node:readline';
 
 const previewTool = 'quanta_review_app_preview';
 const submitTool = 'quanta_review_app_submit';
-export const privateTools = [previewTool, submitTool];
+export const privateTools = [previewTool, submitTool, 'quanta_review_resume', 'quanta_studio', 'quanta_opened_file'];
 
-export async function startMcp(binary, capabilities = {}) {
-  const child = spawn(binary, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+export async function startMcp(binary, capabilities = {}, env = {}) {
+  const child = spawn(binary, [], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const pending = new Map();
   let nextId = 0;
   let stderr = '';
@@ -128,6 +128,7 @@ export async function serveReviewApp(html) {
       if (window.parent !== window) return;
       let iframe;
       let toolResult;
+      let brief = { text: 'Preserve the highlights.', etag: 'v1' };
       const events = [];
       const hostContext = {
         theme, displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'],
@@ -164,7 +165,7 @@ export async function serveReviewApp(html) {
                 hostCapabilities: {
                   serverTools: {}, openLinks: {},
                   updateModelContext: { text: {}, structuredContent: {} },
-                  message: { text: {} }, experimental: { 'openai/message': {} },
+                  message: { text: {} }, experimental: { 'openai/message': {}, 'openai/resource': {}, 'openai/files': {} },
                 },
                 hostContext,
               };
@@ -177,6 +178,20 @@ export async function serveReviewApp(html) {
             case 'tools/call':
               if (!privateTools.includes(params.name)) throw new Error(`App-only tool required: ${params.name}`);
               result = await window.callQuanta(params);
+              break;
+            case 'resources/read':
+              result = { contents: [{ uri: params.uri, text: brief.text, _meta: { 'openai/resource': { writable: true, etag: brief.etag } } }] };
+              break;
+            case 'resources/subscribe':
+            case 'resources/unsubscribe':
+              result = {};
+              break;
+            case 'openai/resources/write':
+              if (brief.etag !== params.ifMatch) result = { outcome: 'conflict' };
+              else {
+                brief = { text: params.text, etag: brief.etag + '+' };
+                result = { outcome: 'saved', etag: brief.etag };
+              }
               break;
             case 'ui/request-display-mode':
               if (!hostContext.availableDisplayModes.includes(params.mode)) throw new Error(`Unsupported display mode ${params.mode}`);

@@ -54,6 +54,9 @@ async function discoverApp(mcp) {
     assert.deepEqual(tool._meta.ui.visibility, ['app']);
     assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), fields);
   }
+  assert.deepEqual(byName.get('quanta_studio')._meta['openai/ui'].entrypoints, [{type:'global'},{type:'thread'}]);
+  assert.equal(byName.get('quanta_workflow_search').annotations.readOnlyHint, true);
+  assert.equal(mcp.initialize.capabilities.extensions['openai/settings'].readTool, 'quanta_preferences');
   const { resources } = await mcp.result('resources/list');
   assert.equal(resources.find(resource => resource.uri === resourceUri)?.mimeType, mimeType);
   const { contents } = await mcp.result('resources/read', { uri: resourceUri });
@@ -334,8 +337,17 @@ let mcp;
 let browser;
 let sandbox;
 try {
-  mcp = await startMcp(binary, { extensions: { [uiExtension]: { mimeTypes: [mimeType] } } });
+  mcp = await startMcp(binary, { extensions: { [uiExtension]: { mimeTypes: [mimeType] } } }, { XDG_CONFIG_HOME: temp, XDG_STATE_HOME: temp, QUANTA_STUDIO_HISTORY: "1" });
   const html = await discoverApp(mcp);
+  const search = await mcp.success('quanta_workflow_search', {query:'foliage'});
+  assert.ok(search.items.length);
+  const recipe = await mcp.result('resources/read', {uri:search.items[0].uri});
+  assert.equal(JSON.parse(recipe.contents[0].text).recipes.length, 1);
+  assert.equal((await mcp.success('quanta_preferences', {})).values.comparison, 'Side by side');
+  assert.equal((await mcp.success('quanta_preferences_update', {set:{comparison:'Revision'}})).values.comparison, 'Revision');
+  assert.equal((await mcp.success('quanta_preferences', {})).values.comparison, 'Revision');
+  assert.ok((await mcp.call('quanta_preferences_update', {set:{comparison:'broken'}})).isError);
+  await mcp.success('quanta_preferences_update', {set:{comparison:'Side by side'}});
   const { head, request } = await stageReview(mcp, document);
   const launch = await mcp.call('quanta_review_create', request);
   checkFallback(launch, document);
@@ -343,6 +355,29 @@ try {
 
   sandbox = await serveReviewApp(html);
   browser = await launchBrowser(process.env.QUANTA_MCP_APP_BROWSER ?? 'chromium');
+  const studio = await sandbox.open(browser, mcp, {theme:'dark', viewport:{width:375,height:812}});
+  try {
+    await studio.show(await mcp.call('quanta_studio', {}));
+    const {frame} = studio;
+    await frame.locator('#studio').waitFor();
+    await studio.notify('ui/notifications/host-context-changed', {'openai/deepLink':{url:'/workflows/refine_detail'}});
+    await waitFor('deep-linked photographic workflow', async () => (await frame.locator('#workflow-choice').inputValue()).endsWith('/refine_detail'));
+    await frame.locator('#workflow-draft').click();
+    await waitFor('editable draft', async () => (await studio.events()).some(e => e.method === 'ui/message' && e.params._meta['openai/message'].send === false));
+    assert.ok(await frame.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await screenshot(studio.page, 'studio-mobile-dark.png');
+    await frame.locator('#studio-reviews button').first().click();
+    await frame.locator('#candidate-photo').waitFor();
+    await frame.locator('#studio-back').click();
+    await frame.locator('#studio').waitFor();
+    const file = {name:'Coast.quantabrief',resourceUri:'host-resource://coast'};
+    await studio.show(await mcp.call('quanta_photo', {file}));
+    await frame.locator('#brief-panel').waitFor();
+    await frame.locator('#brief-text').fill('Keep the foam neutral.');
+    await frame.locator('#save-brief').click();
+    await waitFor('versioned brief write', async () => (await studio.events()).some(e => e.method === 'openai/resources/write' && e.params.ifMatch === 'v1' && e.params.uri === file.resourceUri));
+    studio.verify();
+  } finally { await studio.close(); }
   const desktop = await sandbox.open(browser, mcp, {
     theme: 'light', viewport: { width: 1120, height: 760 }, failFirstPreview: true, spoofFirstLaunch: true,
   });
@@ -366,9 +401,12 @@ try {
   await mcp.close();
   mcp = undefined;
 
-  const legacy = await startMcp(binary);
+  const legacy = await startMcp(binary, {}, { XDG_STATE_HOME: temp, QUANTA_STUDIO_HISTORY: "1" });
   try {
     toolError(await legacy.call(previewTool, { token: launch._meta[tokenKey], item_id: review.items[0].id }), 'review_session_expired');
+    const restored = await legacy.call('quanta_review_resume', {project:success(launch).project_id, id:review.id});
+    assert.deepEqual(restored._meta[submissionKey], submission);
+    assert.notEqual(restored._meta[tokenKey], launch._meta[tokenKey]);
     const legacyLaunch = await legacy.call('quanta_review_create', { ...request, title: 'Legacy viewer fallback' });
     checkFallback(legacyLaunch, document);
     const reopened = await legacy.call(appOpenTool, read);

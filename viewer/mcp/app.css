@@ -450,3 +450,34 @@ dialog::backdrop { background: rgb(13 19 12 / .55); }
 @media (pointer: coarse) {
   .feedback-actions button, .revision-controls button, .view-modes button, .zoom-controls button { min-height: 42px; }
 }
+
+#studio { max-width: 64rem; margin: 1rem auto; }
+.studio-hero { position: relative; isolation: isolate; border-radius: 14px; overflow: hidden; background: #242723; }
+.studio-hero img { display: block; width: 100%; height: clamp(170px, 26vw, 340px); object-fit: cover; }
+.studio-hero[data-file] img { object-fit: contain; height: clamp(200px, 40vh, 480px); }
+.studio-caption { color: white; background: linear-gradient(transparent, #101913d9); position: absolute; inset: auto 0 0; padding: 3rem 1.4rem 1rem; overflow-wrap: anywhere; }
+.studio-caption h1 { color: inherit; font: 500 clamp(30px, 4vw, 54px)/1.1 Georgia, serif; letter-spacing: -.035em; }
+#studio section { padding: 1.25rem 0; border-bottom: 1px solid var(--line); }
+.studio-section { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .8rem; }
+#studio h2 { font-size: 1.17rem; }
+#studio-reviews { display: grid; gap: .4rem; }
+#studio-reviews button { display: grid; text-align: start; padding: .7rem 1rem; gap: .15rem; overflow-wrap: anywhere; }
+#studio-reviews small, #workflow-description, #studio-reviews p { color: var(--muted); }
+#studio label { display: block; margin-bottom: .35rem; }
+#workflow-choice { width: 100%; }
+#workflow-description { margin: .65rem 0 1rem; max-width: 65ch; }
+#studio-back, #studio-status { margin-block: .75rem; }
+
+#brief-text { display: block; width: 100%; margin: .5rem 0; }
+#brief-status { margin-block: .5rem; }
+.studio-hero[data-file]:has(img[hidden]) .studio-caption { position: static; padding: 1rem; }
+#open-original { margin-top: .75rem; }
+
+#workflow-details { margin: -.35rem 0 1rem; color: var(--muted); }
+#workflow-details summary { cursor: pointer; width: fit-content; }
+#workflow-guidance { margin: .5rem 0 0; }
+#studio-reviews { max-height: 20rem; overflow: auto; padding: 3px; margin: -3px; }
+@media (min-width: 760px) {
+  #studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2rem; }
+  #studio > :not(section), #brief-panel { grid-column: 1 / -1; }
+}

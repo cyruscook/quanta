@@ -28,6 +28,202 @@ let inspecting = false;
 let displayMode;
 let inspectOwnsFullscreen = false;
 
+let library;
+let deepLink;
+let photoGeneration = 0;
+let briefVersion;
+let briefDirty = false;
+let savingBrief = false;
+let studioBusy = false;
+const workflowPicker = byId("workflow-choice");
+
+function applyDeepLink() {
+  if (!library || typeof deepLink !== "string") return;
+  const match = /^\/workflows\/([a-z0-9_]+)$/.exec(deepLink);
+  if (match && library.workflows.some(w => w.uri === "quanta://workflows/" + match[1])) {
+    workflowPicker.value = "quanta://workflows/" + match[1];
+  }
+}
+
+function selectedWorkflow() {
+  return library?.workflows.find(workflow => workflow.uri === workflowPicker.value);
+}
+
+function updateWorkflow() {
+  const selected = selectedWorkflow();
+  const sentences = (selected?.description ?? "").split(/(?<=\.)\s+(?=[A-Z])/);
+  byId("workflow-description").textContent = sentences.shift();
+  byId("workflow-guidance").textContent = sentences.join(" ");
+  byId("workflow-details").hidden = !sentences.length;
+  byId("workflow-draft").disabled = studioBusy || !selected || !host.canShareFeedback;
+  byId("workflow-draft").textContent = host.shareMode === "send" ? "Send to chat" : "Add to chat draft";
+}
+
+async function loadPhoto() {
+  if (!library?.file) return;
+  if (briefDirty || savingBrief) {
+    byId("reload-brief").hidden = false;
+    byId("brief-status").textContent = "The file may have changed. Your edits are still here.";
+    return;
+  }
+  const generation = ++photoGeneration;
+  try {
+    const src = await bridge.photo();
+    if (generation !== photoGeneration) return;
+    if (typeof src === "object") {
+      if (briefDirty || savingBrief) return;
+      byId("studio-title").textContent = "Photo brief";
+      byId("brief-panel").hidden = false;
+      byId("brief-text").value = src.text;
+      briefVersion = src.version;
+      byId("brief-text").readOnly = !briefVersion;
+      byId("save-brief").disabled = true;
+      byId("reload-brief").hidden = true;
+      byId("brief-status").textContent = briefVersion ? "" : "Read-only file";
+      return;
+    }
+    byId("studio-photo").src = src;
+    byId("studio-photo").hidden = false;
+    showMessage("photo-status", "");
+  } catch (error) {
+    if (generation === photoGeneration) showMessage("photo-status", error.message);
+  }
+}
+
+function renderStudio(data) {
+  library = data;
+  session = undefined;
+  byId("connection").hidden = true;
+  byId("review").hidden = true;
+  byId("open-viewer").hidden = true;
+  byId("studio-back").hidden = true;
+  byId("studio").hidden = false;
+  document.querySelector(".brand-product").textContent = "Studio";
+  const file = library.file;
+  if (file) {
+    const image = byId("studio-photo");
+    image.closest("div").dataset.file = "";
+    image.alt = file.name;
+    image.hidden = true;
+    byId("studio-photo-name").textContent = file.name;
+    byId("open-original").hidden = !host.canOpenFile;
+    void loadPhoto();
+  }
+  const list = byId("studio-reviews");
+  list.replaceChildren();
+  for (const review of library.reviews) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = review.title || "Photo review";
+    const detail = document.createElement("small");
+    detail.textContent = review.projectName + " · " + review.count + (review.count === 1 ? " comparison" : " comparisons");
+    button.append(detail);
+    button.onclick = () => studioAction(() => bridge.resume(review.project, review.id));
+    list.append(button);
+  }
+  if (!list.childElementCount) {
+    const hint = document.createElement("p");
+    hint.textContent = "Ask Quanta to compare revisions. Your comparisons will appear here.";
+    list.append(hint);
+  }
+  const previous = workflowPicker.value;
+  workflowPicker.replaceChildren(...library.workflows.map(w => new Option(w.name, w.uri)));
+  if (library.workflows.some(w => w.uri === previous)) workflowPicker.value = previous;
+  applyDeepLink();
+  updateWorkflow();
+  registerWorkflowTool();
+}
+
+let workflowToolRegistered = false;
+function registerWorkflowTool() {
+  if (workflowToolRegistered || !document.modelContext?.registerTool) return;
+  const tool = {
+    name: "choose_photographic_workflow",
+    description: "Select a photographic workflow in the open Quanta studio.",
+    inputSchema: { type: "object", properties: { workflow: { type: "string", enum: library.workflows.map(item => item.uri) } }, required: ["workflow"] },
+    async execute({ workflow }) {
+      if (byId("studio").hidden || !library.workflows.some(item => item.uri === workflow)) throw new Error("This workflow is unavailable.");
+      workflowPicker.value = workflow;
+      updateWorkflow();
+      bridge.workflowContext(selectedWorkflow());
+      return selectedWorkflow().description;
+    },
+  };
+  try {
+    document.modelContext.registerTool(tool);
+    workflowToolRegistered = true;
+  } catch {
+    // Some embedded browsers expose WebMCP while their frame policy disables registration.
+  }
+}
+
+async function studioAction(action) {
+  if (studioBusy) return;
+  studioBusy = true;
+  byId("studio").setAttribute("aria-busy", "true");
+  showMessage("studio-status", "");
+  updateWorkflow();
+  try { await action(); }
+  catch (error) { showMessage("studio-status", error.message || "Try again."); }
+  finally {
+    studioBusy = false;
+    byId("studio").removeAttribute("aria-busy");
+    updateWorkflow();
+  }
+}
+
+async function refreshStudio() {
+  const data = await bridge.library();
+  renderStudio({ ...data, file: library?.file });
+}
+
+byId("open-original").onclick = () => studioAction(() => bridge.openOriginal());
+byId("brief-text").oninput = () => {
+  briefDirty = true;
+  byId("save-brief").disabled = false;
+  byId("brief-status").textContent = "Unsaved changes";
+};
+byId("save-brief").onclick = async () => {
+  if (savingBrief) return;
+  savingBrief = true;
+  const editor = byId("brief-text");
+  editor.readOnly = true;
+  byId("save-brief").disabled = true;
+  try {
+    await bridge.saveBrief(editor.value, briefVersion);
+    briefDirty = false;
+    byId("brief-status").textContent = "Notes saved.";
+    byId("reload-brief").hidden = true;
+  } catch (error) {
+    byId("brief-status").textContent = error.message;
+    byId("reload-brief").hidden = false;
+  } finally {
+    savingBrief = false;
+    editor.readOnly = false;
+    byId("save-brief").disabled = !briefDirty;
+    if (!briefDirty) await loadPhoto();
+  }
+};
+byId("reload-brief").onclick = () => { if (!savingBrief) { briefDirty = false; void loadPhoto(); } };
+
+workflowPicker.onchange = () => {
+  deepLink = null;
+  updateWorkflow();
+  if (selectedWorkflow()) bridge.workflowContext(selectedWorkflow());
+};
+byId("refresh-library").onclick = () => studioAction(refreshStudio);
+byId("studio-back").onclick = () => studioAction(async () => {
+  if (session?.saving) return;
+  setInspecting(false);
+  await refreshStudio();
+  byId("refresh-library").focus();
+});
+byId("workflow-draft").onclick = () => studioAction(async () => {
+  await bridge.draftWorkflow(selectedWorkflow(), library.file?.name.toLowerCase().endsWith(".quantabrief") ? byId("brief-text").value : "");
+  showMessage("studio-status", host.shareMode === "draft" ? "Workflow added to your chat draft." : "Workflow sent to chat.");
+});
+
+
 function showMessage(id, text) {
   const node = byId(id);
   if (node.textContent !== text) node.textContent = text;
@@ -49,6 +245,14 @@ function canUseTools() {
 }
 
 function setHostContext(context = {}) {
+  if (Object.hasOwn(context, "openai/deepLink")) {
+    const next = context["openai/deepLink"]?.url;
+    if (next !== deepLink) { deepLink = next; applyDeepLink(); updateWorkflow(); }
+  }
+  for (const [source, target] of [["--color-background-primary","--paper"],["--color-text-primary","--ink"],["--color-text-secondary","--muted"],["--color-border-primary","--line"]]) {
+    const value = context.styles?.variables?.[source];
+    if (typeof value === "string" && CSS.supports("color",value)) document.documentElement.style.setProperty(target,value);
+  }
   const { theme, safeAreaInsets, displayMode: mode } = context;
   const root = document.documentElement;
   if (theme === "dark" || theme === "light") root.dataset.theme = theme;
@@ -71,6 +275,7 @@ function setHostContext(context = {}) {
 }
 
 function receiveResult(result) {
+  if (result?.structuredContent?.studio) { renderStudio(result.structuredContent); return; }
   const { review, url, project_id: projectId, project_name: projectName } = result?.structuredContent ?? {};
   const link = fallbackUrl(url);
   viewerLink.hidden = !link;
@@ -84,6 +289,10 @@ function receiveResult(result) {
     return;
   }
 
+  byId("studio").hidden = true;
+  byId("studio-back").hidden = !library;
+  document.querySelector(".brand-product").textContent = "Photo Review";
+  view = ({ Wipe:"wipe", Baseline:"baseline", Revision:"candidate" })[result._meta?.["quanta/comparison"]] ?? "pair";
   const key = reviewDraftKey(projectId, review.id);
   session = {
     review, projectId, key, link, index: 0, comments: new Map(),
@@ -121,6 +330,7 @@ function updateNotice() {
 
 function receiveStatus(status) {
   host = status;
+  updateWorkflow();
   if (!session) {
     if (status.state === "read-only" || status.state === "closed") {
       byId("connection-message").textContent = "In-chat photo review is unavailable.";
@@ -694,6 +904,7 @@ viewerLink.addEventListener("click", (event) => {
 
 const bridge = globalThis.quantaReviewBridge?.create({
   onToolResult: receiveResult,
+  onResourceUpdated: loadPhoto,
   onHostContext: setHostContext,
   onStatus: receiveStatus,
   onToolCancelled: () => { byId("connection-message").textContent = "The photo review was cancelled."; },
