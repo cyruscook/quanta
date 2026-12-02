@@ -167,7 +167,7 @@ try {
           await page.locator('#camera-test-source').setInputFiles(source);
           const request = { document: file, source: basename(source), ...options };
           const rawPixels = expected?.dimensions?.reduce((area, edge) => area * edge, 1);
-          const [left, top, right, bottom] = expected?.active_area ?? [];
+          const [left, top, right, bottom] = expected?.active_area ?? [0, 0, 0, 0];
           const activePixels = (right - left) * (bottom - top);
           if (rawPixels > 25_000_000 || activePixels > 24_000_000) {
             const denied = await requestEnvelope(page, 'open', request);
@@ -207,16 +207,18 @@ try {
           assert.equal(candidate.revision.id, nativeCandidate.revision.id, file);
           await run(page, 'save', { document: opened.document, revision: candidate.revision.id, expected_head: opened.head });
 
+          const format = activePixels > 20_000_000 ? 'png' : 'tiff';
+          const encoding = { format, bit_depth: format === 'png' ? 8 : 16 };
           const exportStarted = performance.now();
           const browserOutput = await run(page, 'export', {
             document: opened.document, revision: candidate.revision.id,
-            destination: 'developed.tiff', format: 'tiff', bit_depth: 16,
+            destination: `developed.${format}`, ...encoding,
           });
           const exportMs = performance.now() - exportStarted;
-          const nativeOutputPath = join(directory, 'native.tiff');
+          const nativeOutputPath = join(directory, `native.${format}`);
           const nativeOutput = cli(binary, 'export', {
             document: nativeDocument, revision: nativeCandidate.revision.id,
-            destination: nativeOutputPath, format: 'tiff', bit_depth: 16,
+            destination: nativeOutputPath, ...encoding,
           });
           assert.deepEqual([browserOutput.width, browserOutput.height], [nativeOutput.width, nativeOutput.height], file);
           assert.equal(browserOutput.digest, nativeOutput.digest, file);
@@ -234,8 +236,8 @@ try {
             const document = join(directory, root.slice(0, -'/manifest.json'.length));
             assert.equal(cli(binary, 'open', { document }).head, candidate.revision.id, file);
             const replay = cli(binary, 'export', {
-              document, revision: candidate.revision.id, destination: join(directory, 'replayed.tiff'),
-              format: 'tiff', bit_depth: 16,
+              document, revision: candidate.revision.id, destination: join(directory, `replayed.${format}`),
+              ...encoding,
             });
             assert.equal(replay.digest, browserOutput.digest, file);
           }
