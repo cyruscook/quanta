@@ -28,3 +28,5 @@ Use `grade` to suggest a color grade for a display-referred source. The request 
 The installed app shell caches the verified single-thread CPU runtime. Model files stay local and can be installed from disk while offline.
 
 Where the browser supports writable directory access, **Export to folder** asks you to choose a parent directory. Quanta writes and verifies the project objects before writing `manifest.json`. Select the same folder to resume an interrupted export. An existing project remains intact. Use **Export project** to download a ZIP on browsers without the directory picker.
+
+[Third-party notices and how to rebuild the viewer](./THIRD-PARTY.html)

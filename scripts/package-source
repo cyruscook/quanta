@@ -26,6 +26,7 @@ test -s "$stage/$source_name/skills/quanta/SKILL.md"
     scripts/stage-model-runtime "$runtime" "packaging/runtime/$runtime"
   done
   cargo vendor --locked --versioned-dirs vendor > "$stage/cargo-config.toml"
+  cmp packaging/licenses/rawler-LGPL-2.1.txt vendor/rawler-0.8.0/LICENSE
   mkdir -p .cargo
   cp packaging/offline-config.toml .cargo/config.toml
   export CARGO_TARGET_DIR="$stage/build"

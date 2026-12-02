@@ -31,7 +31,8 @@ stage=$(mktemp -d dist/.viewer.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"
 # Keep the deployment limited to the application's source files and generated WASM assets.
-cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js,author.js,project-archive.js,offline.js,model-packs.js,model-runtime.js,AGENT.md} "$stage/"
+cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js,author.js,project-archive.js,offline.js,model-packs.js,model-runtime.js,AGENT.md,THIRD-PARTY.html} "$stage/"
+cp packaging/licenses/{rawler-LGPL-2.1,lensfun-calibration-CC-BY-SA-3.0}.txt "$stage/"
 channel=development
 if [[ -n ${QUANTA_VIEWER_TAG:-} ]]; then channel=release; fi
 printf '{"version":"%s","commit":"%s","channel":"%s"}\n' "$version" "$commit" "$channel" > "$stage/version.json"

@@ -164,5 +164,6 @@ jobs:
           destination="$RUNNER_TEMP/release"
           version="${GITHUB_REF_NAME#v}"
           gh release download "$GITHUB_REF_NAME" --dir "$destination" \
-            --pattern "quanta-$version-source.tar.gz*" --pattern "quanta-$version-$PLATFORM.tar.gz*"
+            --pattern "quanta-$version-source.tar.gz*" --pattern "quanta-$version-$PLATFORM.tar.gz*" \
+            --pattern "quanta-$version-viewer.zip*" --pattern "quanta-adaptive-grade-1.zip*"
           scripts/verify-distribution "$destination" "$version" "$PLATFORM"
