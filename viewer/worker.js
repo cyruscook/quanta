@@ -16,7 +16,9 @@ function renderError(code, message) {
 }
 
 function loadModule() {
-  modulePromise ??= import('./wasm/quanta_wasm.js')
+  const base = import.meta.env?.BASE_URL ?? './';
+  const bindingsUrl = new URL(`${base}wasm/quanta_wasm.js`, import.meta.url);
+  modulePromise ??= import(/* @vite-ignore */ bindingsUrl.href)
     .then(async (bindings) => ({ bindings, wasm: await bindings.default() }))
     .catch(() => {
       throw renderError('wasm_unavailable', 'The Quanta browser renderer could not load.');

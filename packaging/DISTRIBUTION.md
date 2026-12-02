@@ -24,7 +24,7 @@ git tag -a "$tag" "$commit" -m "Quanta $version"
 git push origin "refs/tags/$tag"
 ```
 
-The tag workflow runs the optimized acceptance suite, builds the static viewer and tests it in the browser under `/quanta/`. It then builds the vendored archive from that commit. It attaches the source and Linux archives, the tested viewer ZIP and the browser-installable grade pack ZIP with their checksums to the draft. The Apple Silicon runner builds from the same source download and attaches the macOS archive and checksum. Clean runners on both platforms download their draft assets, check the viewer and grade ZIP against the vendored source, test the installed CLI and MCP server, rebuild offline and exercise library replacement.
+The tag workflow runs the optimized acceptance suite, builds the static site and tests it in the browser under `/quanta/`. It then builds the vendored archive from that commit. It attaches the source and Linux archives, the tested viewer ZIP and the browser-installable grade pack ZIP with their checksums to the draft. The Apple Silicon runner builds from the same source download and attaches the macOS archive and checksum. Clean runners on both platforms download their draft assets, check the site entry points and grade pack, install the site dependencies offline, test the installed CLI and MCP server, rebuild offline and exercise library replacement.
 
 Find the workflow run for the exact tag and commit, then watch it with `gh run watch RUN_ID --exit-status`. Once it succeeds, verify that the draft includes the source archive, both platform archives, the viewer ZIP and the grade pack ZIP with their SHA-256 sidecars. Publish the draft from an authenticated local session with `gh release edit "$tag" --verify-tag --draft=false --latest`.
 
@@ -37,7 +37,7 @@ gh release view "$tag" --json assets --jq '.assets[].name'
 
 In the repository's Pages settings, use GitHub Actions as the publishing source. The default `github-pages` deployment rule for `main` supports release deployments.
 
-Publishing a release triggers `viewer-published.yml` on its tagged commit. A successful publication check starts `viewer-pages.yml` from the default branch using the exact tag and commit recorded by that run. The workflow downloads the viewer ZIP qualified by the tag checks. It verifies the published checksum and the embedded version and commit before deploying those exact files under `/quanta/`. It checks the release version and commit in the live `version.json`. Drafts, pull requests and ordinary pushes leave the current Pages deployment in place. Published prereleases also trigger deployment. If deployment fails, rerun the workflow for that release.
+Publishing a release triggers `viewer-published.yml` on its tagged commit. A successful publication check starts `viewer-pages.yml` from the default branch using the exact tag and commit recorded by that run. The workflow downloads the viewer ZIP qualified by the tag checks and verifies its checksum and embedded version and commit. After deployment it checks the live version stamp and compares the home page, docs and viewer HTML with the release files. Drafts, pull requests and ordinary pushes leave the current Pages deployment in place. Published prereleases also trigger deployment. If deployment fails, rerun the workflow for that release.
 
 ```sh
 gh run list --workflow viewer-published.yml --commit "$commit" --event release
@@ -45,7 +45,7 @@ gh run list --workflow viewer-pages.yml --branch main --event workflow_dispatch
 curl --fail https://cyruscook.github.io/quanta/version.json
 ```
 
-Open the deployment URL in a fresh tab. Open a local project, compare a candidate with both Parent and Saved and verify the copied full revision IDs. Import a snapshot and check the browser's network requests while reviewing it.
+Open the viewer under `/quanta/viewer/` in a fresh tab. Open a local project, compare a candidate with both Parent and Saved and verify the copied full revision IDs. Import a snapshot and check the browser's network requests while reviewing it.
 
 ## Native binary distributions
 
@@ -61,4 +61,9 @@ The native distribution contains the CPU runtime and an offline copy of the Apac
 
 To install the browser pack, select the release ZIP through **Install model pack**. The viewer validates the manifest and graph before making the pack available.
 
-The source archive contains the same native libraries and the single-thread browser runtime in `packaging/runtime/`. For an offline browser build, set `QUANTA_ORT_DIST` to the absolute path of `packaging/runtime/web`. Install the pinned Rust toolchain, wasm32 target and matching wasm-bindgen CLI before disconnecting.
+The source archive contains the native libraries and the single-thread browser runtime in `packaging/runtime/`, plus the locked npm packages for Linux x86‑64 and macOS arm64 in `packaging/npm-cache/`. For an offline site build, install the pinned Rust toolchain, `wasm32-unknown-unknown` target, matching wasm-bindgen CLI and Node.js 24 (24.11 or later). Run these commands from the extracted source.
+
+```sh
+npm ci --prefix viewer --offline --cache "$PWD/packaging/npm-cache" --include=dev --no-audit --no-fund
+QUANTA_ORT_DIST="$PWD/packaging/runtime/web" CARGO_NET_OFFLINE=true scripts/build-viewer
+```

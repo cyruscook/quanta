@@ -124,7 +124,7 @@ def qualify_authoring(prefix, browser_version):
         return reply.get("result")
 
     server = serve_viewer()
-    url = f"http://127.0.0.1:{server.server_port}/quanta/"
+    url = f"http://127.0.0.1:{server.server_port}/quanta/viewer/"
     try:
         command(prefix + "/url", {"url": url})
         report = run_steps("renderFixture", source, os.environ.get("GITHUB_SHA"))
@@ -198,7 +198,7 @@ def run():
         """, files)
 
     try:
-        command(prefix + "/url", {"url": f"http://127.0.0.1:{server.server_port}/viewer/"})
+        command(prefix + "/url", {"url": f"http://127.0.0.1:{server.server_port}/quanta/viewer/"})
         until(lambda: evaluate("""
           return !!document.querySelector('#version-welcome')?.textContent;
         """), "the Viewer to finish initializing")

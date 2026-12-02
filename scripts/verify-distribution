@@ -43,6 +43,8 @@ with ZipFile(grade) as archive:
         assert (binary / "offline-packs/quanta-adaptive-grade" / member.filename).read_bytes() == expected
 
 with ZipFile(viewer) as archive:
+    for route in ("index.html", "docs/index.html", "viewer/index.html"):
+        assert archive.read(f"viewer/{route}"), f"Empty site entry point: {route}"
     stamp = json.loads(archive.read("viewer/version.json"))
     assert stamp == {"version": version, "commit": commit, "channel": "release"}
     registry = json.loads(archive.read("viewer/models/runtime.json"))
@@ -66,6 +68,8 @@ with ZipFile(viewer) as archive:
     assert not any(name.endswith(".onnx") for name in archive.namelist())
 PYCODE
 cd "$stage/$source"
+npm ci --prefix viewer --offline --cache "$PWD/packaging/npm-cache" --include=dev --no-audit --no-fund
+(cd viewer && node_modules/.bin/vp --version)
 scripts/smoke-install "$stage/$binary" "$PWD"
 mkdir -p "$stage/packs/quanta-adaptive-grade"
 cp -R "$stage/$binary/offline-packs/quanta-adaptive-grade" "$stage/packs/quanta-adaptive-grade/1"

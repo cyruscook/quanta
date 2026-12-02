@@ -20,6 +20,9 @@ jobs:
     outputs:
       tag: ${{ steps.verify.outputs.tag }}
       commit: ${{ steps.verify.outputs.commit }}
+      home_sha256: ${{ steps.verify.outputs.home_sha256 }}
+      docs_sha256: ${{ steps.verify.outputs.docs_sha256 }}
+      viewer_sha256: ${{ steps.verify.outputs.viewer_sha256 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -44,6 +47,18 @@ jobs:
           unzip -q "$name"
           jq -e --arg version "$version" --arg commit "$commit" \
             '.version == $version and .commit == $commit' viewer/version.json
+          record_page() {
+            local page=$1 file=$2 checksum
+            test -s "$file"
+            checksum=$(sha256sum "$file")
+            echo "${page}_sha256=${checksum%% *}" >> "$GITHUB_OUTPUT"
+          }
+          record_page home viewer/index.html
+          # Early releases shipped the viewer as the project root.
+          if [[ -e viewer/docs/index.html || -e viewer/viewer/index.html ]]; then
+            record_page docs viewer/docs/index.html
+            record_page viewer viewer/viewer/index.html
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Upload the release files to Pages
@@ -64,19 +79,41 @@ jobs:
       - name: Deploy the tested viewer
         id: deploy
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
-      - name: Verify the live release stamp
+      - name: Verify the live release stamp and pages
+        shell: bash
         env:
           PAGE_URL: ${{ steps.deploy.outputs.page_url }}
           RELEASE_TAG: ${{ needs.viewer.outputs.tag }}
           RELEASE_COMMIT: ${{ needs.viewer.outputs.commit }}
+          HOME_SHA256: ${{ needs.viewer.outputs.home_sha256 }}
+          DOCS_SHA256: ${{ needs.viewer.outputs.docs_sha256 }}
+          VIEWER_SHA256: ${{ needs.viewer.outputs.viewer_sha256 }}
         run: |
+          fetch_page() {
+            curl --fail --silent --show-error --max-time 10 "${PAGE_URL%/}/$1?commit=$RELEASE_COMMIT"
+          }
+          verify_page() {
+            local route=$1 expected=$2 actual
+            actual=$(fetch_page "$route" | sha256sum) || return 1
+            if [[ ${actual%% *} != "$expected" ]]; then
+              echo "The live page at /$route differs from the release archive." >&2
+              return 1
+            fi
+          }
+          verify_pages() {
+            verify_page '' "$HOME_SHA256" || return 1
+            if [[ -n $DOCS_SHA256 ]]; then
+              verify_page 'docs/' "$DOCS_SHA256" && verify_page 'viewer/' "$VIEWER_SHA256"
+            fi
+          }
           for _ in {1..12}; do
-            if curl --fail --silent --show-error --max-time 10 "${PAGE_URL%/}/version.json?commit=$RELEASE_COMMIT" \
+            if fetch_page version.json \
               | jq -e --arg version "${RELEASE_TAG#v}" --arg commit "$RELEASE_COMMIT" \
-                '.version == $version and .commit == $commit'; then
+                '.version == $version and .commit == $commit' \
+              && verify_pages; then
               exit 0
             fi
             sleep 5
           done
-          echo "The live viewer has not reported the released version and commit." >&2
+          echo 'The live site does not match the published release archive.' >&2
           exit 1

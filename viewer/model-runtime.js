@@ -1,4 +1,4 @@
-import { readModelGraph, modelRegistry } from './model-packs.js';
+import { readModelGraph, modelDirectory, modelRegistry } from './model-packs.js';
 import { ProjectAccessError } from './storage.js';
 
 let runtimePromise;
@@ -7,14 +7,14 @@ let activeKey;
 let idleTimer;
 
 function absolute(path) {
-  return new URL(`./models/${path}`, import.meta.url).href;
+  return new URL(path, modelDirectory).href;
 }
 
 export async function loadRuntime() {
   runtimePromise ??= (async () => {
     const { runtime } = await modelRegistry();
     if (!runtime) throw new ProjectAccessError('model_unavailable', 'The local ONNX runtime is unavailable.');
-    const ort = await import(absolute(runtime.module));
+    const ort = await import(/* @vite-ignore */ absolute(runtime.module));
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.proxy = false;
     ort.env.wasm.wasmPaths = { mjs: absolute(runtime.glue), wasm: absolute(runtime.wasm) };

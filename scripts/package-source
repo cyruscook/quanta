@@ -25,6 +25,16 @@ test -s "$stage/$source_name/skills/quanta/SKILL.md"
   for runtime in web linux-x86_64 macos-arm64; do
     scripts/stage-model-runtime "$runtime" "packaging/runtime/$runtime"
   done
+  npm_stage="$stage/viewer-npm"
+  npm_cache="$stage/npm-cache"
+  mkdir "$npm_stage"
+  cp viewer/{package.json,package-lock.json} "$npm_stage/"
+  npm_ci=(npm ci --prefix "$npm_stage" --cache "$npm_cache" --include=dev --ignore-scripts --no-audit --no-fund)
+  "${npm_ci[@]}" --os linux --cpu x64 --libc glibc
+  "${npm_ci[@]}" --os darwin --cpu arm64
+  # Locked installs resolve tarballs by integrity. Exclude cache indexes and logs with timestamps.
+  mkdir -p packaging/npm-cache/_cacache
+  cp -R "$npm_cache/_cacache/content-v2" packaging/npm-cache/_cacache/
   cargo vendor --locked --versioned-dirs vendor > "$stage/cargo-config.toml"
   cmp packaging/licenses/rawler-LGPL-2.1.txt vendor/rawler-0.8.0/LICENSE
   mkdir -p .cargo

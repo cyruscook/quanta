@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, extname, join, resolve, sep } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import { chromium, firefox, webkit } from 'playwright';
+import { serveViewer } from './local-browser.mjs';
 import { cli, fingerprintTree, objectPath, readProject, snapshot, stageProject } from './projects.mjs';
+import { checkSiteRequest } from './site-traffic.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const site = resolve(process.argv[2]);
@@ -22,31 +22,6 @@ const timeout = 30_000;
 const fullImageTimeout = 120_000;
 const viewport = { width: 1360, height: 870 };
 const mainCanvas = '#photo canvas[data-preview]';
-const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
-const notices = new Set(['THIRD-PARTY.html', 'rawler-LGPL-2.1.txt', 'lensfun-calibration-CC-BY-SA-3.0.txt']);
-
-async function serve() {
-  const server = createServer(async (request, response) => {
-    try {
-      const path = new URL(request.url, 'http://localhost').pathname;
-      if (request.method !== 'GET' || !path.startsWith('/quanta/')) {
-        response.writeHead(404).end();
-        return;
-      }
-      const file = resolve(site, decodeURIComponent(path.slice(8)) || 'index.html');
-      if (!file.startsWith(site + sep)) {
-        response.writeHead(404).end();
-        return;
-      }
-      const body = await readFile(file);
-      response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }).end(body);
-    } catch {
-      response.writeHead(404).end();
-    }
-  }).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  return { server, url: `http://127.0.0.1:${server.address().port}/quanta/` };
-}
 
 async function matches(page, selector, expectation) {
   await page.waitForFunction(({ selector, expectation }) => {
@@ -156,7 +131,7 @@ async function importSnapshot(page, path) {
   await matches(page, '#project-mode', 'Snapshot');
 }
 
-async function watch(context, url) {
+async function watch(context, siteUrl, { wasm = true } = {}) {
   const requests = [];
   const errors = [];
   context.on('request', request => requests.push({
@@ -167,20 +142,9 @@ async function watch(context, url) {
   });
   context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
   return () => {
-    for (const request of requests) {
-      if (/^(data|blob):/.test(request.url)) continue;
-      assert.equal(request.method, 'GET');
-      assert.equal(request.hasBody, false);
-      // Edge opens its internal downloads UI after a successful image export.
-      if (new URL(request.url).protocol === 'edge:') continue;
-      assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
-      const address = new URL(request.url);
-      const path = address.pathname.slice(new URL(url).pathname.length);
-      if (!notices.has(path)) assert.match(path, /^(?:|index\.html|(?:(?:models|wasm)\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
-      if (address.search) assert.match(address.search, /^\?(?:probe|build=[0-9a-f]{40})$/);
-    }
+    for (const request of requests) checkSiteRequest(request, siteUrl);
     assert.deepEqual(errors, []);
-    assert.ok(requests.some(request => request.url.endsWith('.wasm')), 'The static WASM asset must load');
+    if (wasm) assert.ok(requests.some(request => request.url.endsWith('.wasm')), 'The static WASM asset must load');
     return requests.length;
   };
 }
@@ -188,7 +152,48 @@ async function watch(context, url) {
 async function browserContext(browser, url) {
   const context = await browser.newContext({ viewport });
   context.setDefaultTimeout(timeout);
-  return { context, verifyTraffic: await watch(context, url) };
+  return { context, verifyTraffic: await watch(context, new URL('../', url)) };
+}
+
+async function pagesRoutes(browser, siteUrl, viewerUrl, build) {
+  const context = await browser.newContext({ viewport });
+  context.setDefaultTimeout(timeout);
+  const verifyTraffic = await watch(context, siteUrl, { wasm: false });
+  try {
+    const page = await context.newPage();
+    const readClipboard = await clipboard(page, context, browser.browserType().name() === 'chromium', siteUrl);
+    const docsUrl = new URL('docs/', siteUrl).href;
+    assert.equal((await page.goto(siteUrl)).status(), 200);
+    await page.getByRole('heading', { level: 1, name: /photo editing for agents/i }).waitFor();
+    const comparison = page.getByRole('slider', { name: 'Before and after comparison' });
+    assert.equal(await comparison.inputValue(), '50');
+    await comparison.press('ArrowRight');
+    assert.equal(await comparison.getAttribute('aria-valuetext'), '51 percent original, 49 percent edited');
+    assert.equal((await page.goto(docsUrl)).status(), 200);
+    await page.getByRole('heading', { level: 1, name: 'Using Quanta' }).waitFor();
+    assert.equal((await page.goto(viewerUrl)).status(), 200);
+    await page.locator('#welcome-import').waitFor();
+    await page.waitForFunction(version => document.querySelector('#version-welcome')?.textContent.includes(version), build.version);
+    await page.goBack();
+    await page.locator('header').getByRole('link', { name: 'Quanta', exact: true }).click();
+    await page.waitForURL(siteUrl);
+    await page.locator('header').getByRole('link', { name: 'Viewer', exact: true }).click();
+    await page.waitForURL(viewerUrl);
+    await page.goBack();
+    await page.locator('header').getByRole('link', { name: 'Docs', exact: true }).click();
+    await page.waitForURL(docsUrl);
+    const copy = page.getByRole('button', { name: 'Copy installation command' });
+    await copy.click();
+    await copy.filter({ hasText: /^Copied$/ }).waitFor();
+    assert.equal(await readClipboard(), 'brew install cyruscook/tap/quanta');
+    await page.locator('header').getByRole('link', { name: 'Viewer', exact: true }).click();
+    await page.waitForURL(viewerUrl);
+    await page.locator('header').getByRole('link', { name: /quanta viewer/i }).click();
+    await page.waitForURL(siteUrl);
+    return verifyTraffic();
+  } finally {
+    await context.close();
+  }
 }
 
 async function keyboardBody(page, key) {
@@ -1165,7 +1170,8 @@ async function reviewLinkFlow(browser, url, location) {
   const { context, verifyTraffic } = await browserContext(browser, url);
   try {
     const page = await context.newPage();
-    await page.goto(url + exact.fragment);
+    await page.goto(new URL('../', url).href + exact.fragment);
+    await page.waitForURL(url + exact.fragment);
     await matches(page, '#welcome-description', 'png16.quanta');
     await pickSnapshot(page, other);
     await matches(page, '#notice-message', 'does not match');
@@ -1260,7 +1266,7 @@ async function rendererParity(browser, url, project, name, revision, settings = 
     }
     const alternatingBranch = name === 'crop' ? project.saved : null;
     const result = await page.evaluate(async ({ manifest, manifestText, bytes, blobs, revision, settings, alternatingBranch }) => {
-      const { RenderClient } = await import('./render-client.js');
+      const { RenderClient } = await import('../render-client.js');
       const decode = base64 => Uint8Array.from(atob(base64), character => character.charCodeAt(0)).buffer;
       const client = new RenderClient();
       let sourceReads = 0;
@@ -1315,7 +1321,7 @@ const engines = {
 const working = await mkdtemp(join(tmpdir(), 'quanta-viewer-'));
 await mkdir(output, { recursive: true });
 const build = JSON.parse(await readFile(join(site, 'version.json')));
-const { server, url } = await serve();
+const { server, siteUrl, url } = await serveViewer(site);
 const report = { build, results: [] };
 try {
   for (const browserName of browserNames) {
@@ -1332,6 +1338,19 @@ try {
       });
       record.version = browser.version();
       const location = join(working, browserName);
+      if (browserName === browserNames[0]) {
+        const check = { mode: 'pages-routes' };
+        record.checks.push(check);
+        console.log(`Checking ${browserName}-pages-routes`);
+        try {
+          check.httpRequests = await pagesRoutes(browser, siteUrl, url, build);
+          check.result = 'pass';
+        } catch (error) {
+          check.error = error.stack;
+          console.error(error);
+          process.exitCode = 1;
+        }
+      }
       for (const format of ['jpeg', 'png']) {
         if (live) {
           const check = { format, mode: 'live' };

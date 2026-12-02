@@ -21,6 +21,11 @@ jobs:
           path: dist/viewer
       - name: Verify the candidate viewer commit
         run: jq --exit-status --arg commit "$GITHUB_SHA" '.commit == $commit' dist/viewer/version.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/viewer/package-lock.json
       - name: Install the browser test tools
         run: npm ci --prefix tests/viewer
       - name: Prepare the Linux browsers

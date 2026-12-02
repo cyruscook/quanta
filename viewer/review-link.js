@@ -1,8 +1,12 @@
 const PREFIX = "#review?";
 const ID = /^[0-9a-f]{64}$/;
 
+export function matchesReviewLink(hash) {
+  return hash === "#review" || hash.startsWith(PREFIX);
+}
+
 export function readReviewLink(hash) {
-  if (hash !== "#review" && !hash.startsWith(PREFIX)) return null;
+  if (!matchesReviewLink(hash)) return null;
   const params = new URLSearchParams(hash.slice(PREFIX.length));
   const projectId = params.get("project");
   const name = params.get("name");

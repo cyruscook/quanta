@@ -187,7 +187,7 @@ async function run(browser, name) {
     cli(native, 'export', { document: portable, revision: saved, destination: reference, format: 'png' });
     assert.equal(digest(await readFile(image)), digest(await readFile(reference)));
     assert.deepEqual(errors, []);
-    assertLocalRequests(network, url, name);
+    assertLocalRequests(network, url);
     console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, reverse edit and offline export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
   } finally {
     setServing(true);

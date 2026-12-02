@@ -1243,7 +1243,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "quanta-cli"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "quanta-core",
  "quanta-service",
@@ -1252,7 +1252,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-conformance"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "base64",
  "hex",
@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-core"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "hex",
  "libm",
@@ -1282,7 +1282,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-io"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "image",
  "moxcms",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-mcp"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "base64",
  "quanta-core",
@@ -1314,7 +1314,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-ml"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "hex",
  "image",
@@ -1330,7 +1330,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-render"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "hex",
  "libm",
@@ -1345,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-service"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "hex",
  "libc",
@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-store"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "getrandom",
  "hex",
@@ -1380,7 +1380,7 @@ dependencies = [
 
 [[package]]
 name = "quanta-wasm"
-version = "6.6.1"
+version = "6.7.0"
 dependencies = [
  "base64",
  "png",

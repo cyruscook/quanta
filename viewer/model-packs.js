@@ -1,7 +1,10 @@
 import { ProjectAccessError, sha256 } from './storage.js';
 import { readModelPackArchive } from './project-archive.js';
 
-const registryUrl = new URL('./models/runtime.json', import.meta.url);
+// The viewer document is one level below the site root. Worker chunks live at the root.
+const siteRoot = typeof document === 'undefined' ? import.meta.url : new URL('../', document.baseURI);
+export const modelDirectory = new URL('./models/', siteRoot);
+const registryUrl = new URL('runtime.json', modelDirectory);
 const DATABASE = 'quanta-models';
 const STORE = 'packs';
 const MAX_MANIFEST_BYTES = 128 * 1024;

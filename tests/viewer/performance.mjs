@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { checkSiteRequest } from './site-traffic.mjs';
 
 const [url, directory] = process.argv.slice(2);
 if (!url || !directory) throw new Error('Usage: node performance.mjs VIEWER_URL PROJECT_DIRECTORY');
 
+const siteUrl = new URL('../', url);
 const project = resolve(directory);
 const viewport = { width: 1440, height: 900 };
 const executablePath = process.env.QUANTA_CHROME_EXECUTABLE;
@@ -53,7 +55,7 @@ try {
 
   const requests = [];
   page.on('request', req => requests.push({
-    method: req.method(), url: req.url(), body: req.postData() !== null,
+    method: req.method(), url: req.url(), hasBody: req.postDataBuffer() !== null,
   }));
   await page.goto(url);
   await page.waitForFunction(() => !document.querySelector('#version-welcome').textContent.includes('Development')
@@ -85,14 +87,8 @@ try {
       }
       return { frames: window.receivedFrames, switchMs };
     });
-    const assets = new Set(['', 'index.html', 'app.js', 'worker.js', 'review.js', 'review-link.js', 'storage.js',
-      'remove-author.js', 'render-client.js', 'styles.css', 'version.json', 'wasm/quanta_wasm.js', 'wasm/quanta_wasm_bg.wasm']);
-    for (const request of requests) {
-      if (request.url.startsWith('data:')) continue;
-      assert.equal(request.method, 'GET');
-      assert.equal(request.body, false);
-      assert.ok(request.url.startsWith(url) && assets.has(request.url.slice(url.length)), request.url);
-    }
+    for (const request of requests) checkSiteRequest(request, siteUrl);
+    assert.ok(requests.some(request => request.url.endsWith('.wasm')), 'The static WASM asset must load');
     console.log(JSON.stringify({
       browser: browser.version(), viewport, project, url, peakPssKiB, samples, sampledAll,
       release: await page.locator('#version').textContent(), ...result,
