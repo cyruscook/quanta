@@ -186,6 +186,30 @@ async function browserCommand({ command, requestJson, root, objects, projectId, 
     const bytes = bytesWithin(sourceBytes, MAX_SOURCE_BYTES, 'source_size_limit',
       'This source exceeds the 128 MiB browser input limit.');
     reply = bindings.openBrowserProject(projectId, requestJson, bytes);
+  } else if (command === 'grade') {
+    renderer.setDisplayResidentBytes(displayResidentBytes);
+    const input = renderer.browserGradeInput(requestJson, root, objects);
+    let observation;
+    let data;
+    try {
+      if (input.previousResult) return { result: JSON.parse(input.previousResult) };
+      observation = input.observation;
+      data = input.takeTensor();
+    } finally {
+      input.free();
+    }
+    const { inferGraph } = await import('./model-runtime.js');
+    const { lut } = await inferGraph({
+      model: 'quanta-adaptive-grade', graph: 'grade.onnx', outputs: ['lut'],
+      feeds: { thumbnail: { dtype: 'float32', data, shape: [1, 3, 256, 256] } },
+    });
+    if (lut?.dtype !== 'float32' || lut.shape.join(',') !== '33,33,33,3' || lut.data.length !== 33 ** 3 * 3) {
+      throw renderError('invalid_model_output', 'The grade predictor returned a different LUT shape.');
+    }
+    const bytes = new Uint8Array(lut.data.length * 4);
+    const output = new DataView(bytes.buffer);
+    lut.data.forEach((value, index) => output.setFloat32(index * 4, value, true));
+    reply = bindings.publishBrowserGrade(requestJson, root, objects, observation, bytes, 'onnxruntime-web-wasm-1.23.2');
   } else if (command === 'render' || command === 'segment') {
     renderer.setDisplayResidentBytes(displayResidentBytes);
     reply = renderer.browserRenderCommand(command, requestJson, root, objects);

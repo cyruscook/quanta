@@ -82,6 +82,16 @@ function validateInput(buffer, limit, code, message) {
   }
 }
 
+function base64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.toBase64) return bytes.toBase64();
+  let text = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    text += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(text);
+}
+
 export class RenderClient {
   #project;
   #worker;
@@ -159,14 +169,20 @@ export class RenderClient {
   async browserCommand(command, request, { signal, project, projectId, sourceBytes } = {}) {
     if (signal?.aborted) throw abortError();
     const revision = request.revision;
-    const usesRenderer = command === 'render' || command === 'segment';
+    const usesRenderer = command === 'render' || command === 'segment' || command === 'grade';
     if (usesRenderer && this.#projectFor(revision) !== project) throw abortError();
     const publication = project?.publication;
+    const gradeLuts = {};
+    for (const digest of publication?.gradeLuts ?? []) {
+      signal?.throwIfAborted();
+      const bytes = await project.reader.readBlob(digest);
+      gradeLuts[digest] = base64(bytes);
+    }
     const payload = {
       command,
       requestJson: JSON.stringify(request),
       root: publication?.root ?? '',
-      objects: JSON.stringify(Object.fromEntries(publication?.objects ?? [])),
+      objects: JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts }),
       projectId,
       sourceBytes,
     };

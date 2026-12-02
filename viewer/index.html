@@ -26,6 +26,7 @@
       <button id="edit-copy" type="button" hidden>Make editable copy</button>
       <button id="save-project" type="button" class="primary" hidden>Save revision</button>
       <button id="download-project" type="button" hidden>Export project</button>
+      <button id="install-model" type="button" hidden>Install model pack</button>
       <button id="show-export" type="button" hidden>Export image</button>
       <button id="show-help" type="button" aria-label="Viewer help" class="icon-button">?</button>
     </div>
@@ -35,6 +36,7 @@
   <input id="linked-source-input" type="file" hidden>
   <input id="new-project-input" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,image/jpeg,image/png,image/tiff" hidden>
   <input id="archive-input" type="file" accept=".zip,application/zip" hidden>
+  <input id="model-input" type="file" multiple accept=".json,.onnx" hidden>
 
   <div class="notice" id="notice" hidden>
     <span id="notice-message" role="alert"></span>
@@ -55,6 +57,7 @@
         <button id="welcome-open" type="button">Open folder</button>
         <button id="welcome-import" type="button">Import snapshot</button>
         <button id="welcome-archive" type="button">Open project archive</button>
+        <button id="welcome-model" type="button" hidden>Install model pack</button>
       </div>
       <p class="welcome-footnote" id="welcome-footnote">Browser projects are saved on this device. Export a project archive to keep a portable copy.</p>
     </section>
@@ -183,6 +186,7 @@
           </select>
         </label>
         <button id="show-selection" type="button" aria-haspopup="dialog" hidden>Select subject…</button>
+        <button id="show-grade" type="button" aria-haspopup="dialog" hidden>Suggest grade…</button>
         <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>
         <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
         <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
@@ -368,6 +372,18 @@
       <label>Exposure (EV) <input id="selection-exposure" type="number" min="-6" max="6" value="0.35" step="any" required></label>
       <button id="selection-apply" type="submit" class="primary" disabled>Apply masked exposure</button>
     </form>
+  </dialog>
+  <dialog id="grade-dialog" aria-labelledby="grade-heading">
+    <header class="dialog-heading">
+      <h2 id="grade-heading">Suggest grade</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </header>
+    <form id="grade-form" class="remove-actions">
+      <label>Strength <input id="grade-strength" type="number" min="0" max="1" value="0.65" step="any" required></label>
+      <label>Mask <select id="grade-mask"></select></label>
+      <button id="grade-submit" class="primary" type="submit">Create candidate</button>
+    </form>
+    <p id="grade-status" role="status"></p>
   </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-revision">
     <header class="dialog-heading">

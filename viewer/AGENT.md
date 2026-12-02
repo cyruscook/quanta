@@ -18,3 +18,11 @@ The port sends `type: 'progress'` when it accepts a request, followed by `type: 
 Use `describe` to inspect operations, available models, and browser limits. The first browser workflow supports `open`, `describe`, `discover`, `render`, `segment` with `cpu-point-v2`, `apply`, `save`, `export`, and `backup`. Pass the retained `render` result’s `frame.id` to `segment`. Click coordinates are pixel positions on that developed display frame. Supply an idempotency key per distinct set of points. Insert or update a node with the resulting mask ID, review the revision against its parent in the viewer, then use `save` with the known `expected_head`.
 
 The browser commits editing commands to IndexedDB. Export a project archive to keep a copy outside the browser. For offline editing, open the viewer once from a secure origin and wait until its service worker is active. The browser uses the installed app shell and local project data during subsequent offline visits.
+
+## Local model packs
+
+Use **Install model pack** and select its exact `manifest.json` and ONNX files together. The viewer checks the manifest and graph hashes against the installed build’s registry. Installations are associated with this browser profile. `window.quanta.models.status()` reports the installed or missing state. Agents with local file handles can call `window.quanta.models.install(manifestFile, files)`. `describe.model_packs` includes the same availability with byte sizes.
+
+Use `grade` to suggest a color grade for a display-referred source. The request takes `document`, `revision`, a new operation `id`, optional `strength` between 0 and 1, an optional `mask` ID, and an optional `idempotency_key`. It returns an unsaved `adaptive_grade` candidate and an inference receipt. Compare the candidate, adjust the operation with `apply`, then save the chosen revision. The portable project includes the LUT needed to render or edit the grade after deleting the model pack.
+
+The installed app shell caches the verified single-thread CPU runtime. Model files stay local and can be installed from disk while offline.

@@ -1382,6 +1382,7 @@ dependencies = [
 name = "quanta-wasm"
 version = "6.5.0"
 dependencies = [
+ "base64",
  "png",
  "quanta-core",
  "quanta-io",

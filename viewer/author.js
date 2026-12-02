@@ -1,10 +1,11 @@
-import { ProjectAccessError } from './storage.js';
+import { ProjectAccessError, sha256 } from './storage.js';
 import { projectFolderName, readProjectArchive, writeProjectArchive } from './project-archive.js';
+import { modelPackStatus } from './model-packs.js';
 
 const COMMAND_VERSION = 3;
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_PENDING = 16;
-const commands = new Set(['open', 'describe', 'discover', 'render', 'segment', 'apply', 'save', 'export', 'backup']);
+const commands = new Set(['open', 'describe', 'discover', 'render', 'segment', 'grade', 'apply', 'save', 'export', 'backup']);
 const exportFields = new Set([
   'document', 'revision', 'destination', 'profile', 'quality', 'format', 'bit_depth', 'jpeg_quality',
   'replace', 'alpha_handling', 'compression', 'metadata',
@@ -31,9 +32,11 @@ function serializeError(error) {
   return { code: code ?? (name === 'AbortError' ? 'cancelled' : 'browser_error'), message, field, details, retryable, node_id };
 }
 
-async function digestBytes(bytes) {
-  const hash = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(hash), (part) => part.toString(16).padStart(2, '0')).join('');
+async function reportModelPacks(result) {
+  const packs = await modelPackStatus().catch(() => []);
+  if (packs.length) result.model_packs = packs.map(({ id, revision, status, bytes }) => ({
+    id, revision, status, bytes, reason: status === 'missing' ? 'Install the matching local model pack.' : null,
+  }));
 }
 
 export function downloadFile(name, blob) {
@@ -71,6 +74,7 @@ export function createAuthoring({ storage, renderer, enabled }) {
     });
     const name = projectFolderName(request.document);
     await storage.commitManaged(name, publication, { source, signal });
+    await reportModelPacks(result);
     return { result };
   }
 
@@ -86,7 +90,7 @@ export function createAuthoring({ storage, renderer, enabled }) {
     if (project?.mode === 'managed') project = await storage.refresh();
     signal?.throwIfAborted();
     if (command !== 'discover' || request.document != null) checkDocument(project, request);
-    const editable = ['render', 'segment', 'apply', 'save'].includes(command);
+    const editable = ['render', 'segment', 'grade', 'apply', 'save'].includes(command);
     requireCommand(!editable || project.mode === 'managed', 'read_only_project', 'Make an editable copy before changing this project.', 'document');
     if (command === 'open') {
       requireCommand(request.source == null && request.relink !== true, 'invalid_request', 'The managed original is fixed when the project is created.', 'source');
@@ -95,6 +99,7 @@ export function createAuthoring({ storage, renderer, enabled }) {
       requireCommand(request.interpretation == null || request.interpretation === project.manifest.source.interpretation_override,
         'invalid_request', 'The source interpretation is fixed when the project is created.', 'interpretation');
       const { result } = await renderer.browserCommand('describe', { document: request.document }, { project, signal });
+      await reportModelPacks(result);
       return { result };
     }
     if (command === 'backup') {
@@ -123,7 +128,7 @@ export function createAuthoring({ storage, renderer, enabled }) {
       const format = encoding.format ?? 'png';
       return {
         result: { ...encoded.receipt, document, revision, destination, width: frame.width, height: frame.height,
-          digest: await digestBytes(encoded.bytes), format, bit_depth: encoding.bit_depth ?? 8 },
+          digest: await sha256(encoded.bytes), format, bit_depth: encoding.bit_depth ?? 8 },
         files: { image: new File([encoded.bytes], destination, { type: exportMime[format] }) },
       };
     }
@@ -136,6 +141,7 @@ export function createAuthoring({ storage, renderer, enabled }) {
           await storage.commitManaged(project.name, publication, { project: options.project, signal,
             coverage: digest == null ? null : { digest, bytes } });
         }
+        if (command === 'describe') await reportModelPacks(result);
         const artifacts = {};
         if (result.preview && previewBytes) {
           artifacts.preview = new File([previewBytes], `${result.preview.digest}.png`, { type: 'image/png' });

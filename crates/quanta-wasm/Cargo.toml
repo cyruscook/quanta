@@ -12,6 +12,7 @@ default = ["camera"]
 camera = ["quanta-io/camera"]
 
 [dependencies]
+base64 = "0.22"
 quanta-core = { path = "../quanta-core" }
 quanta-io = { path = "../quanta-io", default-features = false, features = ["tiff-input"] }
 quanta-ml = { path = "../quanta-ml" }

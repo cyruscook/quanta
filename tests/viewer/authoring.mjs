@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, firefox, webkit } from 'playwright';
+import { browserResult as ok, browsers, callBrowser as call, callMcp, launchBrowser,
+  pickFiles as pick, serveViewer, waitManaged as managed } from './local-browser.mjs';
 import { cli, digest } from './projects.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -15,90 +13,8 @@ const site = resolve(process.argv[2]);
 const native = resolve(process.argv[3]);
 const mcp = resolve(process.argv[4] ?? join(dirname(native), 'quanta-mcp'));
 const source = join(root, 'tests/fixtures/orientation/portrait-6.jpg');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
-const engines = {
-  chromium: [chromium, process.env.QUANTA_CHROMIUM_EXECUTABLE],
-  chrome: [chromium, process.env.QUANTA_CHROME_EXECUTABLE, 'chrome'],
-  edge: [chromium, process.env.QUANTA_EDGE_EXECUTABLE, 'msedge'],
-  firefox: [firefox], webkit: [webkit],
-};
-const browsers = (process.env.QUANTA_VIEWER_BROWSERS ?? 'chromium,firefox,webkit').split(',');
-const server = createServer(async (request, response) => {
-  try {
-    const url = new URL(request.url, 'http://localhost');
-    const stem = /^\/quanta\/(|[\w.-]+|wasm\/[\w.-]+)$/u.exec(url.pathname)?.[1];
-    if (request.method !== 'GET' || stem === undefined
-        || url.search && !/^\?(?:probe|build=[a-f0-9]{40})$/u.test(url.search)) {
-      response.writeHead(400).end();
-      return;
-    }
-    const file = join(site, stem || 'index.html');
-    const bytes = await readFile(file);
-    response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }).end(bytes);
-  } catch {
-    response.writeHead(404).end();
-  }
-}).listen(0, '127.0.0.1');
-await once(server, 'listening');
-const url = `http://127.0.0.1:${server.address().port}/quanta/`;
+const { server, url } = await serveViewer(site);
 const temp = await mkdtemp(join(tmpdir(), 'quanta-browser-author-'));
-
-async function call(page, command, request) {
-  return page.evaluate(({ command, request }) => {
-    const port = window.quanta.connect();
-    return new Promise((resolve) => {
-      port.onmessage = async ({ data }) => {
-        if (data.type === 'progress') return;
-        for (const [key, file] of Object.entries(data.files ?? {})) {
-          const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-          data.files[key] = { size: file.size, digest: [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
-        }
-        port.postMessage({ id: 'close', type: 'close' });
-        port.close();
-        resolve(data);
-      };
-      port.postMessage({ id: 'test', version: 3, command, request });
-    });
-  }, { command, request });
-}
-
-async function ok(page, command, request) {
-  const reply = await call(page, command, request);
-  assert.equal(reply.type, 'result', JSON.stringify(reply.error));
-  return reply.result;
-}
-
-async function pick(page, selector, path) {
-  const chosen = page.waitForEvent('filechooser');
-  await page.locator(selector).click();
-  await (await chosen).setFiles(path);
-}
-
-async function managed(page) {
-  await page.waitForFunction(() => document.querySelector('#project-mode').textContent === 'Browser project');
-}
-
-async function mcpReplay(document, revision) {
-  const child = spawn(mcp, [], { env: { ...process.env, QUANTA_DISABLE_INFERENCE: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
-  const next = async () => JSON.parse((await lines.next()).value);
-  try {
-    send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {},
-      clientInfo: { name: 'browser-authoring', version: '1' } } });
-    assert.equal((await next()).result.serverInfo.name, 'quanta-mcp');
-    send({ method: 'notifications/initialized' });
-    send({ id: 2, method: 'tools/list' });
-    const tools = (await next()).result.tools;
-    assert.ok(tools.some(({ name }) => name === 'quanta_render'));
-    send({ id: 3, method: 'tools/call', params: { name: 'quanta_render', arguments: { document, revision, targets: ['receipt'] } } });
-    const result = (await next()).result.structuredContent;
-    assert.equal(result.revision, revision);
-    return result;
-  } finally {
-    child.kill();
-  }
-}
 
 async function run(browser, name) {
   const context = await browser.newContext({ viewport: { width: 1360, height: 870 } });
@@ -192,7 +108,7 @@ async function run(browser, name) {
       assert.equal(info.models.length, 0);
       assert.equal(info.inferences[correction.metadata.idempotency_key].metadata.raster_digest, correction.metadata.raster_digest);
       assert.equal(cli(native, 'render', { document: portable, revision: saved, targets: ['receipt'] }).pixel_digest, browserRender.pixel_digest);
-      assert.equal((await mcpReplay(portable, saved)).pixel_digest, browserRender.pixel_digest);
+      assert.equal((await callMcp(mcp, 'render', { document: portable, revision: saved, targets: ['receipt'] })).pixel_digest, browserRender.pixel_digest);
       cli(native, 'verify', { document: portable });
     } finally {
       delete process.env.QUANTA_DISABLE_INFERENCE;
@@ -246,8 +162,7 @@ async function run(browser, name) {
 
 try {
   for (const name of browsers) {
-    const [engine, executablePath, channel] = engines[name];
-    const browser = await engine.launch({ executablePath, channel: executablePath ? undefined : channel });
+    const browser = await launchBrowser(name);
     try { await run(browser, name); }
     finally { await browser.close(); }
   }

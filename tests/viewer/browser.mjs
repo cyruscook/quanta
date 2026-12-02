@@ -22,7 +22,7 @@ const timeout = 30_000;
 const fullImageTimeout = 120_000;
 const viewport = { width: 1360, height: 870 };
 const mainCanvas = '#photo canvas[data-preview]';
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
+const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
 
 async function serve() {
   const server = createServer(async (request, response) => {
@@ -170,7 +170,7 @@ async function watch(context, url) {
       if (new URL(request.url).protocol === 'edge:') continue;
       assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
       const address = new URL(request.url);
-      assert.match(address.pathname.slice(new URL(url).pathname.length), /^(?:|(?:wasm\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
+      assert.match(address.pathname.slice(new URL(url).pathname.length), /^(?:|(?:(?:models|wasm)\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
       if (address.search) assert.match(address.search, /^\?(?:probe|build=[0-9a-f]{40})$/);
     }
     assert.deepEqual(errors, []);

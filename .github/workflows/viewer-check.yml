@@ -30,6 +30,19 @@ jobs:
         run: |
           npm ci --prefix tests/viewer
           tests/viewer/node_modules/.bin/playwright install --with-deps chrome msedge firefox webkit
+      - name: Stage pinned local inference runtimes and graph
+        run: |
+          scripts/stage-model-runtime web "$RUNNER_TEMP/ort-web"
+          scripts/stage-model-runtime linux-x86_64 "$RUNNER_TEMP/ort-native"
+          pack=packaging/model-packs/quanta-adaptive-grade
+          mkdir -p "$RUNNER_TEMP/packs/quanta-adaptive-grade/1"
+          cp "$pack"/{manifest.json,grade.onnx} "$RUNNER_TEMP/packs/quanta-adaptive-grade/1/"
+          {
+            echo "QUANTA_ORT_DIST=$RUNNER_TEMP/ort-web"
+            echo "QUANTA_TEST_GRADE_PACK_DIR=$GITHUB_WORKSPACE/$pack"
+            echo "QUANTA_MODEL_PACKS_DIR=$RUNNER_TEMP/packs"
+            echo "QUANTA_ONNXRUNTIME_LIBRARY=$RUNNER_TEMP/ort-native/libonnxruntime.so.1.23.2"
+          } >> "$GITHUB_ENV"
       - name: Build tagged application and native fixture tools
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

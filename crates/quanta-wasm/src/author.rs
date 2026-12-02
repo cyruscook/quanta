@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
-use quanta_core::{Error, QResult, sha256};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use quanta_core::{ADAPTIVE_GRADE_LUT_BYTES, Error, Frame, QResult, sha256};
 use quanta_io::ExportOptions;
 use quanta_ml::{SegmentPrompt, segment_rgb8};
 use quanta_render::{OutputProfile, PIXEL_FORMAT, RenderSpec, write_packed_pixels};
+use quanta_service::grade::{self, GradeRequest};
 use quanta_service::{
     ApplyRequest, Command, DescribeRequest, DiscoverRequest, OpenRequest, RenderRequest,
     RenderTarget, SaveRequest, SegmentRequest, SegmentResult, SourceMode, portable,
@@ -12,7 +14,7 @@ use quanta_store::{
     InferenceRecord, Manifest,
     portable::{prepare_publication, read_publication},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -21,11 +23,21 @@ use crate::{
     parse_json,
 };
 
+const MAX_BINARY_CATALOG_BYTES: usize = 80 * 1024 * 1024;
+
 #[derive(Serialize)]
-struct Publication {
+pub(super) struct Publication {
     root: String,
     objects: BTreeMap<String, String>,
     blobs: BTreeMap<String, u64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    grade_luts: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct ProjectObjects {
+    metadata: BTreeMap<String, String>,
+    grade_luts: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -68,7 +80,7 @@ impl BrowserReply {
     }
 }
 
-fn encode_reply(
+pub(super) fn encode_reply(
     result: impl Serialize,
     publication: Option<Publication>,
     coverage: Option<(String, Vec<u8>)>,
@@ -96,7 +108,10 @@ fn encode_reply(
     })
 }
 
-fn parse_request<T: serde::de::DeserializeOwned>(command: Command, text: &str) -> QResult<T> {
+pub(super) fn parse_request<T: serde::de::DeserializeOwned>(
+    command: Command,
+    text: &str,
+) -> QResult<T> {
     let body = parse_json::<Value>(text, "request")?;
     command.require_known_fields(&body)?;
     if body
@@ -115,13 +130,29 @@ fn metadata_error(error: impl ToString) -> Error {
     Error::new("invalid_manifest", error.to_string()).field("manifest")
 }
 
-fn publication(manifest: &Manifest, generation: u64) -> QResult<Publication> {
+pub(super) fn publication(manifest: &Manifest, generation: u64) -> QResult<Publication> {
+    publication_with_grade(manifest, generation, None)
+}
+
+fn publication_with_grade(
+    manifest: &Manifest,
+    generation: u64,
+    grade: Option<&str>,
+) -> QResult<Publication> {
     let generation = generation
         .checked_add(1)
         .filter(|&generation| generation <= (1_u64 << 53) - 1)
         .ok_or_else(|| metadata_error("The generation exceeds the browser limit"))?;
     let prepared = prepare_publication(manifest, generation)?;
-    if prepared.objects.values().map(Vec::len).sum::<usize>() > MAX_MANIFEST_BYTES {
+    let is_metadata = |digest: &String| manifest.grade_lut(digest).is_none();
+    if prepared
+        .objects
+        .iter()
+        .filter(|(digest, _)| is_metadata(digest))
+        .map(|(_, bytes)| bytes.len())
+        .sum::<usize>()
+        > MAX_MANIFEST_BYTES
+    {
         return Err(memory_limit(
             "The project exceeds the browser metadata limit",
         ));
@@ -130,30 +161,50 @@ fn publication(manifest: &Manifest, generation: u64) -> QResult<Publication> {
     let objects = prepared
         .objects
         .into_iter()
+        .filter(|(digest, _)| is_metadata(digest))
         .map(|(id, bytes)| Ok((id, String::from_utf8(bytes).map_err(metadata_error)?)))
         .collect::<QResult<_>>()?;
+    let grade_luts = grade
+        .map(|digest| {
+            let bytes = manifest
+                .grade_lut(digest)
+                .ok_or_else(|| metadata_error("Missing staged grade LUT"))?;
+            Ok::<_, Error>((digest.to_owned(), STANDARD.encode(bytes)))
+        })
+        .transpose()?
+        .into_iter()
+        .collect();
     Ok(Publication {
         root,
         objects,
         blobs: prepared.blobs,
+        grade_luts,
     })
 }
 
-fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)> {
-    if root.len() > 4096 || objects.len() > 2 * MAX_MANIFEST_BYTES {
+pub(super) fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)> {
+    if root.len() > 4096 || objects.len() > 2 * MAX_MANIFEST_BYTES + MAX_BINARY_CATALOG_BYTES {
         return Err(memory_limit(
             "The project exceeds the browser metadata limit",
         ));
     }
-    let objects: BTreeMap<String, String> =
-        serde_json::from_str(objects).map_err(metadata_error)?;
-    if objects.values().map(String::len).sum::<usize>() > MAX_MANIFEST_BYTES {
+    let objects: ProjectObjects = serde_json::from_str(objects).map_err(metadata_error)?;
+    if objects.metadata.values().map(String::len).sum::<usize>() > MAX_MANIFEST_BYTES
+        || objects.grade_luts.values().map(String::len).sum::<usize>() > MAX_BINARY_CATALOG_BYTES
+    {
         return Err(memory_limit(
             "The project exceeds the browser metadata limit",
         ));
     }
     read_publication(root.as_bytes(), |id, limit| {
+        if let Some(raw) = objects.grade_luts.get(id) {
+            if raw.len() != ADAPTIVE_GRADE_LUT_BYTES.div_ceil(3) * 4 {
+                return Err(metadata_error("A portable grade LUT has an invalid length"));
+            }
+            return STANDARD.decode(raw).map_err(metadata_error);
+        }
         let object = objects
+            .metadata
             .get(id)
             .ok_or_else(|| metadata_error(format!("Missing portable object {id}")))?;
         if object.len() as u64 > limit {
@@ -518,4 +569,136 @@ impl ViewerRenderer {
             Some((sha256(&coverage), coverage)),
         )
     }
+}
+
+#[derive(Serialize, Deserialize)]
+struct GradeObservation {
+    frame: Frame,
+    input_digest: String,
+}
+
+#[wasm_bindgen]
+pub struct BrowserGradeInput {
+    observation: String,
+    previous_result: String,
+    tensor: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl BrowserGradeInput {
+    #[wasm_bindgen(getter)]
+    pub fn observation(&self) -> String {
+        self.observation.clone()
+    }
+
+    #[wasm_bindgen(getter, js_name = previousResult)]
+    pub fn previous_result(&self) -> String {
+        self.previous_result.clone()
+    }
+
+    #[wasm_bindgen(js_name = takeTensor)]
+    pub fn take_tensor(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.tensor)
+    }
+}
+
+#[wasm_bindgen]
+impl ViewerRenderer {
+    #[wasm_bindgen(js_name = browserGradeInput)]
+    pub fn browser_grade_input(
+        &mut self,
+        request_json: &str,
+        root: &str,
+        objects: &str,
+    ) -> Result<BrowserGradeInput, JsError> {
+        self.prepare_grade(request_json, root, objects)
+            .map_err(js_error)
+    }
+}
+
+impl ViewerRenderer {
+    fn prepare_grade(
+        &mut self,
+        request_json: &str,
+        root: &str,
+        objects: &str,
+    ) -> QResult<BrowserGradeInput> {
+        let request: GradeRequest = parse_request(Command::Grade, request_json)?;
+        let (manifest, _) = read_project(root, objects)?;
+        if let Some(result) = grade::existing_result(&manifest, &request)? {
+            return Ok(BrowserGradeInput {
+                observation: String::new(),
+                previous_result: serde_json::to_string(&result).map_err(metadata_error)?,
+                tensor: Vec::new(),
+            });
+        }
+        grade::validate_request(&manifest, &request)?;
+        drop(manifest);
+        let rendered = self.render_image_with_reserve(
+            Request {
+                revision: request.revision,
+                settings: grade::thumbnail_spec(),
+            },
+            None,
+            128 * 1024 * 1024,
+            false,
+        )?;
+        let thumbnail = grade::thumbnail(&rendered.frame, &rendered.pixels)?;
+        Ok(BrowserGradeInput {
+            observation: serde_json::to_string(&GradeObservation {
+                frame: rendered.frame,
+                input_digest: thumbnail.digest,
+            })
+            .map_err(metadata_error)?,
+            previous_result: String::new(),
+            tensor: thumbnail.data,
+        })
+    }
+}
+
+#[wasm_bindgen(js_name = publishBrowserGrade)]
+pub fn publish_browser_grade(
+    request_json: &str,
+    root: &str,
+    objects: &str,
+    observation_json: &str,
+    lut_bytes: Vec<u8>,
+    runtime: &str,
+) -> Result<BrowserReply, JsError> {
+    publish_grade(
+        request_json,
+        root,
+        objects,
+        observation_json,
+        lut_bytes,
+        runtime,
+    )
+    .map_err(js_error)
+}
+
+fn publish_grade(
+    request_json: &str,
+    root: &str,
+    objects: &str,
+    observation_json: &str,
+    lut_bytes: Vec<u8>,
+    runtime: &str,
+) -> QResult<BrowserReply> {
+    let request: GradeRequest = parse_request(Command::Grade, request_json)?;
+    let (mut manifest, generation) = read_project(root, objects)?;
+    let GradeObservation {
+        frame,
+        input_digest,
+    } = parse_json(observation_json, "frame")?;
+    let result = grade::publish(
+        &mut manifest,
+        &request,
+        &frame,
+        input_digest,
+        lut_bytes,
+        runtime.to_owned(),
+    )?;
+    let publication =
+        publication_with_grade(&manifest, generation, Some(&result.inference.lut_sha256))?;
+    encode_reply(result, Some(publication), None)
 }

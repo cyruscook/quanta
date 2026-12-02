@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quanta_core::{
-    Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe, ResolvedPlan, Revision,
-    operation_masks, retouch_sample_revision,
+    ADAPTIVE_GRADE_LUT_BYTES, Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe,
+    ResolvedPlan, Revision, adaptive_grade_lut, operation_masks, retouch_sample_revision,
 };
 use quanta_render::{
     REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, REPAIR_SCRATCH_BYTES_PER_PIXEL,
@@ -132,6 +132,16 @@ impl<'a> Dependencies<'a> {
             require_pin(recipe, id, profile)?;
         }
         for node in &recipe.operations {
+            if let Some(digest) = adaptive_grade_lut(node) {
+                if !valid_digest(digest) {
+                    return Err(Error::new("invalid_digest", "Invalid grade LUT digest")
+                        .node(&node.id)
+                        .field("lut"));
+                }
+                require_pin(recipe, id, digest).map_err(|error| error.node(&node.id))?;
+                self.rasters
+                    .insert(digest.to_owned(), ADAPTIVE_GRADE_LUT_BYTES as u64);
+            }
             for mask in operation_masks(node) {
                 self.add_mask(mask, depth + 1)?;
                 let pins = &self.mask_pins[mask];
@@ -171,6 +181,11 @@ impl<'a> Dependencies<'a> {
                 _ => 0,
             };
             self.scratch_bytes_per_pixel = self.scratch_bytes_per_pixel.max(scratch);
+        }
+        if self.rasters.len() > MAX_RASTER_DEPENDENCIES {
+            return Err(
+                memory_limit("The revision exceeds the browser dependency limit").field("revision"),
+            );
         }
         self.active_revisions.remove(id);
         self.recipes.insert(id.to_owned(), recipe.clone());

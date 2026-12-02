@@ -4,6 +4,7 @@ import { readReviewLink } from "./review-link.js";
 import { createReviewSession } from "./review-session.js";
 import { createRemoveAuthor } from "./remove-author.js";
 import { createAuthoring, downloadFile } from "./author.js";
+import { installModelPack, modelPackStatus, modelRegistry } from "./model-packs.js";
 import {
   maskPixels, operationLabel, recipeChanges, revisionLineage,
   revisionPrefixes, revisionSummary, sameGeometry,
@@ -77,9 +78,13 @@ let nativeFullscreen = false;
 let pixelInspection;
 let exportSession;
 let selectionSession;
+let gradeSession;
+let modelPacksAvailable = false;
+let installedGrade = false;
 const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
 Object.defineProperty(window, "quanta", { value: Object.freeze({ connect: author.connect,
   project: () => !state.reviewLink && !state.reviewLinkError ? storage.project?.manifest.project_id ?? null : null,
+  models: Object.freeze({ install: installPack, status: modelPackStatus }),
 }) });
 const exportFormats = {
   png: { type: "image/png", extension: "png", compression: ["auto", "none", "fast", "balanced", "high"] },
@@ -198,6 +203,7 @@ function renderTop() {
   const editable = local && project?.mode === "managed";
   removeAuthor.checkProject(project);
   if (selectionSession && selectionSession.key !== project?.key) byId("selection-dialog").close();
+  if (gradeSession && gradeSession.key !== project?.key) byId("grade-dialog").close();
   show("project-context", project);
   show("project-mode", !state.review);
   show("leave-review", state.reviewLink?.reviewId);
@@ -208,8 +214,11 @@ function renderTop() {
   show("welcome-archive", !state.reviewLinkError);
   show("edit-copy", local && project && !editable && !project.source.linked && project.source.state === "ready");
   show("download-project", local && project && !project.source.linked && project.source.state === "ready");
+  show("install-model", local && project && modelPacksAvailable);
+  show("welcome-model", local && !project && modelPacksAvailable);
   show("save-project", editable);
   show("show-selection", editable);
+  show("show-grade", editable && installedGrade);
   byId("save-project").disabled = !state.selected || state.selected === project?.manifest.head;
   if (exportSession) {
     if (exportSession.project.key !== project?.key || exportSession.project.mode !== project?.mode) closeExport();
@@ -1987,6 +1996,60 @@ byId("selection-form").addEventListener("submit", (event) => {
   });
 });
 
+const gradeDialog = byId("grade-dialog");
+byId("show-grade").addEventListener("click", () => {
+  if (!installedGrade || state.project?.mode !== "managed" || gradeDialog.open) return;
+  gradeSession = { key: state.project.key, document: state.project.manifest.project_id,
+    revision: state.selected, controller: new AbortController() };
+  const options = [new Option("Entire image", "")];
+  for (const id of Object.keys(state.project.manifest.masks)) options.push(new Option(`Mask ${id.slice(0, 10)}`, id));
+  byId("grade-mask").replaceChildren(...options);
+  byId("grade-mask").value = state.mask ?? "";
+  byId("grade-submit").disabled = false;
+  write("grade-status", "");
+  gradeDialog.showModal();
+});
+gradeDialog.addEventListener("close", () => {
+  gradeSession?.controller.abort();
+  gradeSession = undefined;
+});
+byId("grade-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const session = gradeSession;
+  if (!session || byId("grade-submit").disabled) return;
+  byId("grade-submit").disabled = true;
+  write("grade-status", "Predicting grade…");
+  const id = crypto.randomUUID();
+  try {
+    const { result } = await author.run("grade", {
+      document: session.document, revision: session.revision, id: `grade_${id.slice(0, 8)}`,
+      strength: byId("grade-strength").valueAsNumber, mask: byId("grade-mask").value || null,
+      idempotency_key: id,
+    }, { signal: session.controller.signal });
+    if (gradeSession !== session) return;
+    gradeDialog.close();
+    selectRevision(result.revision.id, false, true);
+    if (!state.sideBySide) toggleComparison();
+    announce("Grade ready to compare.");
+  } catch (error) {
+    if (gradeSession === session && !canceledPicker(error)) write("grade-status", errorMessage(error));
+  } finally {
+    if (gradeSession === session) byId("grade-submit").disabled = false;
+  }
+});
+
+async function installPack(manifest, files) {
+  const result = await installModelPack(manifest, files);
+  await refreshModelStatus();
+  return result;
+}
+
+async function refreshModelStatus() {
+  const status = await modelPackStatus();
+  installedGrade = status.some((pack) => pack.id === "quanta-adaptive-grade" && pack.status === "installed");
+  renderTop();
+}
+
 const openFolder = () => fileAction(() => storage.openFolder());
 byId("open-folder").addEventListener("click", openFolder);
 byId("welcome-open").addEventListener("click", openFolder);
@@ -2009,6 +2072,19 @@ byId("archive-input").addEventListener("change", (event) => {
   const file = event.currentTarget.files[0];
   event.currentTarget.value = "";
   if (file) void fileAction(() => author.importArchive(file));
+});
+for (const id of ["install-model", "welcome-model"]) {
+  byId(id).addEventListener("click", () => byId("model-input").click());
+}
+byId("model-input").addEventListener("change", (event) => {
+  const files = [...event.currentTarget.files];
+  event.currentTarget.value = "";
+  if (!files.length) return;
+  void fileAction(async () => {
+    const manifest = files.find((file) => file.name === "manifest.json");
+    const model = await installPack(manifest, files);
+    announce(`Installed ${model.id} ${model.revision}.`);
+  });
 });
 byId("edit-copy").addEventListener("click", () => fileAction(() => storage.makeEditable()));
 byId("save-project").addEventListener("click", () => fileAction(async () => {
@@ -2238,6 +2314,10 @@ if (!folderSupported) {
 renderPanels();
 window.addEventListener("hashchange", syncReviewLink);
 syncReviewLink();
+modelRegistry().then(({ packs }) => {
+  modelPacksAvailable = packs.length > 0;
+  return refreshModelStatus();
+}).catch(() => {});
 
 fetch("./version.json")
   .then((response) => response.ok ? response.json() : null)

@@ -50,6 +50,11 @@ impl RasterSource for ActiveRasters<'_> {
             .get(digest)
             .map(|raster| RasterCoverage::Bytes(&raster.bytes))
     }
+
+    fn adaptive_grade_lut(&self, digest: &str) -> Option<&[u8]> {
+        self.active.get(digest)?;
+        self.cache.get(digest).map(|asset| asset.bytes.as_slice())
+    }
 }
 
 #[derive(Deserialize)]

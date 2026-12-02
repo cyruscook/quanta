@@ -11,6 +11,7 @@ const MANAGED_RECENT = 'last-opened';
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_ASSET_BYTES = 24_000_000;
+const GRADE_LUT_BYTES = 33 * 33 * 33 * 3 * 4;
 const MAX_PREVIEW_RECEIPT_BYTES = 4096;
 const MAX_PREVIEW_EDGE = 4096;
 const MAX_PREVIEW_PIXELS = 4_000_000;
@@ -123,7 +124,7 @@ function parseJson(text, code, label) {
   }
 }
 
-async function sha256(bytes) {
+export async function sha256(bytes) {
   const checksum = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(checksum), (part) => part.toString(16).padStart(2, '0')).join('');
 }
@@ -335,13 +336,16 @@ async function portableManifest(files, root) {
   const inferenceIndex = catalog.idempotency_index ?? {};
   requireManifest(object(inferenceIndex), 'Invalid inference index.');
   for (const descriptor of Object.values(inferenceIndex)) await readObject(descriptor, 'inference');
+  const gradeLuts = catalog.grade_luts_v1 ?? [];
+  requireManifest(Array.isArray(gradeLuts) && gradeLuts.length <= 128 && gradeLuts.every(digest)
+    && new Set(gradeLuts).size === gradeLuts.length, 'Invalid grade LUT index.');
   const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings, reviews };
   const manifest = validateManifest({ ...fields, revisions });
   const manifestText = `${JSON.stringify(fields).slice(0, -1)},"revisions":{${revisionText.join(',')}}}`;
   if (new TextEncoder().encode(manifestText).byteLength > MAX_MANIFEST_BYTES) {
     fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');
   }
-  return { manifest, manifestText, storage, objects };
+  return { manifest, manifestText, storage, objects, gradeLuts };
 }
 
 async function readSourceFile(file, expected) {
@@ -642,6 +646,14 @@ async function snapshotEntries(files, record, source) {
     await verifyFile(file, kind.digest, 'blob_digest_mismatch', `Dependency blob ${kind.digest} is damaged.`);
     entries.set(path, file);
   }
+  for (const id of record.gradeLuts) {
+    const path = objectPath(id);
+    const file = await files.get(path);
+    if (!file) fail('blob_missing', `Grade LUT ${id} is missing.`);
+    if (file.size !== GRADE_LUT_BYTES) fail('invalid_artifact', 'The grade LUT has an invalid byte count.');
+    await verifyFile(file, id, 'blob_digest_mismatch', `Grade LUT ${id} is damaged.`);
+    entries.set(path, file);
+  }
   return entries;
 }
 
@@ -765,7 +777,7 @@ export class ProjectStorage {
           key: same ? previous.key : `project-${++nextProjectKey}`,
           mode: files.mode,
           name: files.name,
-          publication: { root: raw, objects: record.objects },
+          publication: { root: raw, objects: record.objects, gradeLuts: record.gradeLuts },
           manifest,
           manifestText,
           readerScope: files === this.#files ? previous?.readerScope : Symbol(),
@@ -879,7 +891,7 @@ export class ProjectStorage {
     if (project && (this.#project?.key !== project.key || project.mode !== 'managed')) {
       fail('document_changed', 'The editable project is no longer open.');
     }
-    const { root, objects } = publication;
+    const { root, objects, grade_luts: gradeLuts = {} } = publication;
     const current = project ? JSON.parse(project.publication.root) : null;
     const parsed = parseJson(root, 'invalid_manifest', 'The project manifest');
     requireManifest(parsed.generation === (current?.generation ?? 0) + 1
@@ -901,6 +913,15 @@ export class ProjectStorage {
       requireManifest(raster && coverage.bytes.byteLength === raster.kind.width * raster.kind.height, 'Invalid staged coverage.');
       if (await sha256(coverage.bytes) !== coverage.digest) fail('blob_digest_mismatch', 'The new raster coverage is damaged.');
       staged.set(objectPath(coverage.digest), new Blob([coverage.bytes]));
+    }
+    for (const id of record.gradeLuts) {
+      if (project?.publication.gradeLuts.includes(id)) continue;
+      const encoded = gradeLuts[id];
+      requireManifest(typeof encoded === 'string' && encoded.length === Math.ceil(GRADE_LUT_BYTES / 3) * 4,
+        'The staged grade LUT is missing or truncated.');
+      const bytes = Uint8Array.fromBase64?.(encoded) ?? Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
+      requireManifest(bytes.byteLength === GRADE_LUT_BYTES && await sha256(bytes) === id, 'The staged grade LUT is damaged.');
+      staged.set(objectPath(id), new Blob([bytes]));
     }
     // Immutable objects from the pinned publication already survived a verified read.
     if (project) for (const id of project.publication.objects.keys()) staged.delete(objectPath(id));

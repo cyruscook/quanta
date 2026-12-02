@@ -21,6 +21,9 @@ git archive "$commit" | tar -x -C "$stage/$source_name"
 test -s "$stage/$source_name/skills/quanta/SKILL.md"
 (
   cd "$stage/$source_name"
+  for runtime in web linux-x86_64 macos-arm64; do
+    scripts/stage-model-runtime "$runtime" "packaging/runtime/$runtime"
+  done
   cargo vendor --locked --versioned-dirs vendor > "$stage/cargo-config.toml"
   mkdir -p .cargo
   cp packaging/offline-config.toml .cargo/config.toml
