@@ -48,16 +48,17 @@ fi
   done
 ) | tee "$output/downloads.sha256"
 tar -xzf "$stage/$native.tar.gz" -C "$stage"
-unzip -q "$stage/$pack" -d "$stage"
+pack_dir="$stage/grade-pack"
+mkdir "$pack_dir"
+unzip -q "$stage/$pack" -d "$pack_dir"
 test "$(sed -n 's/^commit=//p' "$stage/$native/BUILDINFO")" = "$commit"
 test "$("$stage/$native/quanta" --version)" = "quanta $version"
-pack_dir="$stage/quanta-adaptive-grade"
-for asset in manifest.json grade.onnx LICENSE; do
+for asset in manifest.json grade.onnx LICENSE README.md; do
   cmp "$pack_dir/$asset" "$stage/$native/offline-packs/quanta-adaptive-grade/$asset"
 done
 mkdir -p "$stage/installed-packs/quanta-adaptive-grade/1"
 cp "$pack_dir"/{manifest.json,grade.onnx} "$stage/installed-packs/quanta-adaptive-grade/1/"
 
 QUANTA_MODEL_PACKS_DIR="$stage/installed-packs" QUANTA_ONNXRUNTIME_LIBRARY="$stage/$native/runtime/$library" \
-  node "$root/tests/viewer/live-grade.mjs" "$tag" "$commit" "$site" "$stage/$native" "$pack_dir" "$output"
+  node "$root/tests/viewer/live-grade.mjs" "$tag" "$commit" "$site" "$stage/$native" "$pack_dir" "$stage/$pack" "$output"
 printf 'Verification report %s\n' "$output/live-grade.json"

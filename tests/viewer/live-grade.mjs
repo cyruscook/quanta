@@ -7,18 +7,20 @@ import { fileURLToPath } from 'node:url';
 import { assertLocalRequests, browserResult, callBrowser, callMcp, launchBrowser, pickFiles, serveViewer, waitManaged } from './local-browser.mjs';
 import { cli, digest, objectPath } from './projects.mjs';
 
-const [tag, commit, site, native, pack, output] = process.argv.slice(2);
+const [tag, commit, site, native, pack, packArchive, output] = process.argv.slice(2);
 assert.ok(output, 'Run scripts/check-live-portable-grade with the release tag and merged commit.');
 const local = site.startsWith('https:') ? null : await serveViewer(site);
 const url = local?.url ?? site;
 const expectedBuild = { version: tag.slice(1), commit, channel: 'release' };
 const packId = 'quanta-adaptive-grade';
 const packUrl = `https://github.com/cyruscook/quanta/releases/download/${tag}/${packId}-1.zip`;
+const gradeStrength = 0.45;
 const source = fileURLToPath(new URL('../fixtures/orientation/portrait-6.jpg', import.meta.url));
 const manifest = join(pack, 'manifest.json');
 const graph = join(pack, 'grade.onnx');
 const manifestBytes = await readFile(manifest);
 const graphBytes = await readFile(graph);
+const archiveDigest = digest(await readFile(packArchive));
 const graphPin = JSON.parse(manifestBytes).assets.find(({ name }) => name === 'grade.onnx');
 assert.equal(graphBytes.length, graphPin.bytes);
 assert.equal(digest(graphBytes), graphPin.sha256);
@@ -77,8 +79,10 @@ try {
   await page.locator('#welcome-download-model').waitFor();
   assert.equal(await page.locator('#welcome-download-model').getAttribute('href'), packUrl);
   assert.equal(await modelStatus(page), 'downloadable');
-  await pickFiles(page, '#welcome-model', [manifest, graph]);
-  await page.locator('#toast').filter({ hasText: `Installed ${packId}` }).waitFor();
+  await pickFiles(page, '#welcome-model', packArchive);
+  await page.locator('#toast').filter({ hasText: `Installed ${packId}` }).waitFor().catch(async error => {
+    throw new Error(`Grade ZIP installation did not complete. ${await page.locator('#notice-message').textContent()}`, { cause: error });
+  });
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.equal(await modelStatus(page), 'installed');
   await pickFiles(page, '#welcome-new', source);
@@ -87,7 +91,7 @@ try {
   const { head } = await browserResult(page, 'describe', { document });
   const baseline = await browserResult(page, 'render', { document, revision: head, ...renderSettings });
   await page.locator('#show-grade').click();
-  await page.locator('#grade-strength').fill('0.85');
+  assert.equal(Number(await page.locator('#grade-strength').inputValue()), gradeStrength);
   const started = performance.now();
   await page.locator('#grade-submit').click();
   await page.locator('#comparison-photo-a canvas').waitFor();
@@ -99,6 +103,7 @@ try {
   const revision = await candidate.getAttribute('data-revision');
   const details = await browserResult(page, 'describe', { document, revision });
   assert.equal(details.head, head);
+  assert.equal(details.revision.recipe.operations.find(({ type }) => type === 'adaptive_grade').params.strength, gradeStrength);
   const receipt = Object.values(details.inferences).find(({ metadata }) => metadata.candidate === revision).metadata;
   assert.equal(receipt.pack_manifest_sha256, digest(manifestBytes));
   assert.equal(receipt.runtime, 'onnxruntime-web-wasm-1.23.2');
@@ -106,8 +111,17 @@ try {
   assert.notEqual(authored.pixel_digest, baseline.pixel_digest);
   await page.locator('#save-project').click();
   await page.locator('#save-project:disabled').waitFor();
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const removal = indexedDB.deleteDatabase('quanta-models');
+    removal.onsuccess = resolve;
+    removal.onerror = () => reject(removal.error);
+    removal.onblocked = () => reject(new Error('The browser did not release its model cache'));
+  }));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitManaged(page);
+  assert.equal(await modelStatus(page), 'downloadable');
+  const missing = await callBrowser(page, 'grade', { document, revision: head, id: 'missing_pack' });
+  assert.equal(missing.error.code, 'model_unavailable');
   assert.equal((await browserResult(page, 'describe', { document })).head, revision);
   const browserPng = await exportBrowser(page, document, revision);
   const arriving = page.waitForEvent('download');
@@ -130,9 +144,12 @@ try {
 
   const nativeProject = join(temp, 'native-authored.quanta');
   const opened = cli(quanta, 'open', { document: nativeProject, source }, replayEnv);
-  const nativeRequest = { document: nativeProject, revision: opened.head, id: 'native_grade', strength: 0.85 };
+  const nativeRequest = { document: nativeProject, revision: opened.head, id: 'native_grade' };
   const nativeGrade = cli(quanta, 'grade', nativeRequest, nativeEnv);
   const mcpGrade = await callMcp(mcp, 'grade', { ...nativeRequest, id: 'mcp_grade' }, nativeEnv);
+  for (const { revision } of [nativeGrade, mcpGrade]) {
+    assert.equal(revision.recipe.operations.find(({ type }) => type === 'adaptive_grade').params.strength, gradeStrength);
+  }
   assert.equal(nativeGrade.inference.lut_sha256, mcpGrade.inference.lut_sha256);
   assert.equal(nativeGrade.inference.input_sha256, receipt.input_sha256);
   const nativeLut = await readFile(join(nativeProject, objectPath(nativeGrade.inference.lut_sha256)));
@@ -174,8 +191,9 @@ try {
   const evidence = {
     result: 'pass', mode: local ? 'local-preflight' : 'published-pages', url, build,
     browser: { engine, version: browser.version() }, localGetRequests: requests.length,
-    pack: { url: packUrl, manifest: digest(manifestBytes), graph: graphPin.sha256, bytes: graphBytes.length },
-    browserToNative: { revision, pixels: authored.pixel_digest, png: browserPng, lut: receipt.lut_sha256, gradeAndCompareMs },
+    pack: { url: packUrl, zipSha256: archiveDigest, manifest: digest(manifestBytes), graph: graphPin.sha256, bytes: graphBytes.length },
+    browserToNative: { revision, pixels: authored.pixel_digest, png: browserPng, lut: receipt.lut_sha256,
+      defaultStrength: gradeStrength, gradeAndCompareMs, offlineReplayAfterPackRemoval: true },
     nativeToBrowser: { revision: nativeRevision, pixels: nativePixels, lut: nativeGrade.inference.lut_sha256,
       freshLutMaxAbs, editedRevision: edited.id, editedPng },
   };
