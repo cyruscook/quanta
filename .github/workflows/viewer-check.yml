@@ -61,9 +61,18 @@ jobs:
             QUANTA_MCP_APP_BROWSER="$browser" scripts/check-mcp-app target/release/quanta-mcp
           done
       - name: Smoke test under the GitHub Pages project path
+        id: smoke
         env:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
         run: scripts/check-viewer-browser dist/viewer target/release/quanta
+      - name: Upload browser smoke test diagnostics
+        if: failure() && steps.smoke.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-viewer-diagnostics-${{ github.run_attempt }}
+          path: target/qualification/viewer/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Package the tested viewer for the draft release
         if: github.ref_type == 'tag'
         run: |

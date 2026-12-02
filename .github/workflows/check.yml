@@ -21,10 +21,6 @@ jobs:
     needs: viewer-build
     uses: ./.github/workflows/viewer-check.yml
 
-  safari-viewer:
-    needs: viewer-build
-    uses: ./.github/workflows/safari-viewer.yml
-
   windows-viewer:
     needs: viewer-build
     uses: ./.github/workflows/windows-viewer.yml
@@ -65,7 +61,7 @@ jobs:
 
   release-assets:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [reference, viewer, safari-viewer, windows-viewer]
+    needs: [reference, viewer, apple-silicon, windows-viewer]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -104,6 +100,7 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" "$pack" "$pack.sha256" --clobber
 
   apple-silicon:
+    needs: viewer-build
     runs-on: macos-15
     timeout-minutes: 55
     steps:
@@ -115,10 +112,32 @@ jobs:
           test "$(uname -m)" = arm64
           cargo build --workspace --locked
           cargo test --workspace --locked
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hosted-qualification-viewer
+          path: dist/viewer
+      - name: Verify the candidate viewer commit
+        run: python3 -c 'import json, os; assert json.load(open("dist/viewer/version.json"))["commit"] == os.environ["GITHUB_SHA"]'
+      - name: Review snapshots and qualify offline grading and authoring
+        timeout-minutes: 15
+        run: |
+          sudo safaridriver --enable
+          python3 tests/viewer/safari.py
+          {
+            echo '### Hosted Apple Silicon Safari authoring'
+            echo '```json'
+            cat target/qualification/hosted-safari.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hosted-viewer-safari
+          path: target/qualification/hosted-safari.json
+          if-no-files-found: error
 
   apple-silicon-assets:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [release-assets, apple-silicon]
+    needs: release-assets
     runs-on: macos-15
     timeout-minutes: 55
     permissions:
