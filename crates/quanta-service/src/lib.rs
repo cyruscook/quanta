@@ -1,26 +1,44 @@
+#[cfg(feature = "native")]
 mod action_cache;
+#[cfg(feature = "native")]
 mod artifacts;
 mod command;
+#[cfg(feature = "native")]
 mod compare;
 mod discover;
+#[cfg(feature = "native")]
 mod evaluation;
+#[cfg(feature = "native")]
 mod export;
+pub mod grade;
+#[cfg(feature = "native")]
+mod grade_native;
+#[cfg(feature = "native")]
 mod neutral_patch;
 mod requests;
 mod results;
 mod retouch;
+#[cfg(feature = "native")]
 mod review_link;
+#[cfg(feature = "native")]
 mod review_wait;
+#[cfg(feature = "native")]
 mod schedule;
+#[cfg(feature = "native")]
 mod segment;
+#[cfg(feature = "native")]
 mod trace;
+
+pub mod portable;
 
 pub use command::Command;
 pub use quanta_core::{Error, Result};
 pub use requests::*;
 pub use results::*;
+#[cfg(feature = "native")]
 pub use review_wait::{ReviewWaitRequest, ReviewWaitResult};
 
+#[cfg(feature = "native")]
 use std::{
     fs,
     io::Read,
@@ -28,15 +46,21 @@ use std::{
     sync::Arc,
 };
 
-use quanta_core::{
-    Edit, Frame, MaskKind, Node, Recipe, Revision, Source, SourceIdentity,
-    available_operations_for_renderer, operation_schema_for_renderer, sha256,
-};
+#[cfg(feature = "native")]
+use quanta_core::{Frame, MaskKind, Revision, sha256};
+#[cfg(feature = "native")]
 use quanta_render::{MeasureStage, OutputProfile, RenderSpec, create_mask};
+#[cfg(feature = "native")]
 use quanta_store::{Manifest, SourceStorage, Store};
-use serde::{Serialize, de::DeserializeOwned};
+#[cfg(feature = "native")]
 use serde_json::Value;
 
+#[cfg(feature = "native")]
+use portable::{
+    parse_request as parse, record_frame, source_mode, source_profile_digests, to_json,
+};
+
+#[cfg(feature = "native")]
 #[derive(Clone, Debug, Default)]
 pub struct Service {
     engine: Arc<evaluation::Engine>,
@@ -45,6 +69,7 @@ pub struct Service {
     linked_source: Option<PathBuf>,
 }
 
+#[cfg(feature = "native")]
 impl Service {
     pub fn new() -> Self {
         Self::default()
@@ -123,6 +148,7 @@ impl Service {
             Command::Apply => to_json(self.apply_with_warnings(parse(body)?)?),
             Command::Mask => to_json(self.mask(parse(body)?)?),
             Command::Segment => to_json(self.segment(parse(body)?)?),
+            Command::Grade => to_json(self.grade(parse(body)?)?),
             Command::Render => to_json(self.render(parse(body)?)?),
             Command::Measure => to_json(self.measure(parse(body)?)?),
             Command::NeutralPatch => to_json(self.neutral_patch(parse(body)?)?),
@@ -223,35 +249,8 @@ impl Service {
                     request.plane,
                     request.interpretation.as_deref(),
                 )?;
-                let identity = SourceIdentity {
-                    digest: source_digest,
-                    plane: decoded.info.plane,
-                    interpretation: decoded.info.interpretation.clone(),
-                };
-                let mut recipe = Recipe::new(identity.clone());
-                recipe
-                    .dependencies
-                    .extend(source_profile_digests(&decoded.info).map(str::to_owned));
-                if matches!(
-                    &decoded.pixels,
-                    quanta_io::DecodedPixels::Raw(plane) if matches!(plane.layout, quanta_io::RawLayout::Bayer(_))
-                ) {
-                    recipe = recipe.patch(&[Edit::Insert {
-                        node: Node {
-                            id: "bayer_demosaic".into(),
-                            kind: "demosaic".into(),
-                            version: 1,
-                            params: Default::default(),
-                            mask: None,
-                        },
-                        after: None,
-                    }])?;
-                }
-                let source = Source {
-                    identity,
-                    interpretation_override: request.interpretation,
-                    metadata: to_json(&decoded.info)?,
-                };
+                let (source, recipe) =
+                    portable::initial_recipe(source_digest, &decoded.info, request.interpretation)?;
                 let storage = match request.source_mode {
                     SourceMode::Managed => SourceStorage::Managed {
                         byte_length: Some(bytes.len() as u64),
@@ -266,7 +265,19 @@ impl Service {
             }
             Err(error) => return Err(error),
         };
-        describe_store(&store, manifest, None, None)
+        let (models, model_discovery_error) = segment::discover_models();
+        portable::describe(
+            manifest,
+            DescribeRequest {
+                document: store.root().to_path_buf(),
+                revision: None,
+                operation: None,
+                version: None,
+            },
+            models,
+            model_discovery_error,
+            quanta_io::codec_support(),
+        )
     }
 
     pub fn verify(&self, request: VerifyRequest) -> Result<VerifyResult> {
@@ -307,18 +318,19 @@ impl Service {
 
     pub fn describe(&self, request: DescribeRequest) -> Result<DescribeResult> {
         let (store, manifest) = Store::open_snapshot(&request.document)?;
-        let operation = match request.operation.as_deref() {
-            Some(kind) => Some((kind, request.version.unwrap_or(1))),
-            None if request.version.is_some() => {
-                return Err(Error::new(
-                    "invalid_request",
-                    "An operation type is required with a version",
-                )
-                .field("operation"));
-            }
-            None => None,
-        };
-        describe_store(&store, manifest, request.revision.as_deref(), operation)
+        let (models, model_discovery_error) = segment::discover_models();
+        let mut described = portable::describe(
+            manifest,
+            DescribeRequest {
+                document: store.root().to_path_buf(),
+                ..request
+            },
+            models,
+            model_discovery_error,
+            quanta_io::codec_support(),
+        )?;
+        described.model_packs = vec![grade_native::grade_availability()];
+        Ok(described)
     }
 
     pub fn apply(&self, request: ApplyRequest) -> Result<RevisionResult> {
@@ -332,15 +344,10 @@ impl Service {
     pub fn apply_with_warnings(&self, request: ApplyRequest) -> Result<ApplyResult> {
         let (store, manifest) = self.open_snapshot(&request.document)?;
         store.verify_source_from(&manifest)?;
-        let recipe = &manifest.revision(&request.base_revision)?.recipe;
-        recipe.require_renderer()?;
         let mut edits = request.edits;
-        retouch::resolve_edit_frames(&manifest, &request.base_revision, &mut edits)?;
+        portable::prepare_edits(&manifest, &request.base_revision, &mut edits)?;
         let (revision, warnings) =
-            store.apply_checked_with(&request.base_revision, &edits, |manifest, recipe| {
-                quanta_render::validate_geometry(recipe)?;
-                Ok(retouch::clone_grade_warnings(manifest, recipe))
-            })?;
+            store.apply_checked_with(&request.base_revision, &edits, portable::check_candidate)?;
         Ok(ApplyResult {
             document: store.root().to_path_buf(),
             revision,
@@ -511,6 +518,7 @@ impl Service {
     }
 }
 
+#[cfg(feature = "native")]
 fn measure_frame_error(id: &str) -> Error {
     Error::new(
         "frame_mismatch",
@@ -520,6 +528,7 @@ fn measure_frame_error(id: &str) -> Error {
     .detail("frame", id)
 }
 
+#[cfg(feature = "native")]
 fn render_targets(targets: Option<&[RenderTarget]>) -> Result<(bool, bool)> {
     let Some(targets) = targets else {
         return Ok((true, true));
@@ -543,33 +552,13 @@ fn render_targets(targets: Option<&[RenderTarget]>) -> Result<(bool, bool)> {
     ))
 }
 
-fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
-    serde_path_to_error::deserialize(value).map_err(|error| {
-        let path = error.path().to_string();
-        let message = error.inner().to_string();
-        let field = if path == "." {
-            message
-                .strip_prefix("missing field `")
-                .or_else(|| message.strip_prefix("unknown field `"))
-                .and_then(|message| message.split('`').next())
-                .unwrap_or("request")
-        } else {
-            &path
-        };
-        Error::new("invalid_request", &message).field(field)
-    })
-}
-
-fn to_json(value: impl Serialize) -> Result<Value> {
-    serde_json::to_value(value)
-        .map_err(|error| Error::new("serialization_error", error.to_string()))
-}
-
+#[cfg(feature = "native")]
 fn canonical_source(path: &Path) -> Result<PathBuf> {
     path.canonicalize()
         .map_err(|error| source_io_error(error, path))
 }
 
+#[cfg(feature = "native")]
 fn open_interpretation_error(field: &str) -> Error {
     Error::new(
         "invalid_request",
@@ -578,6 +567,7 @@ fn open_interpretation_error(field: &str) -> Error {
     .field(field)
 }
 
+#[cfg(feature = "native")]
 fn require_source_outside_managed_paths(document: &Path, path: &Path) -> Result<()> {
     if is_managed_path(document, path) {
         return Err(Error::new(
@@ -590,6 +580,7 @@ fn require_source_outside_managed_paths(document: &Path, path: &Path) -> Result<
     Ok(())
 }
 
+#[cfg(feature = "native")]
 fn is_managed_path(document: &Path, path: &Path) -> bool {
     path.strip_prefix(document)
         .ok()
@@ -615,6 +606,7 @@ fn is_managed_path(document: &Path, path: &Path) -> bool {
         })
 }
 
+#[cfg(feature = "native")]
 fn read_source(path: &Path) -> Result<Vec<u8>> {
     const MAX_IMPORT_BYTES: u64 = isize::MAX as u64;
     let mut options = fs::OpenOptions::new();
@@ -664,6 +656,7 @@ fn read_source(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(feature = "native")]
 fn source_io_error(error: std::io::Error, path: &Path) -> Error {
     let code = if error.kind() == std::io::ErrorKind::NotFound {
         "source_not_found"
@@ -675,77 +668,7 @@ fn source_io_error(error: std::io::Error, path: &Path) -> Error {
         .detail("path", path.display().to_string())
 }
 
-fn source_profile_digests(info: &quanta_io::ImageInfo) -> impl Iterator<Item = &str> {
-    info.icc_digest
-        .as_deref()
-        .into_iter()
-        .chain(info.raw.as_ref().map(|raw| raw.profile_digest.as_str()))
-}
-
-fn source_mode(storage: &SourceStorage) -> SourceMode {
-    match storage {
-        SourceStorage::Managed { .. } => SourceMode::Managed,
-        SourceStorage::Linked { .. } => SourceMode::Linked,
-    }
-}
-
-fn describe_store(
-    store: &Store,
-    manifest: Manifest,
-    revision: Option<&str>,
-    operation: Option<(&str, u32)>,
-) -> Result<DescribeResult> {
-    let revision = manifest
-        .revision(revision.unwrap_or(&manifest.head))?
-        .clone();
-    let renderer = revision.recipe.renderer_version.as_str();
-    let builtin = revision.recipe.renderer_available();
-    let operations = if builtin {
-        available_operations_for_renderer(manifest.source.identity.interpretation.domain, renderer)?
-            .into_iter()
-            .filter(|schema| {
-                schema.kind != "demosaic"
-                    || manifest.source.metadata["raw"]["layout"]["bayer"].is_array()
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let operation = operation
-        .map(|(kind, version)| operation_schema_for_renderer(kind, version, renderer))
-        .transpose()?;
-    let (models, model_discovery_error) = segment::discover_models();
-    let resolved_plan = revision
-        .recipe
-        .renderer_available()
-        .then(|| manifest.resolve_plan(&revision.recipe))
-        .transpose()?;
-    Ok(DescribeResult {
-        document: store.root().to_path_buf(),
-        manifest_version: manifest.version,
-        operations,
-        renderer_version: revision.recipe.renderer_version.clone(),
-        renderer_available: builtin,
-        resolved_plan,
-        revision,
-        source_mode: source_mode(&manifest.source_storage),
-        linked_locator: match manifest.source_storage {
-            SourceStorage::Linked { locator } => Some(locator),
-            SourceStorage::Managed { .. } => None,
-        },
-        source: manifest.source,
-        head: manifest.head,
-        revisions: manifest.revisions,
-        masks: manifest.masks,
-        inferences: manifest.inferences,
-        operation,
-        models,
-        model_discovery_error,
-        codec_support: quanta_io::codec_support(),
-        lens_calibrations: quanta_core::available_lens_calibrations(),
-    })
-}
-
+#[cfg(feature = "native")]
 fn revision_result(store: &Store, revision: Revision) -> RevisionResult {
     RevisionResult {
         document: store.root().to_path_buf(),
@@ -753,6 +676,7 @@ fn revision_result(store: &Store, revision: Revision) -> RevisionResult {
     }
 }
 
+#[cfg(feature = "native")]
 fn persist_frame(
     store: &Store,
     manifest: &Manifest,
@@ -767,28 +691,7 @@ fn persist_frame(
     store.transact(|manifest| record_frame(manifest, frame, settings))
 }
 
-fn record_frame(manifest: &mut Manifest, frame: &Frame, settings: &RenderSpec) -> Result<()> {
-    manifest.revision(&frame.revision)?;
-    if let Some(existing) = manifest.frames.get(&frame.id) {
-        if existing != frame {
-            return Err(Error::new(
-                "frame_mismatch",
-                "Frame identity conflicts with a retained frame",
-            )
-            .field("frame")
-            .detail("frame", frame.id.as_str()));
-        }
-    } else {
-        manifest.frames.insert(frame.id.clone(), frame.clone());
-    }
-    if !manifest.frame_settings.contains_key(&frame.id) {
-        manifest
-            .frame_settings
-            .insert(frame.id.clone(), to_json(settings)?);
-    }
-    Ok(())
-}
-
+#[cfg(feature = "native")]
 fn validate_mask_geometry(manifest: &Manifest, frame: &Frame, kind: &MaskKind) -> Result<()> {
     for (role, id) in kind.child_masks() {
         let field = format!("geometry.{role}");

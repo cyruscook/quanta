@@ -103,6 +103,7 @@ pub enum PhotographicIntent {
     CorrectLocalColorCast,
     DodgeAndBurn,
     RefineDetail,
+    AdaptivePhotographicGrade,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
@@ -249,7 +250,8 @@ pub struct LabelRequest {
     pub label: String,
 }
 
-#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "native", derive(JsonSchema))]
 pub struct ExportRequest {
     pub document: PathBuf,
     pub revision: String,

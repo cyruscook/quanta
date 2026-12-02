@@ -169,7 +169,9 @@ async function watch(context, url) {
       // Edge opens its internal downloads UI after a successful image export.
       if (new URL(request.url).protocol === 'edge:') continue;
       assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
-      assert.match(request.url.slice(url.length), /^(?:|(?:wasm\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
+      const address = new URL(request.url);
+      assert.match(address.pathname.slice(new URL(url).pathname.length), /^(?:|(?:wasm\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
+      if (address.search) assert.match(address.search, /^\?(?:probe|build=[0-9a-f]{40})$/);
     }
     assert.deepEqual(errors, []);
     assert.ok(requests.some(request => request.url.endsWith('.wasm')), 'The static WASM asset must load');

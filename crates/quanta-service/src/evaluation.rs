@@ -87,6 +87,14 @@ impl Engine {
         self.budget.reserve_import(cancellation)
     }
 
+    pub(crate) fn reserve_model<'a>(
+        &'a self,
+        bytes: u64,
+        cancellation: &Cancellation,
+    ) -> Result<Reservation<'a>> {
+        self.budget.reserve(bytes, cancellation)
+    }
+
     pub(crate) fn decode(
         &self,
         bytes: &[u8],
@@ -121,18 +129,27 @@ impl Engine {
     }
 }
 
-struct VerifiedRasters(BTreeMap<String, Vec<u8>>);
+struct VerifiedRasters<'a> {
+    coverage: BTreeMap<String, Vec<u8>>,
+    manifest: &'a Manifest,
+}
 
-impl RasterSource for VerifiedRasters {
+impl RasterSource for VerifiedRasters<'_> {
     fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>> {
-        self.0.get(digest).map(|bytes| RasterCoverage::Bytes(bytes))
+        self.coverage
+            .get(digest)
+            .map(|bytes| RasterCoverage::Bytes(bytes))
+    }
+
+    fn adaptive_grade_lut(&self, digest: &str) -> Option<&[u8]> {
+        self.manifest.grade_lut(digest)
     }
 }
 
 pub(crate) struct Evaluation<'a> {
     service: &'a Service,
     manifest: &'a Manifest,
-    rasters: VerifiedRasters,
+    rasters: VerifiedRasters<'a>,
     recipes: BTreeMap<String, Recipe>,
     source: Vec<u8>,
     decoded: OnceCell<Result<Arc<DecodedImage>>>,
@@ -230,7 +247,10 @@ impl Service {
         Ok(Evaluation {
             service: self,
             manifest,
-            rasters: VerifiedRasters(raster_bytes),
+            rasters: VerifiedRasters {
+                coverage: raster_bytes,
+                manifest,
+            },
             recipes: dependencies.recipes,
             source,
             decoded: OnceCell::new(),

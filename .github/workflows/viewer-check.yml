@@ -37,17 +37,17 @@ jobs:
             export QUANTA_VIEWER_TAG="$GITHUB_REF_NAME"
           fi
           scripts/build-viewer
-          cargo build --release --locked -p quanta-cli
+          cargo build --release --locked -p quanta-cli -p quanta-mcp
       - name: Verify project storage and worker behavior
         run: node --test tests/viewer/*.test.mjs
       - name: Smoke test under the GitHub Pages project path
         env:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
         run: scripts/check-viewer-browser dist/viewer target/release/quanta
-      - name: Upload the viewer for native Safari tests
+      - name: Upload the tested viewer for hosted browser qualification
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: safari-viewer
+          name: hosted-qualification-viewer
           path: dist/viewer
           if-no-files-found: error
       - name: Package the tested viewer for the draft release

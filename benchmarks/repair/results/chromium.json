@@ -1,0 +1,26 @@
+{
+  "chromium": "156.0.8078.79",
+  "onnxruntimeWeb": "1.24.3",
+  "threads": 1,
+  "unexpectedRequests": [],
+  "results": [
+    {
+      "fixture": "jetty_scratch-256",
+      "initMs": 9631.399999999907,
+      "firstMs": 8976,
+      "repeatMs": 8174.199999999953,
+      "maxAbs": 5.364418029785156e-7,
+      "maxRoundedCodeDifference": 0,
+      "tiles": null
+    },
+    {
+      "fixture": "jetty_scratch-512",
+      "initMs": 6559.900000000023,
+      "firstMs": 14107.599999999977,
+      "repeatMs": 17985.29999999993,
+      "maxAbs": 2.980232238769531e-7,
+      "maxRoundedCodeDifference": 0,
+      "tiles": null
+    }
+  ]
+}

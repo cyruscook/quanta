@@ -1,8 +1,12 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use quanta_core::{Edit, Error, Frame, Mask, OperationSchema, ResolvedPlan, Revision, Source};
+#[cfg(feature = "native")]
 use quanta_io::ExportReceipt;
-use quanta_ml::Model;
+#[cfg(feature = "native")]
+pub type DescribeModel = quanta_ml::Model;
+#[cfg(not(feature = "native"))]
+pub type DescribeModel = Value;
 use quanta_render::{Comparison, ExecutionGraph, Measurement, PhysicalPlan, RenderSettings};
 use quanta_store::{InferenceRecord, Review, ReviewRecord};
 use schemars::JsonSchema;
@@ -66,7 +70,9 @@ pub struct DescribeResult {
     pub operations: Vec<OperationSchema>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation: Option<OperationSchema>,
-    pub models: Vec<Model>,
+    pub models: Vec<DescribeModel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_packs: Vec<crate::grade::GradePackAvailability>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_discovery_error: Option<quanta_core::Error>,
     pub codec_support: Value,
@@ -81,6 +87,7 @@ pub struct DocumentSnapshotResult {
     pub source_mode: SourceMode,
 }
 
+#[cfg(feature = "native")]
 #[derive(Debug, JsonSchema, Serialize)]
 pub struct VerifyResult {
     pub document: PathBuf,
@@ -259,6 +266,7 @@ pub struct AlignedPreviews {
     pub right: PreviewArtifact,
 }
 
+#[cfg(feature = "native")]
 #[derive(Debug, JsonSchema, Serialize)]
 pub struct ExportResult {
     pub document: PathBuf,

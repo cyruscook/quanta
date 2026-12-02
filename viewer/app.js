@@ -3,6 +3,7 @@ import { RenderClient, drawFrame } from "./render-client.js";
 import { readReviewLink } from "./review-link.js";
 import { createReviewSession } from "./review-session.js";
 import { createRemoveAuthor } from "./remove-author.js";
+import { createAuthoring, downloadFile } from "./author.js";
 import {
   maskPixels, operationLabel, recipeChanges, revisionLineage,
   revisionPrefixes, revisionSummary, sameGeometry,
@@ -75,6 +76,11 @@ let railGeneration;
 let nativeFullscreen = false;
 let pixelInspection;
 let exportSession;
+let selectionSession;
+const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
+Object.defineProperty(window, "quanta", { value: Object.freeze({ connect: author.connect,
+  project: () => !state.reviewLink && !state.reviewLinkError ? storage.project?.manifest.project_id ?? null : null,
+}) });
 const exportFormats = {
   png: { type: "image/png", extension: "png", compression: ["auto", "none", "fast", "balanced", "high"] },
   jpeg: { type: "image/jpeg", extension: "jpg", compression: ["auto"] },
@@ -188,18 +194,29 @@ function renderNotice() {
 
 function renderTop() {
   const project = state.project;
+  const local = !state.reviewLink && !state.reviewLinkError;
+  const editable = local && project?.mode === "managed";
   removeAuthor.checkProject(project);
+  if (selectionSession && selectionSession.key !== project?.key) byId("selection-dialog").close();
   show("project-context", project);
   show("project-mode", !state.review);
   show("leave-review", state.reviewLink?.reviewId);
   show("show-help", !state.reviewLink?.reviewId);
   show("show-export", project && state.selected && !state.review);
+  show("new-project", project && local);
+  show("welcome-new", local);
+  show("welcome-archive", !state.reviewLinkError);
+  show("edit-copy", local && project && !editable && !project.source.linked && project.source.state === "ready");
+  show("download-project", local && project && !project.source.linked && project.source.state === "ready");
+  show("save-project", editable);
+  show("show-selection", editable);
+  byId("save-project").disabled = !state.selected || state.selected === project?.manifest.head;
   if (exportSession) {
     if (exportSession.project.key !== project?.key || exportSession.project.mode !== project?.mode) closeExport();
     else refreshExportProject(project);
   }
   show("open-folder", project && folderSupported && !state.review);
-  show("import-snapshot", project && project.mode === "live" && !state.review);
+  show("import-snapshot", project && project.mode !== "snapshot" && !state.review);
   show("refresh", (project && (!state.review || ["permission", "stale"].includes(state.storageStatus.state)))
     || (state.linkedTargetMissing && storage.project?.mode === "live"));
   show("welcome", !project);
@@ -210,17 +227,17 @@ function renderTop() {
   if (project) {
     write("project-name", project.name);
     byId("project-name").title = project.name;
-    write("project-mode", project.mode === "live" ? "Live folder" : "Snapshot");
-    write("refresh", project.mode === "live" ? "Refresh" : "Reimport");
+    write("project-mode", project.mode === "live" ? "Live folder" : editable ? "Browser project" : "Snapshot");
+    write("refresh", project.mode === "snapshot" ? "Reimport" : "Refresh");
   } else {
     write("refresh", "Refresh");
     write("welcome-title", state.reviewLinkError ? "Review link unavailable"
       : state.reviewLink?.reviewId ? "Open your photo review"
-      : state.reviewLink ? "Open linked project" : "Review a photograph");
+      : state.reviewLink ? "Open linked project" : "Edit a photograph");
     write("welcome-description", state.reviewLinkError ? "Ask your agent for a new review link."
       : state.reviewLink ? (folderSupported ? `Choose ${state.reviewLink.name} or import its snapshot.`
         : `Import a snapshot of ${state.reviewLink.name}.`)
-      : "Open a local .quanta project to compare the saved photograph with its retained revisions.");
+      : "Import a photograph to start editing, or open a Quanta project to review its revisions.");
   }
   renderNotice();
 }
@@ -385,7 +402,10 @@ function syncReviewLink() {
   state.selectLinkedRevision = Boolean(state.reviewLink);
   storage.setReviewTarget(state.reviewLink);
   useProject(storage.project, storage.status);
-  if (!state.reviewLinkError && !state.project) void fileAction(() => storage.restoreFolder());
+  if (!state.reviewLinkError && !state.project) void fileAction(async () => {
+    if (!state.reviewLink && await storage.restoreManaged()) return;
+    await storage.restoreFolder();
+  });
 }
 
 function placeholder(message) {
@@ -638,6 +658,7 @@ function selectRevision(id, focus = false, reveal = false) {
     state.selected = id;
     state.baseline = parent;
     state.side = "b";
+    byId("save-project").disabled = id === state.project.manifest.head;
     hideMask();
     renderReviewControls();
     renderInspector();
@@ -1595,7 +1616,10 @@ function browserExportIssue(project, revision) {
   const version = manifest.revisions[revision]?.recipe.renderer_version;
   if (!version) return "This revision is no longer retained in the open project.";
   if (!["1.0.0", "2.0.0"].includes(version)) return `This revision requires Quanta renderer ${version} for export.`;
-  if (!/^image-.*\/(zune-jpeg|png)-/.test(decoder)) return "Export for this source format requires the Quanta CLI.";
+  const { format } = manifest.source.metadata ?? {};
+  const photoDecoder = /^image-.*\/(zune-jpeg|png)-/.test(decoder) || decoder.startsWith("tiff-");
+  const rawDecoder = decoder.startsWith("rawler-") && ["cr2", "dng"].includes(format);
+  if (!photoDecoder && !rawDecoder) return "Export for this source format requires the Quanta CLI.";
   if (width * height > 24_000_000) return "The original exceeds the browser's 24 megapixel source limit.";
   if (source.error) return source.error.message;
   return "";
@@ -1802,9 +1826,201 @@ async function copyExport() {
   }
 }
 
+function paintSelection(session) {
+  if (!session?.image || selectionSession !== session) return;
+  const canvas = byId("selection-canvas");
+  drawFrame(canvas, session.maskImage ?? session.image);
+  const stage = canvas.parentElement;
+  const scale = Math.min(stage.clientWidth / canvas.width, stage.clientHeight / canvas.height);
+  if (!Number.isFinite(scale) || scale <= 0) return;
+  canvas.style.width = `${canvas.width * scale}px`;
+  canvas.style.height = `${canvas.height * scale}px`;
+  const context = canvas.getContext("2d");
+  for (const { point: [x, y], include } of session.points) {
+    context.beginPath();
+    context.arc(x, y, 5 / scale, 0, Math.PI * 2);
+    context.fillStyle = include ? "#53eab5" : "#ff826b";
+    context.fill();
+    context.lineWidth = 2 / scale;
+    context.strokeStyle = "#181818";
+    context.stroke();
+  }
+  if (session.showCursor) {
+    const [x, y] = session.cursor;
+    context.strokeStyle = "white";
+    context.lineWidth = 2 / scale;
+    context.strokeRect(x - 5 / scale, y - 5 / scale, 10 / scale, 10 / scale);
+  }
+}
+
+function updateSelection(session) {
+  if (selectionSession !== session) return;
+  byId("selection-preview").disabled = session.busy || !session.points.some(({ include }) => include);
+  byId("selection-undo").disabled = session.busy || !session.points.length;
+  byId("selection-apply").disabled = session.busy || !session.mask;
+  paintSelection(session);
+}
+
+async function selectionAction(session, action) {
+  if (!session || session.busy) return;
+  session.busy = true;
+  updateSelection(session);
+  try {
+    await action({ signal: session.controller.signal });
+  } catch (error) {
+    if (selectionSession === session && !canceledPicker(error)) write("selection-status", errorMessage(error));
+  } finally {
+    session.busy = false;
+    updateSelection(session);
+  }
+}
+
+const selectionDialog = byId("selection-dialog");
+const selectionCanvas = byId("selection-canvas");
+new ResizeObserver(() => { if (selectionDialog.open) paintSelection(selectionSession); }).observe(selectionCanvas.parentElement);
+byId("show-selection").addEventListener("click", () => {
+  if (selectionDialog.open || !state.selected || state.project?.mode !== "managed") return;
+  const session = {
+    key: state.project.key, document: state.project.manifest.project_id, revision: state.selected,
+    points: [], controller: new AbortController(),
+  };
+  selectionSession = session;
+  selectionCanvas.hidden = true;
+  byId("selection-mode").value = "include";
+  write("selection-status", "Preparing the photograph…");
+  selectionDialog.showModal();
+  void selectionAction(session, async (options) => {
+    const { width, height } = await renderer.exportDimensions(session.revision, options);
+    session.settings = { long_edge: Math.min(640, Math.max(width, height)) };
+    const { result } = await author.run("render", {
+      document: session.document, revision: session.revision, targets: ["receipt"], ...session.settings,
+    }, options);
+    const image = await renderer.render(session.revision, session.settings, options);
+    if (selectionSession !== session) return;
+    if (image.receipt.frame.id !== result.frame.id) throw new Error("The point selection frame changed.");
+    session.frame = result.frame.id;
+    session.image = image;
+    session.cursor = [image.width / 2, image.height / 2];
+    selectionCanvas.hidden = false;
+    write("selection-status", "");
+  });
+});
+selectionDialog.addEventListener("close", () => {
+  selectionSession?.controller.abort();
+  selectionSession = undefined;
+});
+
+function pointsChanged(session) {
+  session.maskImage = undefined;
+  session.mask = undefined;
+  write("selection-status", `${session.points.length} selection ${session.points.length === 1 ? "point" : "points"}`);
+  updateSelection(session);
+}
+
+function addSelectionPoint(session) {
+  if (session.points.length >= 64) return;
+  session.points.push({ point: session.cursor.slice(), include: byId("selection-mode").value === "include" });
+  pointsChanged(session);
+}
+
+selectionCanvas.addEventListener("click", (event) => {
+  const session = selectionSession;
+  if (!session?.image || session.busy) return;
+  const bounds = selectionCanvas.getBoundingClientRect();
+  session.showCursor = false;
+  session.cursor = [Math.max(0, Math.min(session.image.width - 1, (event.clientX - bounds.left) * session.image.width / bounds.width)),
+    Math.max(0, Math.min(session.image.height - 1, (event.clientY - bounds.top) * session.image.height / bounds.height))];
+  addSelectionPoint(session);
+});
+selectionCanvas.addEventListener("keydown", (event) => {
+  const session = selectionSession;
+  if (!session?.image || session.busy) return;
+  if (Object.hasOwn(panKeys, event.key)) {
+    const [dx, dy] = panKeys[event.key];
+    const step = event.shiftKey ? 1 : Math.max(1, Math.round(session.image.width / 80));
+    session.cursor = [Math.max(0, Math.min(session.image.width - 1, session.cursor[0] - Math.sign(dx) * step)),
+      Math.max(0, Math.min(session.image.height - 1, session.cursor[1] - Math.sign(dy) * step))];
+    session.showCursor = true;
+    paintSelection(session);
+  } else if (event.key === " ") {
+    addSelectionPoint(session);
+  } else return;
+  event.preventDefault();
+});
+byId("selection-undo").addEventListener("click", () => {
+  const session = selectionSession;
+  session.points.pop();
+  pointsChanged(session);
+});
+byId("selection-preview").addEventListener("click", () => {
+  const session = selectionSession;
+  void selectionAction(session, async (options) => {
+    write("selection-status", "Computing selection…");
+    const { result } = await author.run("segment", {
+      document: session.document, revision: session.revision, frame: session.frame,
+      model: "cpu-point-v2", idempotency_key: crypto.randomUUID(),
+      positive_points: session.points.filter(({ include }) => include).map(({ point }) => point),
+      negative_points: session.points.filter(({ include }) => !include).map(({ point }) => point),
+    }, options);
+    const [mask] = result.mask_ids;
+    const image = await renderer.render(session.revision, { ...session.settings, overlay: mask }, options);
+    if (selectionSession !== session) return;
+    session.maskImage = image;
+    session.mask = mask;
+    write("selection-status", "Mask ready. Add or undo points to refine it.");
+  });
+});
+byId("selection-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const session = selectionSession;
+  if (!session?.mask) return;
+  void selectionAction(session, async (options) => {
+    const node = { id: `lift_${crypto.randomUUID().slice(0, 8)}`, type: "exposure", version: 1,
+      params: { ev: byId("selection-exposure").valueAsNumber }, mask: session.mask };
+    const { result } = await author.run("apply", { document: session.document, base_revision: session.revision,
+      edits: [{ action: "insert", node }] }, options);
+    if (selectionSession !== session) return;
+    selectionDialog.close();
+    selectRevision(result.revision.id, false, true);
+    if (!state.sideBySide) toggleComparison();
+    announce("Candidate ready to compare.");
+  });
+});
+
 const openFolder = () => fileAction(() => storage.openFolder());
 byId("open-folder").addEventListener("click", openFolder);
 byId("welcome-open").addEventListener("click", openFolder);
+for (const id of ["new-project", "welcome-new"]) {
+  byId(id).addEventListener("click", () => byId("new-project-input").click());
+}
+byId("new-project-input").addEventListener("change", (event) => {
+  const file = event.currentTarget.files[0];
+  event.currentTarget.value = "";
+  if (!file) return;
+  const stem = file.name.replace(/\.[^.]+$/u, "");
+  void fileAction(async () => {
+    announce("Importing photograph…");
+    await author.run("open", { document: stem, source: file.name }, { files: { source: file } });
+    announce("Photograph imported.");
+  });
+});
+byId("welcome-archive").addEventListener("click", () => byId("archive-input").click());
+byId("archive-input").addEventListener("change", (event) => {
+  const file = event.currentTarget.files[0];
+  event.currentTarget.value = "";
+  if (file) void fileAction(() => author.importArchive(file));
+});
+byId("edit-copy").addEventListener("click", () => fileAction(() => storage.makeEditable()));
+byId("save-project").addEventListener("click", () => fileAction(async () => {
+  const { project, selected: revision } = state;
+  await author.run("save", { document: project.manifest.project_id, revision, expected_head: project.manifest.head });
+  announce("Revision saved.");
+}));
+byId("download-project").addEventListener("click", () => fileAction(async () => {
+  const project = state.project;
+  const reply = await author.run("backup", { document: project.manifest.project_id, destination: `${project.name}.zip` });
+  downloadFile(reply.files.project.name, reply.files.project);
+}));
 byId("welcome-import").addEventListener("click", pickSnapshot);
 byId("import-snapshot").addEventListener("click", pickSnapshot);
 byId("refresh").addEventListener("click", () => {
@@ -1815,7 +2031,7 @@ byId("refresh").addEventListener("click", () => {
       const result = await storage.refresh();
       if (result && state.storageStatus.state === "ready") {
         if (state.pair?.settled && Object.keys(state.pair.errors).length) requestPair(true);
-        announce("Folder refreshed.");
+        announce("Project refreshed.");
       }
     });
   }
@@ -2017,8 +2233,7 @@ new ResizeObserver(updatePixelPan).observe(pixelArea);
 renderZoomControls();
 storage.watch(useProject);
 if (!folderSupported) {
-  write("welcome-footnote", "Import a copy of your project folder. Your photograph stays on this device.");
-  byId("welcome-import").classList.add("primary");
+  write("welcome-footnote", "Photographs and edits stay on this device. Export project archives to keep portable copies.");
 }
 renderPanels();
 window.addEventListener("hashchange", syncReviewLink);
@@ -2037,3 +2252,14 @@ fetch("./version.json")
     write("version", "Development build");
     write("version-welcome", "Development build");
   });
+
+if (navigator.serviceWorker && window.isSecureContext) {
+  fetch("./version.json?probe", { cache: "no-store" })
+    .then((response) => response.ok ? response.json() : null)
+    .then((build) => {
+      if (/^[0-9a-f]{40}$/u.test(build?.commit ?? "")) {
+        return navigator.serviceWorker.register(`./offline.js?build=${build.commit}`);
+      }
+    })
+    .catch(() => {});
+}

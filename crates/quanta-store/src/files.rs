@@ -14,8 +14,6 @@ use std::fs;
 #[cfg(not(unix))]
 use tempfile::NamedTempFile;
 
-pub(crate) const MAX_DESCRIPTOR: u64 = 16 * 1024 * 1024;
-pub(crate) const MAX_CATALOG: u64 = 64 * 1024 * 1024;
 // Native source and dependency payloads may be read into a single byte buffer.
 pub(crate) const MAX_PAYLOAD: u64 = isize::MAX as u64;
 

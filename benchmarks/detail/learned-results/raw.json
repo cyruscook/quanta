@@ -1,0 +1,80 @@
+{
+  "iso5000": {
+    "sha256": "6f12a02a21f64b284328ee6d3b2d1bab4439720cad2e881adf3da72592128b11",
+    "development": "rawpy 0.25.1, LibRaw (0, 21, 4), AHD, camera WB, sRGB, no auto bright",
+    "region": {
+      "x": 2820,
+      "y": 1886,
+      "width": 383,
+      "height": 249
+    },
+    "ms": 2289.881,
+    "metrics": {
+      "RAW developed": {
+        "adjacent_luma_rms": 8.13,
+        "16_pixel_luma_rms": 13.954
+      },
+      "Quanta v2": {
+        "adjacent_luma_rms": 7.703,
+        "16_pixel_luma_rms": 13.611
+      },
+      "FFDNet": {
+        "adjacent_luma_rms": 2.715,
+        "16_pixel_luma_rms": 10.006
+      }
+    },
+    "whole_vs_tiled_max_normalized_srgb": 0.0
+  },
+  "iso3200": {
+    "sha256": "811df582d97918987312fa0fceae3ad19a20532a64ebda9782764ac7e629c265",
+    "development": "rawpy 0.25.1, LibRaw (0, 21, 4), AHD, camera WB, sRGB, no auto bright",
+    "region": {
+      "x": 2820,
+      "y": 1885,
+      "width": 383,
+      "height": 249
+    },
+    "ms": 3021.304,
+    "metrics": {
+      "RAW developed": {
+        "adjacent_luma_rms": 4.976,
+        "16_pixel_luma_rms": 20.49
+      },
+      "Quanta v2": {
+        "adjacent_luma_rms": 4.455,
+        "16_pixel_luma_rms": 20.317
+      },
+      "FFDNet": {
+        "adjacent_luma_rms": 1.649,
+        "16_pixel_luma_rms": 19.603
+      }
+    },
+    "whole_vs_tiled_max_normalized_srgb": 0.0
+  },
+  "iso1250": {
+    "sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8",
+    "development": "Quanta 6.5.0 native RAW development and default filmic view",
+    "region": {
+      "x": 2409,
+      "y": 1607,
+      "width": 383,
+      "height": 249
+    },
+    "ms": 1770.035,
+    "metrics": {
+      "RAW developed": {
+        "adjacent_luma_rms": 5.845,
+        "16_pixel_luma_rms": 16.045
+      },
+      "Quanta v2": {
+        "adjacent_luma_rms": 5.157,
+        "16_pixel_luma_rms": 15.757
+      },
+      "FFDNet": {
+        "adjacent_luma_rms": 2.25,
+        "16_pixel_luma_rms": 14.706
+      }
+    },
+    "whole_vs_tiled_max_normalized_srgb": 0.0
+  }
+}

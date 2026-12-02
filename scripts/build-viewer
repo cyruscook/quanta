@@ -22,7 +22,7 @@ stage=$(mktemp -d dist/.viewer.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"
 # Keep the deployment limited to the application's source files and generated WASM assets.
-cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js} "$stage/"
+cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js,author.js,project-archive.js,offline.js,AGENT.md} "$stage/"
 printf '{"version":"%s","commit":"%s"}\n' "$version" "$commit" > "$stage/version.json"
 
 build_dir=${CARGO_TARGET_DIR:-target}

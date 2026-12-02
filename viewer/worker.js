@@ -179,6 +179,30 @@ function addBlobs(assets) {
   for (const { digest, bytes } of verified) renderer.addBlob(digest, bytes);
 }
 
+async function browserCommand({ command, requestJson, root, objects, projectId, sourceBytes, displayResidentBytes }) {
+  const { bindings } = await loadModule();
+  let reply;
+  if (command === 'open') {
+    const bytes = bytesWithin(sourceBytes, MAX_SOURCE_BYTES, 'source_size_limit',
+      'This source exceeds the 128 MiB browser input limit.');
+    reply = bindings.openBrowserProject(projectId, requestJson, bytes);
+  } else if (command === 'render' || command === 'segment') {
+    renderer.setDisplayResidentBytes(displayResidentBytes);
+    reply = renderer.browserRenderCommand(command, requestJson, root, objects);
+  } else {
+    reply = bindings.browserProjectCommand(command, requestJson, root, objects);
+  }
+  try {
+    const result = JSON.parse(reply.metadata);
+    if (result.coverage_digest) result.bytes = reply.takeBytes();
+    if (result.result.pixels) result.pixelBytes = reply.takePixels();
+    if (result.result.preview) result.previewBytes = reply.takePreview();
+    return result;
+  } finally {
+    reply.free();
+  }
+}
+
 const handlers = {
   open: openSource,
   manifest: ({ manifestText }) => renderer.setManifest(manifestText),
@@ -188,13 +212,14 @@ const handlers = {
   export: exportImage,
   exportDimensions,
   preview: decodePreview,
+  browserCommand,
 };
 
 self.onmessage = async ({ data: { id, type, payload } }) => {
   try {
     const result = await handlers[type](payload);
-    const transferable = result?.pixels?.buffer ?? result?.bytes?.buffer ?? result?.bitmap;
-    const transfer = transferable ? [transferable] : [];
+    const transfer = [result?.pixels?.buffer, result?.bytes?.buffer, result?.bitmap,
+      result?.pixelBytes?.buffer, result?.previewBytes?.buffer].filter(Boolean);
     self.postMessage({ id, result }, transfer);
   } catch (error) {
     self.postMessage({ id, error: errorReceipt(error) });

@@ -1,8 +1,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+#[cfg(feature = "native")]
+use std::{
     fs::File,
     io::{self, Write},
-    path::{Path, PathBuf},
 };
 
 use quanta_core::{
@@ -13,12 +16,20 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::{Manifest, Source, Store, files, invalid_manifest, is_digest, review, store_io_error};
+use crate::{MAX_ROOT_BYTES, Manifest, Source, grade, invalid_manifest, is_digest, review};
+#[cfg(feature = "native")]
+use crate::{Store, files};
 
 pub use quanta_core::MANIFEST_VERSION as CAS_MANIFEST_VERSION;
 const STORE_FORMAT: u32 = 1;
+const MAX_DESCRIPTOR: u64 = 16 * 1024 * 1024;
+const MAX_CATALOG: u64 = 64 * 1024 * 1024;
+const MAX_PAYLOAD: u64 = isize::MAX as u64;
 const MAX_ENTRIES: usize = 100_000;
 const MAX_METADATA_BYTES: u64 = 256 * 1024 * 1024;
+
+type ObjectReader<'a> = dyn FnMut(&str, u64) -> Result<Vec<u8>> + 'a;
+type ObjectWriter<'a> = dyn FnMut(&str, &[u8]) -> Result<()> + 'a;
 
 struct Budget {
     remaining: u64,
@@ -40,10 +51,16 @@ impl Budget {
         Ok(())
     }
 
-    fn write(&mut self, store: &Store, digest: &str, bytes: &[u8]) -> Result<()> {
-        self.charge(bytes.len() as u64, store.root())?;
+    fn write(
+        &mut self,
+        digest: &str,
+        bytes: &[u8],
+        path: &Path,
+        write_object: &mut ObjectWriter,
+    ) -> Result<()> {
+        self.charge(bytes.len() as u64, path)?;
         if self.verified.insert(digest.to_owned()) {
-            write_object(store, digest, bytes)?;
+            write_object(digest, bytes)?;
         }
         Ok(())
     }
@@ -92,6 +109,8 @@ struct Catalog {
     frame_index: BTreeMap<String, String>,
     idempotency_index: BTreeMap<String, String>,
     labels: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    grade_luts_v1: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     review_index: BTreeMap<String, String>,
 }
@@ -133,17 +152,45 @@ pub(crate) struct Publication {
     verified: BTreeSet<String>,
 }
 
-pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, Publication)> {
+pub(crate) fn read(
+    bytes: &[u8],
+    path: &Path,
+    read_object_bytes: &mut ObjectReader,
+) -> Result<(Manifest, Publication)> {
+    #[derive(Deserialize)]
+    struct RootVersion {
+        version: u32,
+    }
+    if bytes.len() as u64 > MAX_ROOT_BYTES {
+        return Err(invalid_manifest(
+            "Root publication exceeds the size limit",
+            path,
+        ));
+    }
+    let header: RootVersion =
+        serde_json::from_slice(bytes).map_err(|error| invalid_manifest(error, path))?;
+    if header.version != CAS_MANIFEST_VERSION {
+        return Err(Error::new(
+            "unsupported_manifest",
+            "Document manifest version is unavailable",
+        )
+        .field("version")
+        .detail("manifest_version", header.version)
+        .detail("available_version", CAS_MANIFEST_VERSION));
+    }
+    let root: Root =
+        serde_json::from_slice(bytes).map_err(|error| invalid_manifest(error, path))?;
     if root.store_format != STORE_FORMAT || !is_digest(&root.project_id) || root.generation == 0 {
         return Err(invalid_manifest("Invalid root catalog publication", path));
     }
     let mut budget = Budget::new();
     let (catalog, _): (Catalog, _) = read_object(
-        store,
         &root.root,
         "catalog",
-        files::MAX_CATALOG,
+        MAX_CATALOG,
         &mut budget,
+        path,
+        read_object_bytes,
     )?;
     if catalog.revision_index.len()
         + catalog.mask_index.len()
@@ -155,11 +202,18 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
     {
         return Err(invalid_manifest("Catalog has too many entries", path));
     }
-    let source: SourceDescriptor = get(store, &catalog.source, "source", &mut budget)?;
+    let source: SourceDescriptor = get(
+        &catalog.source,
+        "source",
+        &mut budget,
+        path,
+        read_object_bytes,
+    )?;
     let mut revisions = BTreeMap::new();
     let mut recipes = BTreeMap::<String, (Recipe, u64)>::new();
     for (id, digest) in catalog.revision_index {
-        let revision: RevisionDescriptor = get(store, &digest, "revision", &mut budget)?;
+        let revision: RevisionDescriptor =
+            get(&digest, "revision", &mut budget, path, read_object_bytes)?;
         let recipe = match recipes.get(&revision.recipe) {
             Some((recipe, length)) => {
                 budget.charge(*length, path)?;
@@ -167,11 +221,12 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
             }
             None => {
                 let (recipe, length): (Recipe, _) = read_object(
-                    store,
                     &revision.recipe,
                     "recipe",
-                    files::MAX_DESCRIPTOR,
+                    MAX_DESCRIPTOR,
                     &mut budget,
+                    path,
+                    read_object_bytes,
                 )?;
                 recipes.insert(revision.recipe, (recipe.clone(), length));
                 recipe
@@ -198,15 +253,48 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
     let mut frames = BTreeMap::new();
     let mut frame_settings = BTreeMap::new();
     for (id, digest) in catalog.frame_index {
-        let frame: FrameDescriptor = get(store, &digest, "frame", &mut budget)?;
+        let frame: FrameDescriptor = get(&digest, "frame", &mut budget, path, read_object_bytes)?;
         if let Some(settings) = frame.settings {
             frame_settings.insert(id.clone(), settings);
         }
         frames.insert(id, frame.frame);
     }
-    let masks = read_index(store, catalog.mask_index, "mask", &mut budget)?;
-    let inferences = read_index(store, catalog.idempotency_index, "inference", &mut budget)?;
-    let reviews = read_index(store, catalog.review_index, "review", &mut budget)?;
+    let masks = read_index(
+        catalog.mask_index,
+        "mask",
+        &mut budget,
+        path,
+        read_object_bytes,
+    )?;
+    let inferences = read_index(
+        catalog.idempotency_index,
+        "inference",
+        &mut budget,
+        path,
+        read_object_bytes,
+    )?;
+    let reviews = read_index(
+        catalog.review_index,
+        "review",
+        &mut budget,
+        path,
+        read_object_bytes,
+    )?;
+    let mut grade_luts = grade::Luts::new();
+    if catalog.grade_luts_v1.len() > grade::MAX_GRADE_LUTS {
+        return Err(grade::limit_exceeded());
+    }
+    for digest in catalog.grade_luts_v1 {
+        if !is_digest(&digest) {
+            return Err(invalid_manifest("Invalid adaptive LUT digest", path));
+        }
+        let limit = quanta_core::ADAPTIVE_GRADE_LUT_BYTES as u64;
+        budget.charge(limit, path)?;
+        let bytes = read_object_bytes(&digest, limit)?;
+        quanta_core::validate_adaptive_grade_lut(&bytes)?;
+        budget.verified.insert(digest.clone());
+        grade_luts.insert(digest, bytes.into());
+    }
     let manifest = Manifest {
         version: CAS_MANIFEST_VERSION,
         project_id: root.project_id,
@@ -218,6 +306,7 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
         frames,
         frame_settings,
         inferences,
+        grade_luts,
         reviews,
     };
     validate(&manifest, path)?;
@@ -231,12 +320,19 @@ pub(crate) fn read(store: &Store, root: Root, path: &Path) -> Result<(Manifest, 
 }
 
 pub(crate) fn write(
-    store: &Store,
     manifest: &Manifest,
     generation: u64,
     prior: Option<(&Manifest, Publication)>,
     path: &Path,
-) -> Result<Root> {
+    write_object: &mut ObjectWriter,
+    verify_raster: &mut dyn FnMut(&Mask) -> Result<()>,
+) -> Result<Vec<u8>> {
+    if manifest.version != CAS_MANIFEST_VERSION || generation == 0 {
+        return Err(invalid_manifest(
+            "Invalid publication version or generation",
+            path,
+        ));
+    }
     validate(manifest, path)?;
     let mut budget = Budget::new();
     let prior = prior.map(|(prior, publication)| {
@@ -245,14 +341,15 @@ pub(crate) fn write(
     });
     let mut catalog = Catalog {
         source: put(
-            store,
             "source",
             &SourceDescriptor {
                 source: manifest.source.clone(),
                 storage: manifest.source_storage.clone(),
             },
-            files::MAX_DESCRIPTOR,
+            MAX_DESCRIPTOR,
             &mut budget,
+            path,
+            write_object,
         )?,
         head: manifest.head.clone(),
         revision_index: BTreeMap::new(),
@@ -260,12 +357,13 @@ pub(crate) fn write(
         frame_index: BTreeMap::new(),
         idempotency_index: BTreeMap::new(),
         labels: BTreeMap::new(),
+        grade_luts_v1: manifest.grade_luts.keys().cloned().collect(),
         review_index: BTreeMap::new(),
     };
     for (id, revision) in &manifest.revisions {
         let (recipe_digest, recipe_bytes) =
-            encode("recipe", &revision.recipe, files::MAX_DESCRIPTOR, path)?;
-        budget.write(store, &recipe_digest, &recipe_bytes)?;
+            encode("recipe", &revision.recipe, MAX_DESCRIPTOR, path)?;
+        budget.write(&recipe_digest, &recipe_bytes, path, write_object)?;
         let descriptor = RevisionDescriptor {
             id: id.clone(),
             parent: revision.parent.clone(),
@@ -275,11 +373,12 @@ pub(crate) fn write(
         catalog.revision_index.insert(
             id.clone(),
             put(
-                store,
                 "revision",
                 &descriptor,
-                files::MAX_DESCRIPTOR,
+                MAX_DESCRIPTOR,
                 &mut budget,
+                path,
+                write_object,
             )?,
         );
         if let Some(label) = &revision.label {
@@ -288,11 +387,18 @@ pub(crate) fn write(
     }
     for (id, mask) in &manifest.masks {
         if prior.and_then(|before| before.masks.get(id)) != Some(mask) {
-            verify_raster(store, mask)?;
+            verify_raster(mask)?;
         }
         catalog.mask_index.insert(
             id.clone(),
-            put(store, "mask", mask, files::MAX_DESCRIPTOR, &mut budget)?,
+            put(
+                "mask",
+                mask,
+                MAX_DESCRIPTOR,
+                &mut budget,
+                path,
+                write_object,
+            )?,
         );
     }
     for (id, frame) in &manifest.frames {
@@ -303,81 +409,117 @@ pub(crate) fn write(
         catalog.frame_index.insert(
             id.clone(),
             put(
-                store,
                 "frame",
                 &descriptor,
-                files::MAX_DESCRIPTOR,
+                MAX_DESCRIPTOR,
                 &mut budget,
+                path,
+                write_object,
             )?,
         );
     }
     for (key, record) in &manifest.inferences {
         let digest = put(
-            store,
             "inference",
             record,
-            files::MAX_DESCRIPTOR,
+            MAX_DESCRIPTOR,
             &mut budget,
+            path,
+            write_object,
         )?;
         catalog.idempotency_index.insert(key.clone(), digest);
     }
     for (id, definition) in &manifest.reviews {
         let digest = put(
-            store,
             "review",
             definition,
-            files::MAX_DESCRIPTOR,
+            MAX_DESCRIPTOR,
             &mut budget,
+            path,
+            write_object,
         )?;
         catalog.review_index.insert(id.clone(), digest);
     }
-    Ok(Root {
+    for (digest, bytes) in &manifest.grade_luts {
+        budget.write(digest, bytes, path, write_object)?;
+    }
+    let root = Root {
         version: CAS_MANIFEST_VERSION,
         project_id: manifest.project_id.clone(),
-        root: put(store, "catalog", &catalog, files::MAX_CATALOG, &mut budget)?,
+        root: put(
+            "catalog",
+            &catalog,
+            MAX_CATALOG,
+            &mut budget,
+            path,
+            write_object,
+        )?,
         generation,
         store_format: STORE_FORMAT,
-    })
+    };
+    serde_json::to_vec_pretty(&root).map_err(|error| invalid_manifest(error, path))
 }
 
 fn read_index<T: DeserializeOwned>(
-    store: &Store,
     index: BTreeMap<String, String>,
     kind: &str,
     budget: &mut Budget,
+    path: &Path,
+    read_object_bytes: &mut ObjectReader,
 ) -> Result<BTreeMap<String, T>> {
     index
         .into_iter()
-        .map(|(id, digest)| Ok((id, get(store, &digest, kind, budget)?)))
+        .map(|(id, digest)| Ok((id, get(&digest, kind, budget, path, read_object_bytes)?)))
         .collect()
 }
 
 fn get<T: DeserializeOwned>(
-    store: &Store,
     digest: &str,
     kind: &str,
     budget: &mut Budget,
+    path: &Path,
+    read_object_bytes: &mut ObjectReader,
 ) -> Result<T> {
-    read_object(store, digest, kind, files::MAX_DESCRIPTOR, budget).map(|(value, _)| value)
+    read_object(
+        digest,
+        kind,
+        MAX_DESCRIPTOR,
+        budget,
+        path,
+        read_object_bytes,
+    )
+    .map(|(value, _)| value)
 }
 
 fn read_object<T: DeserializeOwned>(
-    store: &Store,
     digest: &str,
     expected: &str,
     max: u64,
     budget: &mut Budget,
+    path: &Path,
+    read_object_bytes: &mut ObjectReader,
 ) -> Result<(T, u64)> {
-    let path = files::object_path(store.root(), digest)?;
-    let bytes = files::read_blob(store.root(), &path, digest, max.min(budget.remaining))?;
+    if !is_digest(digest) {
+        return Err(
+            Error::new("invalid_digest", "Expected a lowercase SHA-256 digest").field("digest"),
+        );
+    }
+    let limit = max.min(budget.remaining);
+    let bytes = read_object_bytes(digest, limit)?;
     let length = bytes.len() as u64;
-    budget.charge(length, &path)?;
+    if length > limit {
+        return Err(invalid_manifest(
+            "Catalog object exceeds the supported size",
+            path,
+        ));
+    }
+    budget.charge(length, path)?;
     let object: Object<T> =
-        serde_json::from_slice(&bytes).map_err(|error| invalid_manifest(error, &path))?;
+        serde_json::from_slice(&bytes).map_err(|error| invalid_manifest(error, path))?;
     if object.kind != expected {
         return Err(invalid_manifest(
             format!("Expected {expected} object but found {}", object.kind),
-            &path,
+            path,
         ));
     }
     budget.verified.insert(digest.to_owned());
@@ -385,14 +527,15 @@ fn read_object<T: DeserializeOwned>(
 }
 
 fn put<T: Serialize>(
-    store: &Store,
     kind: &str,
     value: &T,
     max: u64,
     budget: &mut Budget,
+    path: &Path,
+    write_object: &mut ObjectWriter,
 ) -> Result<String> {
-    let (digest, bytes) = encode(kind, value, max, store.root())?;
-    budget.write(store, &digest, &bytes)?;
+    let (digest, bytes) = encode(kind, value, max, path)?;
+    budget.write(&digest, &bytes, path, write_object)?;
     Ok(digest)
 }
 
@@ -409,14 +552,6 @@ fn encode<T: Serialize>(kind: &str, value: &T, max: u64, path: &Path) -> Result<
         ));
     }
     Ok((sha256(&bytes), bytes))
-}
-
-fn write_object(store: &Store, digest: &str, bytes: &[u8]) -> Result<()> {
-    let path = files::object_path(store.root(), digest)?;
-    files::put_blob(store.root(), &path, digest, |file| {
-        file.write_all(bytes)
-            .map_err(|error| store_io_error(error, &path))
-    })
 }
 
 pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
@@ -441,6 +576,9 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
     {
         return Err(invalid("Catalog has too many entries"));
     }
+    if manifest.grade_luts.len() > grade::MAX_GRADE_LUTS {
+        return Err(grade::limit_exceeded());
+    }
     let source = &manifest.source.identity;
     let interpretation = &source.interpretation;
     if interpretation.width == 0
@@ -451,7 +589,7 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
     }
     match &manifest.source_storage {
         SourceStorage::Managed { byte_length, .. } => {
-            if !byte_length.is_some_and(|length| (1..=files::MAX_PAYLOAD).contains(&length)) {
+            if !byte_length.is_some_and(|length| (1..=MAX_PAYLOAD).contains(&length)) {
                 return Err(invalid("Invalid managed source length"));
             }
         }
@@ -474,6 +612,18 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
                 .is_some_and(|id| !manifest.revisions.contains_key(id))
         {
             return Err(invalid("Invalid revision identity or source"));
+        }
+        for node in &revision.recipe.operations {
+            if let Some(digest) = quanta_core::adaptive_grade_lut(node) {
+                if manifest.grade_lut(digest).is_none() {
+                    return Err(grade::lut_missing(digest).node(&node.id));
+                }
+                if !revision.recipe.dependencies.contains(digest) {
+                    return Err(invalid(
+                        "Adaptive grade recipe is missing its LUT dependency",
+                    ));
+                }
+            }
         }
     }
     for (id, frame) in &manifest.frames {
@@ -615,6 +765,7 @@ fn validate_edges(manifest: &Manifest, path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn transfer_raster(store: &Store, mask: &Mask, writer: impl Write) -> Result<()> {
     let MaskKind::Raster {
         digest,
@@ -639,6 +790,7 @@ pub(crate) fn transfer_raster(store: &Store, mask: &Mask, writer: impl Write) ->
     result.map_err(|error| error.detail("mask", mask.id.as_str()))
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn verify_raster(store: &Store, mask: &Mask) -> Result<()> {
     if matches!(mask.kind, MaskKind::Raster { .. }) {
         transfer_raster(store, mask, io::sink())?;
@@ -646,6 +798,7 @@ pub(crate) fn verify_raster(store: &Store, mask: &Mask) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "native")]
 fn verify_raster_payload(
     file: File,
     path: &Path,

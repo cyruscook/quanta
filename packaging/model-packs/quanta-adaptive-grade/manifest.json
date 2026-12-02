@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "quanta-adaptive-grade",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "HuiZeng/Image-Adaptive-3DLUT pretrained_models/sRGB/{classifier,LUTs}.pth (paired)",
+    "revision": "b491f6df64a588864739a157db271e5c848e1805",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/HuiZeng/Image-Adaptive-3DLUT/blob/b491f6df64a588864739a157db271e5c848e1805/LICENSE"
+  },
+  "assets": [
+    {
+      "name": "grade.onnx",
+      "kind": "onnx",
+      "sha256": "33ffde405b9eba686a74bacc6b7113192fcd3fa7a67f54802b42befcca729b9f",
+      "bytes": 2377934,
+      "url": null
+    }
+  ],
+  "input": {
+    "name": "thumbnail",
+    "shape": [
+      1,
+      3,
+      256,
+      256
+    ],
+    "dtype": "float32",
+    "layout": "NCHW"
+  },
+  "output": {
+    "name": "lut",
+    "shape": [
+      33,
+      33,
+      33,
+      3
+    ],
+    "dtype": "float32",
+    "layout": "BGR-grid/RGB-values",
+    "domain": "Nonlinear sRGB",
+    "materialized": "little-endian float32, red grid index fastest, interleaved RGB",
+    "interpolation": "Trilinear with output clamp after interpolation"
+  },
+  "preprocessing": {
+    "frame": "Developed oriented SDR sRGB RGB8",
+    "quanta_developed_srgb_thumbnail_v1": "Render the full developed frame at 256 by 256 in sRGB. Quantize RGB to nearest 8-bit values. Map fully transparent samples to black.",
+    "reference_probe_resize": "Stretch full extent with Pillow 13.0.0 bilinear",
+    "normalize": "Divide by 255. No per-channel normalization."
+  },
+  "runtime": {
+    "native": "ONNX Runtime CPU 1.23.2 (service), 1.22.0 (reference)",
+    "browser": "ONNX Runtime Web WASM 1.22.0",
+    "threads": 1,
+    "opset": 17,
+    "operators": [
+      "Constant",
+      "Conv",
+      "InstanceNormalization",
+      "LeakyRelu",
+      "MatMul",
+      "Reshape"
+    ],
+    "working_set_basis": "unqualified estimate"
+  },
+  "limits": {
+    "max_input_width": 256,
+    "max_input_height": 256,
+    "working_set_bytes": 134217728
+  }
+}

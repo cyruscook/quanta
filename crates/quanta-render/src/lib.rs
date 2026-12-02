@@ -1,5 +1,6 @@
 //! Scalar, deterministic reference rendering and measurement.
 
+mod adaptive_lut;
 mod adjust;
 mod bayer;
 mod checkpoint;
@@ -11,9 +12,12 @@ mod measure;
 mod optics;
 mod pixels;
 mod raw_highlight;
+mod relative_depth;
 mod remove;
 mod repair;
+pub mod restoration;
 mod selection;
+mod styled_rgb;
 mod tone_equalizer;
 mod view;
 #[cfg(feature = "native")]
@@ -42,6 +46,7 @@ use masks::MaskEvaluator;
 use pixels::{build_working_pixels, resize, sharpen};
 use view::{apply_view, encode_srgb};
 
+pub use adaptive_lut::AdaptiveLut;
 pub use adjust::{blur_scratch_bytes, linear_srgb_luminance};
 pub use bayer::scratch_bytes as bayer_scratch_bytes;
 pub use checkpoint::{CheckpointCache, CheckpointStats};
@@ -54,9 +59,11 @@ pub use measure::{
     Measurement, compare, measure, measure_observation, measure_with_checkpoints,
 };
 pub use raw_highlight::scratch_bytes as raw_highlight_scratch_bytes;
+pub use relative_depth::{DepthRange, RelativeDepth};
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 pub use repair::REPAIR_SCRATCH_BYTES_PER_PIXEL;
 pub use selection::SELECTION_SCRATCH_BYTES_PER_PIXEL;
+pub use styled_rgb::StyledRgb;
 pub use tone_equalizer::TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL;
 pub use view::FilmicRgbSettings;
 
@@ -1064,6 +1071,15 @@ impl<'a> Pipeline<'a> {
                 evaluator.coverage(mask, pixel_center(index, width))
             })
         };
+        if let Some(digest) = quanta_core::adaptive_grade_lut(node) {
+            let bytes = adaptive_lut::load(&self.resources, digest, node)?;
+            let lut = AdaptiveLut::from_bytes(quanta_core::ADAPTIVE_GRADE_LUT_DIMENSION, bytes)?;
+            let strength = number(node, "strength")? as f32;
+            for (index, pixel) in pixels.iter_mut().enumerate() {
+                *pixel = lut.grade(*pixel, strength, coverage(index));
+            }
+            return Ok(());
+        }
         let sample = sampling_revision
             .and_then(|revision| self.retouch_samples.get(revision))
             .map(|pixels| pixels.as_slice());

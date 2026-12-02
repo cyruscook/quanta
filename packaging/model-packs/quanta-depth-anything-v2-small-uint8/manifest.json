@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "id": "quanta-depth-anything-v2-small-uint8",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "onnx-community/depth-anything-v2-small onnx/model_uint8.onnx",
+    "revision": "4472b7362082ad9968fee890ca0f1e5aca36b93d",
+    "license": "Apache-2.0",
+    "license_url": "https://huggingface.co/onnx-community/depth-anything-v2-small/blob/4472b7362082ad9968fee890ca0f1e5aca36b93d/README.md"
+  },
+  "assets": [
+    {
+      "name": "depth-anything.onnx",
+      "kind": "onnx",
+      "sha256": "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d",
+      "bytes": 27258801,
+      "url": "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_uint8.onnx"
+    }
+  ],
+  "input": {
+    "name": "pixel_values",
+    "shape": [
+      1,
+      3,
+      "H",
+      "W"
+    ],
+    "dtype": "float32",
+    "layout": "NCHW"
+  },
+  "output": {
+    "name": "predicted_depth",
+    "shape": [
+      1,
+      "H",
+      "W"
+    ],
+    "dtype": "float32",
+    "layout": "NHW",
+    "domain": "relative inverse depth",
+    "near": "higher",
+    "materialized": "UNORM16 little-endian, row-major. Normalize to raw frame min/max with round-half-up. A flat map uses code 32768.",
+    "grid": "Developed frame extent, top-left origin and sample centers"
+  },
+  "preprocessing": {
+    "frame": "Developed oriented SDR sRGB RGB8",
+    "resize": "Bicubic with axes divisible by 14, max 518",
+    "normalize": "Divide by 255, then ImageNet mean and deviation. Evidence uses 518 \u00d7 504."
+  },
+  "runtime": {
+    "native": "ONNX Runtime CPU 1.22.0",
+    "browser": "ONNX Runtime Web WASM 1.22.0",
+    "threads": 1,
+    "opset": 14,
+    "operators": [
+      "Add",
+      "Cast",
+      "Concat",
+      "ConvInteger",
+      "ConvTranspose",
+      "Div",
+      "DynamicQuantizeLinear",
+      "Equal",
+      "Erf",
+      "Expand",
+      "Gather",
+      "MatMul",
+      "MatMulInteger",
+      "Mul",
+      "Pow",
+      "ReduceMean",
+      "Relu",
+      "Reshape",
+      "Resize",
+      "Shape",
+      "Slice",
+      "Softmax",
+      "Sqrt",
+      "Squeeze",
+      "Sub",
+      "Transpose",
+      "Unsqueeze",
+      "Where"
+    ],
+    "working_set_basis": "unqualified estimate"
+  },
+  "limits": {
+    "max_input_width": 518,
+    "max_input_height": 518,
+    "working_set_bytes": 805306368
+  }
+}

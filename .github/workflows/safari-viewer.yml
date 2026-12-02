@@ -1,4 +1,4 @@
-name: Check standalone Safari
+name: Check browser authoring in Safari
 on:
   workflow_call:
 permissions:
@@ -6,16 +6,29 @@ permissions:
 jobs:
   safari:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: safari-viewer
+          name: hosted-qualification-viewer
           path: dist/viewer
-      - name: Open and reimport a photographic project in Safari
+      - name: Verify snapshot review and offline browser authoring
         run: |
+          test "$(uname -m)" = arm64
           sudo safaridriver --enable
           python3 tests/viewer/safari.py
+          {
+            echo '### Hosted Apple Silicon Safari authoring'
+            echo '```json'
+            cat target/qualification/hosted-safari.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hosted-viewer-safari
+          path: target/qualification/hosted-safari.json
+          if-no-files-found: error

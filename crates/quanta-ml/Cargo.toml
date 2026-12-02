@@ -4,12 +4,23 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+native-onnx = ["dep:ort"]
+
+[[example]]
+name = "onnx_cpu_smoke"
+required-features = ["native-onnx"]
+
 [dependencies]
 hex.workspace = true
 image.workspace = true
 quanta-core = { path = "../quanta-core" }
+quanta-render = { path = "../quanta-render", default-features = false }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ort = { version = "=2.0.0-rc.11", optional = true, default-features = false, features = ["load-dynamic"] }
 tempfile.workspace = true

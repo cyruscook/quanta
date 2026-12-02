@@ -1,0 +1,14 @@
+{
+  "frame": "0307110c2c4c4595213d9ae0464f552fe2ccbd60e538aae0c6637c37f61c7852",
+  "graph_sha256": "b17dc00f4e8760b2b66b0098f82b96bb98c253094dbccd1b9df698ffd0eacad8",
+  "proposal_ids": [
+    2405
+  ],
+  "manual_mark_ids": [
+    "pool-speck"
+  ],
+  "accepted_changed_pixels": 87,
+  "manual_changed_pixels": 145,
+  "accepted_changed_pixels_outside_coverage": 0,
+  "head_unchanged": true
+}

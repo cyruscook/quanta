@@ -1,9 +1,9 @@
 use moxcms::{ColorProfile, ProfileText, ToneReprCurve};
 use quanta_core::Transfer;
 
-#[cfg(feature = "native")]
+#[cfg(feature = "tiff-input")]
 use crate::{DISPLAY_LINEAR_SRGB, LINEAR_SRGB, SRGB};
-#[cfg(feature = "native")]
+#[cfg(feature = "tiff-input")]
 use quanta_core::InputDomain;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ impl ExportColor {
         }
     }
 
-    #[cfg(feature = "native")]
+    #[cfg(feature = "tiff-input")]
     pub(crate) fn domain(self) -> InputDomain {
         match self {
             Self::SceneLinearSrgb => InputDomain::SceneLinear,
@@ -30,7 +30,7 @@ impl ExportColor {
         }
     }
 
-    #[cfg(feature = "native")]
+    #[cfg(feature = "tiff-input")]
     pub(crate) fn profile(self) -> &'static str {
         match self {
             Self::Srgb => SRGB,
@@ -39,7 +39,7 @@ impl ExportColor {
         }
     }
 
-    #[cfg(feature = "native")]
+    #[cfg(feature = "tiff-input")]
     pub(crate) fn embedded_basis(self) -> &'static str {
         match self {
             Self::Srgb => "embedded-icc-v1",

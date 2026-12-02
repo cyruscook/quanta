@@ -1,20 +1,29 @@
+use std::collections::BTreeSet;
+#[cfg(feature = "native")]
 use std::{
-    collections::BTreeSet,
     fs,
     io::{self, Read, Seek},
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use quanta_core::{Error, Result, sha256};
+#[cfg(feature = "native")]
+use quanta_core::sha256;
+use quanta_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Manifest, Store, files, is_digest, new_id, store_io_error, sync_directory};
+use crate::{Manifest, is_digest};
+#[cfg(feature = "native")]
+use crate::{Store, files, new_id, store_io_error, sync_directory};
 
+#[cfg(feature = "native")]
 const MAX_REVIEW_BYTES: u64 = 128 * 1024 * 1024;
+#[cfg(feature = "native")]
 const MAX_RECEIPT_BYTES: u64 = 16 * 1024;
+#[cfg(feature = "native")]
 const MAX_FEEDBACK_BYTES: u64 = 3 * 1024 * 1024;
+#[cfg(feature = "native")]
 const MAX_COMMENT_BYTES: usize = 4096;
 const MAX_TITLE_BYTES: usize = 256;
 
@@ -79,6 +88,7 @@ impl Manifest {
     }
 }
 
+#[cfg(feature = "native")]
 impl Store {
     pub fn create_review(
         &self,
@@ -237,6 +247,7 @@ pub(crate) fn validate_definitions(manifest: &Manifest) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "native")]
 fn feedback_path(store: &Store, id: &str) -> PathBuf {
     store
         .root()
@@ -244,6 +255,7 @@ fn feedback_path(store: &Store, id: &str) -> PathBuf {
         .join(format!("feedback-{id}.json"))
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn copy_feedback(from: &Store, manifest: &Manifest, to: &Store) -> Result<()> {
     for review in manifest.reviews.values() {
         if let Some(submission) = from.read_review_submission(&manifest.project_id, review)? {
@@ -258,6 +270,7 @@ pub(crate) fn copy_feedback(from: &Store, manifest: &Manifest, to: &Store) -> Re
     Ok(())
 }
 
+#[cfg(feature = "native")]
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Receipt {
@@ -273,6 +286,7 @@ struct Receipt {
     frame: String,
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn copy_reviews(
     from: &Store,
     manifest: &Manifest,
@@ -352,6 +366,7 @@ pub(crate) fn copy_reviews(
     Ok(())
 }
 
+#[cfg(feature = "native")]
 fn invalid_revision_review(revision: &str, message: impl Into<String>) -> Error {
     Error::new("invalid_review", message)
         .field("review_revisions")

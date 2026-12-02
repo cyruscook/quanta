@@ -1,0 +1,40 @@
+{
+  "package": "onnxruntime-web",
+  "version": "1.23.2",
+  "source": "https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.23.2.tgz",
+  "integrity": "sha512-T09JUtMn+CZLk3mFwqiH0lgQf+4S7+oYHHtk6uhaYAAJI95bTcKi5bOOZYwORXfS/RLZCjDDEXGWIuOCAFlEjg==",
+  "license": "MIT",
+  "license_url": "https://cdn.jsdelivr.net/gh/microsoft/onnxruntime@v1.23.2/LICENSE",
+  "notices": [
+    {
+      "path": "onnxruntime-web-1.23.2/LICENSE",
+      "bytes": 1073,
+      "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+    },
+    {
+      "path": "onnxruntime-web-1.23.2/ThirdPartyNotices.txt",
+      "bytes": 326866,
+      "sha256": "e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc"
+    }
+  ],
+  "provider": "wasm",
+  "threads": 1,
+  "simd": true,
+  "assets": [
+    {
+      "name": "ort.wasm.bundle.min.mjs",
+      "bytes": 68628,
+      "sha256": "cace3b98bee45c1c40ed04e07b984fb66012acacb702e6aecd9008239bf35e99"
+    },
+    {
+      "name": "ort-wasm-simd-threaded.mjs",
+      "bytes": 20321,
+      "sha256": "90a557d15c02bac4504d95b67f431d8594635ed2a0a62a7f2cd83d090ff91d3e"
+    },
+    {
+      "name": "ort-wasm-simd-threaded.wasm",
+      "bytes": 11905541,
+      "sha256": "45eaee27761ad883742a8d4b8fce1538d60ce43b51adf1726fafccc59b8c1a15"
+    }
+  ]
+}

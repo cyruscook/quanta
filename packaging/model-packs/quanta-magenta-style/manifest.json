@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "id": "quanta-magenta-style",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "Google Magenta arbitrary-image-stylization-v1 256 fp16 prediction and transfer revision 1",
+    "revision": "7bb89121bc0375c048e8c186d0a0805595c67c3c",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/tensorflow/examples/blob/7bb89121bc0375c048e8c186d0a0805595c67c3c/LICENSE"
+  },
+  "assets": [
+    {
+      "name": "prediction.tflite",
+      "kind": "tflite",
+      "sha256": "df9578b4141ef1d826f33b5f8e6e8e31bdbbb507b4e1f7ccbd2547ac1299da42",
+      "bytes": 4708350,
+      "url": "https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/style_transfer/android/magenta_arbitrary-image-stylization-v1-256_fp16_prediction_1.tflite"
+    },
+    {
+      "name": "transfer.tflite",
+      "kind": "tflite",
+      "sha256": "53b5243ed5aa33e408db7976c8a8e51a90a0f7708fd122a31428cd00fbdf6aa6",
+      "bytes": 422086,
+      "url": "https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/style_transfer/android/magenta_arbitrary-image-stylization-v1-256_fp16_transfer_1.tflite"
+    }
+  ],
+  "input": {
+    "reference": {
+      "name": "style_image",
+      "shape": [
+        1,
+        256,
+        256,
+        3
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "content": {
+      "name": "content_image",
+      "shape": [
+        1,
+        384,
+        384,
+        3
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "embedding": {
+      "name": "mobilenet_conv/Conv/BiasAdd",
+      "shape": [
+        1,
+        1,
+        1,
+        100
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    }
+  },
+  "output": {
+    "embedding": {
+      "name": "mobilenet_conv/Conv/BiasAdd",
+      "shape": [
+        1,
+        1,
+        1,
+        100
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "stylized": {
+      "name": "transformer/expand/conv3/conv/Sigmoid",
+      "shape": [
+        1,
+        384,
+        384,
+        3
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "materialized": "Straight nonlinear sRGB, RGB UNORM16 little-endian on the content grid"
+  },
+  "preprocessing": {
+    "frame": "Developed oriented SDR sRGB RGB8",
+    "preview_resize": "Stretch full extent with Pillow 13.0.0 bilinear",
+    "normalize": "Divide by 255",
+    "dense_tiles": "384px square, stride 256px, reflect source edge padding, normalized raised-cosine overlap",
+    "embedding_cache_key": "Reference image and model-pack digests"
+  },
+  "runtime": {
+    "native": "LiteRT CPU 1.4.0",
+    "browser": "TensorFlow.js TFLite WASM 0.0.1-alpha.10",
+    "threads": 1,
+    "working_set_basis": "unqualified estimate",
+    "weights": "FP16 stored, FP32 inputs and outputs",
+    "operators": [
+      "ADD",
+      "CONV_2D",
+      "DEPTHWISE_CONV_2D",
+      "DEQUANTIZE",
+      "LOGISTIC",
+      "MEAN",
+      "MIRROR_PAD",
+      "MUL",
+      "RESIZE_NEAREST_NEIGHBOR",
+      "RSQRT",
+      "SQUARED_DIFFERENCE",
+      "SUB"
+    ]
+  },
+  "limits": {
+    "max_input_width": 384,
+    "max_input_height": 384,
+    "working_set_bytes": 268435456
+  }
+}

@@ -21,6 +21,10 @@ jobs:
     needs: viewer
     uses: ./.github/workflows/safari-viewer.yml
 
+  windows-viewer:
+    needs: viewer
+    uses: ./.github/workflows/windows-viewer.yml
+
   reference:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -57,7 +61,7 @@ jobs:
 
   release-assets:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [reference, viewer, safari-viewer]
+    needs: [reference, viewer, safari-viewer, windows-viewer]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:

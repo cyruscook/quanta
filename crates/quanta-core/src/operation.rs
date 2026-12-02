@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Error, GridSpace, InputDomain, Node, Parameters, RENDERER_VERSION, Result, SignalState,
-    Transfer,
+    Transfer, adaptive_grade_lut,
     operations_geometry::{GEOMETRY_OPERATIONS, geometry_schema},
     recipe::{renderer_available, unavailable_renderer},
 };
@@ -106,6 +106,7 @@ const OPERATIONS: &[&str] = &[
     "demosaic",
     "white_balance",
     "exposure",
+    "adaptive_grade",
     "filmic_rgb",
     "sharpen",
 ];
@@ -203,6 +204,7 @@ pub fn operation_schema_for_renderer(
         "lens_vignette"
         | "lens_chromatic_aberration"
         | "exposure"
+        | "adaptive_grade"
         | "black_white_points"
         | "tone_curve"
         | "tone_equalizer"
@@ -336,6 +338,26 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
             "point",
             vec![number("ev", "EV", -16.0, 16.0, Some(json!(0.0)))],
         ),
+        "adaptive_grade" => (
+            "Apply a retained adaptive sRGB lookup table with editable strength and an optional mask.",
+            Stage::Light,
+            true,
+            "point on the full-resolution source grid",
+            vec![
+                ParameterSchema {
+                    name: "lut".into(),
+                    kind: ParameterType::Text,
+                    units: "SHA-256 digest of the retained grade LUT".into(),
+                    required: true,
+                    minimum: None,
+                    maximum: None,
+                    multiple_of: None,
+                    values: Vec::new(),
+                    default: None,
+                },
+                number("strength", "blend fraction", 0.0, 1.0, Some(json!(0.65))),
+            ],
+        ),
         "filmic_rgb" => (
             "Map scene-linear RGB to SDR with a smooth toe and shoulder, preserving middle gray and fitting colors into the display gamut.",
             Stage::View,
@@ -387,6 +409,7 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
     let domains = match kind {
         "demosaic" | "white_balance" => vec![InputDomain::Raw],
         "filmic_rgb" => vec![InputDomain::SceneLinear, InputDomain::Raw],
+        "adaptive_grade" => vec![InputDomain::DisplayReferred],
         _ => DOMAINS.into(),
     };
     Ok(OperationSchema {
@@ -523,6 +546,18 @@ pub(crate) fn normalize(
         let value = normalize_value(parameter, value)
             .map_err(|message| parameter_error(&node.id, key, message))?;
         node.params.insert(key.clone(), value);
+    }
+    if let Some(lut) = adaptive_grade_lut(node)
+        && (lut.len() != 64
+            || !lut
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    {
+        return Err(parameter_error(
+            &node.id,
+            "lut",
+            "Expected a lowercase SHA-256 LUT digest",
+        ));
     }
     validate_adjustment(node)?;
     Ok((schema.stage, *signal_contract))

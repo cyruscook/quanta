@@ -6,195 +6,99 @@ use std::{
     time::{Duration, Instant},
 };
 
-use quanta_core::{Error, MaskKind, Result, digest_json, sha256};
+use quanta_core::{Error, Result, digest_json};
 use quanta_ml::{
-    CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2, Inference, MODEL_ID, Model, Worker,
-    WorkerPool,
+    CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2, Inference, MODEL_ID, Model, SegmentPrompt,
+    Worker, WorkerPool, segment_rgb8,
 };
-use quanta_render::{OutputProfile, RenderSpec, create_mask, point_to_source};
+use quanta_render::RenderSpec;
 use quanta_store::{InferenceRecord, Store};
-use serde_json::json;
 
 use crate::{SegmentRequest, SegmentResult, Service};
 
 impl Service {
-    pub fn segment(&self, mut request: SegmentRequest) -> Result<SegmentResult> {
-        if request.idempotency_key.is_empty() {
-            return Err(
-                Error::new("invalid_request", "An idempotency key is required")
-                    .field("idempotency_key"),
-            );
-        }
-        request.seed = Some(request.seed.unwrap_or(0));
-        for point in request
-            .positive_points
-            .iter_mut()
-            .chain(&mut request.negative_points)
-        {
-            for coordinate in point {
-                if *coordinate == 0.0 {
-                    *coordinate = 0.0;
-                }
-            }
-        }
-        let request_digest = digest_json(&(
-            1_u32,
-            &request.revision,
-            &request.frame,
-            &request.model,
-            &request.positive_points,
-            &request.negative_points,
-            request.seed,
-        ));
+    pub fn segment(&self, request: SegmentRequest) -> Result<SegmentResult> {
+        let mut prompt = SegmentPrompt {
+            revision: request.revision,
+            frame: request.frame,
+            model: request.model,
+            idempotency_key: request.idempotency_key,
+            positive_points: request.positive_points,
+            negative_points: request.negative_points,
+            seed: request.seed,
+        };
+        prompt.normalize()?;
+        let request_digest = prompt.digest();
         let (store, manifest) = Store::open_snapshot(&request.document)?;
-        if let Some(record) = manifest.inferences.get(&request.idempotency_key) {
-            return inference_result(&store, &request, &request_digest, record);
+        if let Some(record) = manifest.inferences.get(&prompt.idempotency_key) {
+            return inference_result(&store, &prompt, &request_digest, record);
         }
 
         let snapshot_project = manifest.project_id.clone();
         let _claim = InferenceClaim::acquire(
             store.root(),
             &snapshot_project,
-            &request.idempotency_key,
+            &prompt.idempotency_key,
             &request_digest,
         )?;
         let manifest = store.read()?;
         if manifest.project_id != snapshot_project {
             return Err(document_changed());
         }
-        if let Some(record) = manifest.inferences.get(&request.idempotency_key) {
-            return inference_result(&store, &request, &request_digest, record);
+        if let Some(record) = manifest.inferences.get(&prompt.idempotency_key) {
+            return inference_result(&store, &prompt, &request_digest, record);
         }
-        manifest.revision(&request.revision)?;
-        let frame = manifest.frame(&request.frame)?;
-        if frame.revision != request.revision {
-            return Err(Error::new(
-                "frame_mismatch",
-                "Prompt frame belongs to a different revision",
-            )
-            .field("frame")
-            .detail("frame", request.frame.as_str())
-            .detail("frame_revision", frame.revision.as_str())
-            .detail("requested_revision", request.revision.as_str()));
-        }
-        if request.positive_points.is_empty() {
-            return Err(
-                Error::new("invalid_request", "At least one positive point is required")
-                    .field("positive_points"),
-            );
-        }
-        for (field, points) in [
-            ("positive_points", &request.positive_points),
-            ("negative_points", &request.negative_points),
-        ] {
-            for (index, point) in points.iter().enumerate() {
-                point_to_source(frame, *point)
-                    .map_err(|error| error.field(format!("{field}[{index}]")))?;
-            }
-        }
+        manifest.revision(&prompt.revision)?;
+        let frame = manifest.frame(&prompt.frame)?;
+        prompt.validate_points(frame)?;
         let settings: RenderSpec = manifest
             .frame_settings
-            .get(&request.frame)
+            .get(&prompt.frame)
             .cloned()
-            .ok_or_else(|| unreplayable_frame(&request.frame))
+            .ok_or_else(|| unreplayable_frame(&prompt.frame))
             .and_then(|settings| {
-                serde_json::from_value(settings).map_err(|_| unreplayable_frame(&request.frame))
+                serde_json::from_value(settings).map_err(|_| unreplayable_frame(&prompt.frame))
             })?;
-        if settings.profile != OutputProfile::Srgb
-            || settings.overlay.is_some()
-            || settings.coverage.is_some()
-        {
-            return Err(Error::new(
-                "frame_mismatch",
-                "Segmentation requires a developed sRGB frame with no mask visualization",
-            )
-            .field("frame")
-            .detail("frame", request.frame.as_str()));
-        }
+        prompt.validate_settings(&settings)?;
         let store = self.authorize_source(store, &manifest)?;
-        let predictor = Predictor::new(&request.model)?;
+        let predictor = Predictor::new(&prompt.model)?;
         let (input_pixel_digest, rgb8) = {
             let context =
-                self.evaluation(&store, &manifest, &[&request.revision], &settings, None)?;
-            let rendered = context.render(&request.revision, &settings)?;
+                self.evaluation(&store, &manifest, &[&prompt.revision], &settings, None)?;
+            let rendered = context.render(&prompt.revision, &settings)?;
             if &rendered.frame != frame {
-                return Err(unreplayable_frame(&request.frame));
+                return Err(unreplayable_frame(&prompt.frame));
             }
-            let rgb8: Vec<u8> = rendered
-                .pixels
-                .iter()
-                .flat_map(|pixel| {
-                    let alpha = pixel[3].clamp(0.0, 1.0);
-                    std::array::from_fn::<_, 3, _>(|channel| {
-                        let value = pixel[channel].clamp(0.0, 1.0) * alpha + (1.0 - alpha);
-                        (value * 255.0).round() as u8
-                    })
-                })
-                .collect();
-            (rendered.pixel_digest.clone(), rgb8)
+            (
+                rendered.pixel_digest.clone(),
+                segment_rgb8(&rendered.pixels),
+            )
         };
         let inference =
-            predictor.segment(&self.inference, frame.width, frame.height, &rgb8, &request)?;
-        let raster_digest = store.put_blob(&inference.coverage)?;
-        let mask = create_mask(
-            frame,
-            MaskKind::Raster {
-                digest: raster_digest.clone(),
-                width: frame.width,
-                height: frame.height,
-            },
-        )?;
+            predictor.segment(&self.inference, frame.width, frame.height, &rgb8, &prompt)?;
+        let (mask, metadata) = prompt.materialize(frame, &input_pixel_digest, &rgb8, &inference)?;
+        store.put_blob(&inference.coverage)?;
         let record = InferenceRecord {
             request_digest: request_digest.clone(),
             mask_ids: vec![mask.id.clone()],
-            metadata: json!({
-                "model": inference.model,
-                "idempotency_key": request.idempotency_key,
-                "source_revision": request.revision,
-                "source_frame": request.frame,
-                "input_pixel_digest": input_pixel_digest,
-                "input_rgb8_digest": sha256(&rgb8),
-                "input_preprocessing_version": 1,
-                "request_digest": request_digest,
-                "raster_digest": raster_digest,
-                "raster_format": "coverage-u8",
-                "prompt": {
-                    "positive_points": request.positive_points,
-                    "negative_points": request.negative_points,
-                },
-                "settings": inference.settings,
-                "preprocessing": {
-                    "engine": {
-                        "input": "srgb-rgb8",
-                        "alpha": "composite-over-white",
-                        "quantization": "nearest-u8",
-                    },
-                    "worker": inference.preprocessing,
-                },
-                "seed": request.seed,
-                "mapping": if let Some(map) = &frame.geometry {
-                    json!({"geometry": map, "raster_width": frame.width, "raster_height": frame.height})
-                } else {
-                    json!({"source_to_frame": frame.source_to_frame, "raster_width": frame.width, "raster_height": frame.height})
-                },
-            }),
+            metadata,
         };
         store.transact(|current| {
             if current.project_id != snapshot_project {
                 return Err(document_changed());
             }
-            if let Some(record) = current.inferences.get(&request.idempotency_key) {
-                return inference_result(&store, &request, &request_digest, record);
+            if let Some(record) = current.inferences.get(&prompt.idempotency_key) {
+                return inference_result(&store, &prompt, &request_digest, record);
             }
-            if current.frame(&request.frame)? != frame
-                || current.frame_settings.get(&request.frame)
-                    != manifest.frame_settings.get(&request.frame)
-                || current.revision(&request.revision)?.recipe
-                    != manifest.revision(&request.revision)?.recipe
+            if current.frame(&prompt.frame)? != frame
+                || current.frame_settings.get(&prompt.frame)
+                    != manifest.frame_settings.get(&prompt.frame)
+                || current.revision(&prompt.revision)?.recipe
+                    != manifest.revision(&prompt.revision)?.recipe
             {
-                return Err(unreplayable_frame(&request.frame));
+                return Err(unreplayable_frame(&prompt.frame));
             }
-            let result = inference_result(&store, &request, &request_digest, &record)?;
+            let result = inference_result(&store, &prompt, &request_digest, &record)?;
             if let Some(existing) = current.masks.get(&mask.id)
                 && existing != &mask
             {
@@ -207,7 +111,7 @@ impl Service {
             current.masks.entry(mask.id.clone()).or_insert(mask);
             current
                 .inferences
-                .insert(request.idempotency_key.clone(), record);
+                .insert(prompt.idempotency_key.clone(), record);
             Ok(result)
         })
     }
@@ -215,17 +119,17 @@ impl Service {
 
 fn inference_result(
     store: &Store,
-    request: &SegmentRequest,
+    prompt: &SegmentPrompt,
     request_digest: &str,
     record: &InferenceRecord,
 ) -> Result<SegmentResult> {
     if record.request_digest != request_digest {
-        return Err(idempotency_conflict(&request.idempotency_key));
+        return Err(idempotency_conflict(&prompt.idempotency_key));
     }
     Ok(SegmentResult {
         document: store.root().to_path_buf(),
-        revision: request.revision.clone(),
-        frame: request.frame.clone(),
+        revision: prompt.revision.clone(),
+        frame: prompt.frame.clone(),
         mask_ids: record.mask_ids.clone(),
         metadata: record.metadata.clone(),
     })
@@ -363,8 +267,7 @@ pub(crate) fn discover_models() -> (Vec<Model>, Option<Error>) {
 }
 
 enum Predictor {
-    CpuV1,
-    CpuV2,
+    Cpu,
     Sam(Worker),
 }
 
@@ -377,8 +280,7 @@ impl Predictor {
                 .retryable(true));
         }
         match model {
-            CPU_MODEL_ID => Ok(Self::CpuV1),
-            CPU_V2_MODEL_ID => Ok(Self::CpuV2),
+            CPU_MODEL_ID | CPU_V2_MODEL_ID => Ok(Self::Cpu),
             MODEL_ID => Worker::from_env()?.map(Self::Sam).ok_or_else(|| {
                 Error::new(
                     "model_unavailable",
@@ -402,21 +304,23 @@ impl Predictor {
         width: u32,
         height: u32,
         rgb8: &[u8],
-        request: &SegmentRequest,
+        prompt: &SegmentPrompt,
     ) -> Result<Inference> {
-        let positive = &request.positive_points;
-        let negative = &request.negative_points;
-        let seed = request.seed;
         match self {
-            Self::CpuV1 => CpuPoint::segment(width, height, rgb8, positive, negative, seed),
-            Self::CpuV2 => CpuPointV2::segment(width, height, rgb8, positive, negative, seed),
-            Self::Sam(worker) => {
-                pool.segment(worker, width, height, rgb8, positive, negative, seed)
-            }
+            Self::Cpu => prompt.infer_cpu(width, height, rgb8),
+            Self::Sam(worker) => pool.segment(
+                worker,
+                width,
+                height,
+                rgb8,
+                &prompt.positive_points,
+                &prompt.negative_points,
+                prompt.seed,
+            ),
         }
     }
 }
 
-fn inference_disabled() -> bool {
+pub(crate) fn inference_disabled() -> bool {
     std::env::var_os("QUANTA_DISABLE_INFERENCE").is_some_and(|value| value == "1")
 }

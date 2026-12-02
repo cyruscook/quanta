@@ -1,0 +1,42 @@
+{
+  "purpose": "Feasibility gates registered before inspecting runtime outputs. They do not replace the release qualification matrix.",
+  "adaptive_lut": {
+    "fixtures": [
+      "tests/fixtures/segmentation-held-out/lunar-astronaut.png",
+      "synthetic:neutral-and-saturated-cube"
+    ],
+    "pytorch_onnx_lut_max_absolute_error": 0.0001,
+    "native_wasm_lut_max_absolute_error": 0.0002,
+    "independent_replay_rgba_max_absolute_error": 2e-06,
+    "identity_zero_strength_zero_mask_and_alpha": "bitwise equality"
+  },
+  "depth": {
+    "fixtures": [
+      "tests/fixtures/segmentation-held-out/lunar-astronaut.png",
+      "synthetic:inverted-depth-edge"
+    ],
+    "native_wasm_error_relative_to_native_range": 0.002,
+    "astronaut_subject_background_median_difference_min_normalized": 0.1,
+    "independent_replay_coverage_max_absolute_error": 2e-06
+  },
+  "style": {
+    "fixtures": [
+      "tests/fixtures/segmentation-held-out/lunar-astronaut.png",
+      "synthetic:ink-lines",
+      "synthetic:color-blocks"
+    ],
+    "native_wasm_rgb_mean_absolute_error": 0.003,
+    "native_wasm_rgb_max_absolute_error": 0.05,
+    "reference_switch_rgb_mean_absolute_difference_min": 0.03,
+    "independent_replay_rgba_max_absolute_error": 2e-06,
+    "zero_strength_zero_mask_and_alpha": "bitwise equality",
+    "seam_gradient_ratio_max": 1.8,
+    "seam_profile": {
+      "content": "synthetic:gray-ramp-with-diagonal-lines",
+      "width": 640,
+      "height": 448,
+      "reference": "synthetic:color-blocks",
+      "measure": "maximum mean absolute first difference across the interior stride boundaries relative to one quarter-stride on each side"
+    }
+  }
+}

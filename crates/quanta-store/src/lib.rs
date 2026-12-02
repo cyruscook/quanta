@@ -2,29 +2,40 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+#[cfg(feature = "native")]
+use std::{
     fs::{self, File},
     io::{self, Read, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 pub use quanta_core::Source;
+#[cfg(feature = "native")]
+use quanta_core::sha256;
 use quanta_core::{
     Edit, Error, Frame, Mask, MaskKind, Node, PlanStepKind, RENDERER_VERSION, Recipe, ResolvedPlan,
-    Result, Revision, operation_mask_references, sha256,
+    Result, Revision, operation_mask_references,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod catalog;
+#[cfg(feature = "native")]
 mod files;
+mod grade;
+pub mod portable;
 mod review;
+#[cfg(feature = "native")]
 mod snapshot;
 
 pub use catalog::{CAS_MANIFEST_VERSION, SourceStorage};
 pub use review::{
     Review, ReviewComment, ReviewItem, ReviewItemRequest, ReviewRecord, ReviewSubmission,
 };
+#[cfg(feature = "native")]
 pub use snapshot::Verification;
 
 const MANIFEST_FILE: &str = "manifest.json";
@@ -47,11 +58,94 @@ pub struct Manifest {
     pub frame_settings: BTreeMap<String, Value>,
     #[serde(default)]
     pub inferences: BTreeMap<String, InferenceRecord>,
+    #[serde(skip)]
+    pub(crate) grade_luts: grade::Luts,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reviews: BTreeMap<String, Review>,
 }
 
 impl Manifest {
+    fn create_with_storage(
+        project_id: String,
+        source: Source,
+        length: u64,
+        observed: &str,
+        mut recipe: Recipe,
+        mut storage: SourceStorage,
+    ) -> Result<Self> {
+        if !is_digest(&project_id) {
+            return Err(
+                Error::new("invalid_digest", "Expected a lowercase SHA-256 project ID")
+                    .field("project_id"),
+            );
+        }
+        if recipe.source != source.identity {
+            return Err(Error::new(
+                "invalid_source",
+                "Recipe source differs from document source",
+            )
+            .field("source"));
+        }
+        if observed != source.identity.digest {
+            return Err(Error::new(
+                "source_digest_mismatch",
+                "Source bytes differ from the recorded digest",
+            )
+            .field("source")
+            .detail("expected_digest", source.identity.digest.as_str())
+            .detail("observed_digest", observed));
+        }
+        if recipe.renderer_available() {
+            recipe.normalize()?;
+        }
+        let revision = Revision::new(None, recipe);
+        if let SourceStorage::Managed { byte_length, .. } = &mut storage {
+            *byte_length = Some(length);
+        }
+        Ok(Self {
+            version: CAS_MANIFEST_VERSION,
+            project_id,
+            source,
+            source_storage: storage,
+            head: revision.id.clone(),
+            revisions: BTreeMap::from([(revision.id.clone(), revision)]),
+            masks: BTreeMap::new(),
+            frames: BTreeMap::new(),
+            frame_settings: BTreeMap::new(),
+            inferences: BTreeMap::new(),
+            grade_luts: Default::default(),
+            reviews: BTreeMap::new(),
+        })
+    }
+
+    pub fn apply_checked_with<T>(
+        &mut self,
+        base: &str,
+        edits: &[Edit],
+        validate: impl FnOnce(&Manifest, &Recipe) -> Result<T>,
+    ) -> Result<(Revision, T)> {
+        let revision = self.candidate(base, edits)?;
+        let diagnostics = validate(self, &revision.recipe)?;
+        let revision = self
+            .revisions
+            .entry(revision.id.clone())
+            .or_insert(revision)
+            .clone();
+        Ok((revision, diagnostics))
+    }
+
+    pub fn save(&mut self, revision: &str, expected_head: &str) -> Result<Revision> {
+        if self.head != expected_head {
+            return Err(Error::new("head_conflict", "Document head changed")
+                .field("expected_head")
+                .detail("expected_head", expected_head)
+                .detail("observed_head", self.head.as_str()));
+        }
+        let revision = self.revision(revision)?.clone();
+        self.head = revision.id.clone();
+        Ok(revision)
+    }
+
     pub fn revision(&self, id: &str) -> Result<&Revision> {
         self.revisions.get(id).ok_or_else(|| revision_not_found(id))
     }
@@ -117,6 +211,12 @@ impl Manifest {
             .node(&node.id));
         }
         let mut dependencies = NodeDependencies::default();
+        if let Some(digest) = quanta_core::adaptive_grade_lut(node) {
+            if self.grade_lut(digest).is_none() {
+                return Err(grade::lut_missing(digest).node(&node.id));
+            }
+            dependencies.pins.insert(digest.into());
+        }
         for (field, mask) in operation_mask_references(node) {
             self.add_mask_dependencies(recipe, mask, &mut dependencies)
                 .map_err(|error| error.field(field).node(&node.id))?;
@@ -202,12 +302,14 @@ pub struct InferenceRecord {
     pub metadata: Value,
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone, Debug)]
 pub struct Store {
     root: PathBuf,
     authorized_source: Option<PathBuf>,
 }
 
+#[cfg(feature = "native")]
 impl Store {
     /// Opens the manifest without requiring the original bytes or renderer to be available.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -240,47 +342,19 @@ impl Store {
         root: impl AsRef<Path>,
         source: Source,
         source_bytes: &[u8],
-        mut recipe: Recipe,
-        mut storage: SourceStorage,
+        recipe: Recipe,
+        storage: SourceStorage,
     ) -> Result<Self> {
         let root = root.as_ref();
-        if recipe.source != source.identity {
-            return Err(Error::new(
-                "invalid_source",
-                "Recipe source differs from document source",
-            )
-            .field("source"));
-        }
         let observed = sha256(source_bytes);
-        if observed != source.identity.digest {
-            return Err(Error::new(
-                "source_digest_mismatch",
-                "Source bytes differ from the recorded digest",
-            )
-            .field("source")
-            .detail("expected_digest", source.identity.digest.as_str())
-            .detail("observed_digest", observed));
-        }
-        if recipe.renderer_available() {
-            recipe.normalize()?;
-        }
-        let revision = Revision::new(None, recipe);
-        if let SourceStorage::Managed { byte_length, .. } = &mut storage {
-            *byte_length = Some(source_bytes.len() as u64);
-        }
-        let mut manifest = Manifest {
-            version: CAS_MANIFEST_VERSION,
-            project_id: new_id("project")?,
+        let mut manifest = Manifest::create_with_storage(
+            new_id("project")?,
             source,
-            source_storage: storage,
-            head: revision.id.clone(),
-            revisions: BTreeMap::from([(revision.id.clone(), revision)]),
-            masks: BTreeMap::new(),
-            frames: BTreeMap::new(),
-            frame_settings: BTreeMap::new(),
-            inferences: BTreeMap::new(),
-            reviews: BTreeMap::new(),
-        };
+            source_bytes.len() as u64,
+            &observed,
+            recipe,
+            storage,
+        )?;
         let mut store = Self::new_destination(root)?;
         let _lock = store.lock()?;
         match store.read() {
@@ -326,10 +400,6 @@ impl Store {
     }
 
     fn read_snapshot(&self) -> Result<(Manifest, catalog::Publication)> {
-        #[derive(Deserialize)]
-        struct RootVersion {
-            version: u32,
-        }
         let path = self.root.join(MANIFEST_FILE);
         let file = files::open_safe(&self.root, &path, false)
             .map_err(|error| manifest_io_error(error, &path))?;
@@ -338,20 +408,10 @@ impl Store {
         file.take(MAX_ROOT_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| manifest_io_error(error, &path))?;
-        let header: RootVersion =
-            serde_json::from_slice(&bytes).map_err(|error| invalid_manifest(error, &path))?;
-        if header.version != CAS_MANIFEST_VERSION {
-            return Err(Error::new(
-                "unsupported_manifest",
-                "Document manifest version is unavailable",
-            )
-            .field("version")
-            .detail("manifest_version", header.version)
-            .detail("available_version", CAS_MANIFEST_VERSION));
-        }
-        let root =
-            serde_json::from_slice(&bytes).map_err(|error| invalid_manifest(error, &path))?;
-        catalog::read(self, root, &path)
+        catalog::read(&bytes, &path, &mut |digest, limit| {
+            let path = files::object_path(self.root(), digest)?;
+            files::read_blob(self.root(), &path, digest, limit)
+        })
     }
 
     pub fn review_link_identity(&self, revision: Option<&str>) -> Result<String> {
@@ -406,30 +466,11 @@ impl Store {
         edits: &[Edit],
         validate: impl FnOnce(&Manifest, &Recipe) -> Result<T>,
     ) -> Result<(Revision, T)> {
-        self.transact(|manifest| {
-            let revision = manifest.candidate(base, edits)?;
-            let diagnostics = validate(manifest, &revision.recipe)?;
-            let revision = manifest
-                .revisions
-                .entry(revision.id.clone())
-                .or_insert(revision)
-                .clone();
-            Ok((revision, diagnostics))
-        })
+        self.transact(|manifest| manifest.apply_checked_with(base, edits, validate))
     }
 
     pub fn save(&self, revision: &str, expected_head: &str) -> Result<Revision> {
-        self.transact(|manifest| {
-            if manifest.head != expected_head {
-                return Err(Error::new("head_conflict", "Document head changed")
-                    .field("expected_head")
-                    .detail("expected_head", expected_head)
-                    .detail("observed_head", manifest.head.as_str()));
-            }
-            let revision = manifest.revision(revision)?.clone();
-            manifest.head = revision.id.clone();
-            Ok(revision)
-        })
+        self.transact(|manifest| manifest.save(revision, expected_head))
     }
 
     pub fn set_revision_label(&self, revision: &str, label: &str) -> Result<Revision> {
@@ -654,13 +695,25 @@ impl Store {
         prior: Option<(&Manifest, catalog::Publication)>,
     ) -> Result<()> {
         let path = self.root.join(MANIFEST_FILE);
-        let root = catalog::write(self, manifest, generation, prior, &path)?;
-        let bytes =
-            serde_json::to_vec_pretty(&root).map_err(|error| invalid_manifest(error, &path))?;
+        let bytes = catalog::write(
+            manifest,
+            generation,
+            prior,
+            &path,
+            &mut |digest, bytes| {
+                let path = files::object_path(self.root(), digest)?;
+                files::put_blob(self.root(), &path, digest, |file| {
+                    file.write_all(bytes)
+                        .map_err(|error| store_io_error(error, &path))
+                })
+            },
+            &mut |mask| catalog::verify_raster(self, mask),
+        )?;
         files::publish_root(&self.root, &path, &bytes)
     }
 }
 
+#[cfg(feature = "native")]
 fn require_same_source(current: &Manifest, admitted: &Manifest) -> Result<()> {
     if current.project_id == admitted.project_id
         && current.source == admitted.source
@@ -675,6 +728,7 @@ fn require_same_source(current: &Manifest, admitted: &Manifest) -> Result<()> {
     )
 }
 
+#[cfg(feature = "native")]
 fn source_io_error(error: io::Error, path: &Path) -> Error {
     let code = if error.kind() == io::ErrorKind::NotFound {
         "source_unavailable"
@@ -687,7 +741,7 @@ fn source_io_error(error: io::Error, path: &Path) -> Error {
         .detail("cause", error.to_string())
 }
 
-#[cfg(unix)]
+#[cfg(all(feature = "native", unix))]
 fn open_linked_source(path: &Path) -> Result<File> {
     use rustix::fs::{Mode, OFlags, open};
 
@@ -697,7 +751,7 @@ fn open_linked_source(path: &Path) -> Result<File> {
         .map_err(|error| source_io_error(error.into(), path))
 }
 
-#[cfg(not(unix))]
+#[cfg(all(feature = "native", not(unix)))]
 fn open_linked_source(path: &Path) -> Result<File> {
     File::open(path).map_err(|error| source_io_error(error, path))
 }
@@ -711,14 +765,14 @@ fn revision_not_found(id: &str) -> Error {
     .detail("revision", id)
 }
 
-#[cfg(unix)]
+#[cfg(all(feature = "native", unix))]
 fn sync_directory(path: &Path) -> Result<()> {
     File::open(path)
         .and_then(|directory| directory.sync_all())
         .map_err(|error| store_io_error(error, path))
 }
 
-#[cfg(not(unix))]
+#[cfg(all(feature = "native", not(unix)))]
 fn sync_directory(_path: &Path) -> Result<()> {
     Ok(())
 }
@@ -727,6 +781,7 @@ fn path_value(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+#[cfg(feature = "native")]
 fn manifest_io_error(error: io::Error, path: &Path) -> Error {
     if error.kind() == io::ErrorKind::NotFound {
         Error::new("document_not_found", "Document manifest is missing")
@@ -746,6 +801,7 @@ fn invalid_manifest(error: impl std::fmt::Display, path: &Path) -> Error {
     .detail("path", path_value(path))
 }
 
+#[cfg(feature = "native")]
 fn store_io_error(error: io::Error, path: &Path) -> Error {
     let retryable = matches!(
         error.kind(),
@@ -756,6 +812,7 @@ fn store_io_error(error: io::Error, path: &Path) -> Error {
         .retryable(retryable)
 }
 
+#[cfg(feature = "native")]
 fn new_id(kind: &str) -> Result<String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|error| {

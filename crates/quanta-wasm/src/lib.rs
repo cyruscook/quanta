@@ -1,13 +1,16 @@
 //! Browser boundary for rendering verified Quanta revisions.
 
 mod assets;
+mod author;
 
 use std::{collections::BTreeMap, io::Cursor};
 
 use quanta_core::{
     Error, Frame, MANIFEST_VERSION, QResult, RENDERER_VERSION, SourceIdentity, Transfer, sha256,
 };
-use quanta_io::{DecodedImage, ExportColor, ExportFormat, ExportOptions, quantize_sample};
+use quanta_io::{
+    DecodedImage, DecodedPixels, ExportColor, ExportFormat, ExportOptions, quantize_sample,
+};
 use quanta_render::{
     CheckpointCache, MaskResources, OutputProfile, RasterCoverage, RasterSource, RenderSettings,
     RenderSpec, Rendered, compile, output_dimensions,
@@ -194,13 +197,18 @@ pub fn renderer_version() -> String {
 
 #[wasm_bindgen(js_name = rendererCapabilities)]
 pub fn renderer_capabilities() -> String {
+    #[cfg(feature = "camera")]
+    let source_formats = ["jpeg", "png", "tiff", "dng", "cr2"].as_slice();
+    #[cfg(not(feature = "camera"))]
+    let source_formats = ["jpeg", "png", "tiff"].as_slice();
     serde_json::json!({
         "renderer_versions": [RENDERER_VERSION],
         "execution_class": "wasm32-browser",
-        "source_formats": ["jpeg", "png"],
+        "source_formats": source_formats,
         "source_planes": [0],
         "export_formats": ["jpeg", "png", "tiff"],
         "max_source_pixels": MAX_SOURCE_PIXELS,
+        "max_source_bytes": MAX_SOURCE_BYTES,
         "max_preview_pixels": MAX_OUTPUT_PIXELS,
         "max_preview_dimension": MAX_OUTPUT_DIMENSION,
         "max_export_pixels": MAX_EXPORT_PIXELS
@@ -246,7 +254,7 @@ impl ViewerRenderer {
             .detail("expected_digest", source.identity.digest.as_str())
             .detail("observed_digest", observed_digest));
         }
-        let decoded = quanta_io::decode_raster(
+        let decoded = quanta_io::decode_limited(
             source_bytes,
             Some(source.identity.plane),
             source.interpretation_override.as_deref(),
@@ -414,6 +422,16 @@ impl ViewerRenderer {
         request: Request,
         encoding: Option<&ExportOptions>,
     ) -> QResult<Rendered> {
+        self.render_image_with_reserve(request, encoding, 0, true)
+    }
+
+    fn render_image_with_reserve(
+        &mut self,
+        request: Request,
+        encoding: Option<&ExportOptions>,
+        scratch_reserve: u64,
+        default_preview_size: bool,
+    ) -> QResult<Rendered> {
         let manifest = self.manifest.as_ref().ok_or_else(|| {
             Error::new(
                 "invalid_manifest",
@@ -425,7 +443,15 @@ impl ViewerRenderer {
             revision,
             mut settings,
         } = request;
-        let mut dependencies = Dependencies::new(manifest, self.decoded.info.icc_digest.as_deref());
+        let resident_source_bytes = match &self.decoded.pixels {
+            DecodedPixels::Raster(samples) => samples.capacity() as u64 * 16,
+            DecodedPixels::Raw(plane) => plane.samples.capacity() as u64 * 2,
+        };
+        let mut dependencies = Dependencies::new(
+            manifest,
+            self.decoded.info.profile_digests().collect(),
+            resident_source_bytes,
+        );
         dependencies.add_revision(&revision, 0)?;
         if let Some(mask) = settings.overlay.as_ref().or(settings.coverage.as_ref()) {
             dependencies.add_mask(mask, 0)?;
@@ -433,7 +459,8 @@ impl ViewerRenderer {
         let recipe = &dependencies.recipes[&revision];
         let plan = recipe.resolve_plan()?;
         let geometry = &plan.geometry;
-        if encoding.is_none()
+        if default_preview_size
+            && encoding.is_none()
             && settings.long_edge.is_none()
             && settings.width.is_none()
             && settings.height.is_none()
@@ -454,7 +481,7 @@ impl ViewerRenderer {
             output_pixels,
             settings.coverage.is_some(),
             bounded_encoding,
-            self.display_bytes,
+            self.display_bytes.saturating_add(scratch_reserve),
         )?;
         let active_bytes: u64 = dependencies.rasters.values().sum();
         let inactive_bytes = trim_rasters(
@@ -758,7 +785,7 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        let dependencies = Dependencies::new(&manifest, None);
+        let dependencies = Dependencies::new(&manifest, vec![], 16 * MAX_EXPORT_PIXELS);
         let plan = base.recipe.resolve_plan().unwrap();
         assert!(
             dependencies

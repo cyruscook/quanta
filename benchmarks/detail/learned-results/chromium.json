@@ -1,0 +1,68 @@
+{
+  "chromium": "156.0.8078.79",
+  "onnxruntimeWeb": "1.24.3",
+  "threads": 1,
+  "unexpectedRequests": [],
+  "results": [
+    {
+      "fixture": "fabric",
+      "initMs": 4490.5,
+      "firstMs": 13908.600000000093,
+      "repeatMs": 13521.5,
+      "maxAbs": 0.0000010132789611816406,
+      "maxRoundedCodeDifference": 0,
+      "tiles": {
+        "maxAbs": 0,
+        "ms": 10676.70000000007
+      }
+    },
+    {
+      "fixture": "foliage",
+      "initMs": null,
+      "firstMs": 8193.599999999977,
+      "repeatMs": 9686.5,
+      "maxAbs": 0.0000012516975402832031,
+      "maxRoundedCodeDifference": 0,
+      "tiles": {
+        "maxAbs": 0,
+        "ms": 16954.599999999977
+      }
+    },
+    {
+      "fixture": "shadow",
+      "initMs": null,
+      "firstMs": 8815.699999999953,
+      "repeatMs": 10684.5,
+      "maxAbs": 8.940696716308594e-7,
+      "maxRoundedCodeDifference": 0,
+      "tiles": {
+        "maxAbs": 0,
+        "ms": 12271.800000000047
+      }
+    },
+    {
+      "fixture": "skin",
+      "initMs": null,
+      "firstMs": 15254.400000000023,
+      "repeatMs": 16521.399999999907,
+      "maxAbs": 7.152557373046875e-7,
+      "maxRoundedCodeDifference": 0,
+      "tiles": {
+        "maxAbs": 0,
+        "ms": 15078.599999999977
+      }
+    },
+    {
+      "fixture": "skyline",
+      "initMs": null,
+      "firstMs": 9802.099999999977,
+      "repeatMs": 10411.600000000093,
+      "maxAbs": 8.940696716308594e-7,
+      "maxRoundedCodeDifference": 0,
+      "tiles": {
+        "maxAbs": 0,
+        "ms": 22548.400000000023
+      }
+    }
+  ]
+}
