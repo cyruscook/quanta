@@ -33,7 +33,9 @@ chmod 755 "$stage"
 # Keep the deployment limited to the application's source files and generated WASM assets.
 cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js,portrait.js,author.js,project-archive.js,offline.js,model-packs.js,model-runtime.js,style-inference.js,denoise-inference.js,AGENT.md} "$stage/"
 cp viewer/{NOTICE.md,rawler-LGPL-2.1.txt} "$stage/"
-printf '{"version":"%s","commit":"%s","channel":"development"}\n' "$version" "$commit" > "$stage/version.json"
+channel=development
+if [[ -n ${QUANTA_VIEWER_TAG:-} ]]; then channel=release; fi
+printf '{"version":"%s","commit":"%s","channel":"%s"}\n' "$version" "$commit" "$channel" > "$stage/version.json"
 
 mkdir "$stage/models"
 if [[ -n ${QUANTA_ORT_DIST:-} ]]; then

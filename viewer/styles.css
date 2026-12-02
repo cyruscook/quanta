@@ -385,7 +385,7 @@ dialog p { color: var(--muted); margin-top: 4px; }
 .export-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 #export-request { width: 100%; margin-top: 8px; resize: vertical; font: inherit; }
 #remove-dialog { width: min(96vw, 880px); max-height: 96dvh; }
-#selection-dialog { width: min(94vw, 680px); max-height: 94dvh; }
+#selection-dialog, #generative-repair-dialog { width: min(94vw, 680px); max-height: 94dvh; }
 .selection-stage { display: grid; place-items: center; height: min(48dvh, 440px); background: var(--alpha-background); }
 .selection-stage canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; cursor: crosshair; }
 .selection-stage canvas:focus-visible { outline-offset: 3px; }

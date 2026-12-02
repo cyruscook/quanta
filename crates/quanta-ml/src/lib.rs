@@ -16,7 +16,9 @@ mod sam_worker;
 mod segment;
 pub use cpu_point::{CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2};
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-onnx"))]
-pub use onnx_cpu::{load_pack_files, open_cpu_session, run_cpu_f32, run_cpu_f32_inputs, run_cpu_f32_many};
+pub use onnx_cpu::{
+    load_pack_files, open_cpu_session, run_cpu_f32, run_cpu_f32_inputs, run_cpu_f32_many,
+};
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-onnx"))]
 pub use ort::session::Session as CpuSession;
 pub use pack::{

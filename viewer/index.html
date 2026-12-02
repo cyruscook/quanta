@@ -193,6 +193,7 @@
         <button id="show-grade" type="button" aria-haspopup="dialog" hidden>Suggest grade…</button>
         <button id="show-denoise" type="button" aria-haspopup="dialog" hidden>Learned denoise…</button>
         <button id="show-style" type="button" aria-haspopup="dialog" hidden>Reference style…</button>
+        <button id="show-generative-repair" type="button" aria-haspopup="dialog" hidden>Repair region…</button>
         <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>
         <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
         <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
@@ -433,6 +434,27 @@
     </form>
     <p id="style-status" role="status"></p>
     <img id="style-preview-image" class="style-preview-image" alt="Reference style preview" hidden>
+  </dialog>
+  <dialog id="generative-repair-dialog" aria-labelledby="generative-repair-heading" aria-describedby="generative-repair-help">
+    <header class="dialog-heading">
+      <h2 id="generative-repair-heading">Repair a region</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </header>
+    <p id="generative-repair-help">Choose a stored mask on this revision’s native pixel grid. Click the photo to center the target or enter the mask-frame coordinates. Use at most 208 pixels per side.</p>
+    <p id="generative-repair-pack"></p>
+    <label>Target mask <select id="generative-repair-mask"></select></label>
+    <div class="selection-stage" id="generative-repair-stage" hidden>
+      <canvas id="generative-repair-canvas" role="img" aria-label="Photo with the selected mask and repair region"></canvas>
+    </div>
+    <form id="generative-repair-form" class="remove-actions">
+      <label>Left <input id="repair-x" type="number" min="0" required></label>
+      <label>Top <input id="repair-y" type="number" min="0" required></label>
+      <label>Width <input id="repair-width" type="number" min="1" max="208" required></label>
+      <label>Height <input id="repair-height" type="number" min="1" max="208" required></label>
+      <label>Strength <input id="repair-strength" type="number" min="0" max="1" value="1" step="any" required></label>
+      <button id="generative-repair-submit" class="primary" type="submit" disabled>Create candidate</button>
+    </form>
+    <p id="generative-repair-status" role="status"></p>
   </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-revision">
     <header class="dialog-heading">

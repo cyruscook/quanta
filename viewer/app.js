@@ -81,11 +81,13 @@ let exportSession;
 let selectionSession;
 let gradeSession;
 let styleSession;
+let repairSession;
 let folderExport;
 let modelPacksAvailable = false;
 let installedGrade = false;
 let installedStyle = false;
 let installedDenoise = false;
+let installedRepair = false;
 let gradeDownload;
 let installedPortrait = false;
 const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
@@ -212,6 +214,7 @@ function renderTop() {
   if (selectionSession && selectionSession.key !== project?.key) byId("selection-dialog").close();
   if (gradeSession && gradeSession.key !== project?.key) byId("grade-dialog").close();
   if (styleSession && styleSession.key !== project?.key) byId("style-dialog").close();
+  if (repairSession && repairSession.key !== project?.key) byId("generative-repair-dialog").close();
   show("project-context", project);
   show("project-mode", !state.review);
   show("leave-review", state.reviewLink?.reviewId);
@@ -235,6 +238,7 @@ function renderTop() {
   show("show-grade", editable && installedGrade);
   show("show-style", editable && installedStyle);
   show("show-denoise", editable && installedDenoise);
+  show("show-generative-repair", editable && state.selected);
   byId("save-project").disabled = !state.selected || state.selected === project?.manifest.head;
   if (exportSession) {
     if (exportSession.project.key !== project?.key || exportSession.project.mode !== project?.mode) closeExport();
@@ -817,6 +821,11 @@ function renderInspector() {
       card.append(values);
     }
     block.push(card);
+  }
+  if (!state.reviewLink && !state.reviewLinkError) {
+    for (const node of selected.recipe.operations.filter(({ type }) => type === "generative_repair")) {
+      block.push(repairProvenance(selected, node));
+    }
   }
   byId("changes").replaceChildren(...block);
   renderMaskControls();
@@ -2240,6 +2249,202 @@ styleForm.addEventListener("submit", async (event) => {
   }
 });
 
+function repairMethod(provenance) {
+  if (provenance.model === "migan-places2-256-v1") return "MI-GAN Places2 · 256 px · v1";
+  if (provenance.model === "periodic-neighbor-sampling-v1") return "Periodic sample repair · v1";
+  return provenance.model;
+}
+
+function repairProvenance(revision, node) {
+  const details = make("details", "change-card");
+  const text = make("p", "inspector-detail");
+  details.append(make("summary", null, `Repair provenance · ${node.id}`), text);
+  const document = state.project.manifest.project_id;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || text.textContent) return;
+    text.textContent = "Reading repair receipt…";
+    try {
+      const { result } = await author.run("describe", { document, revision: revision.id });
+      const receipts = Object.values(result.inferences ?? {}).map(({ metadata }) => metadata)
+        .filter((metadata) => metadata?.patch_sha256 === node.params.patch && metadata.provenance);
+      const provenance = (receipts.find(({ candidate }) => candidate === revision.id) ?? receipts[0])?.provenance;
+      text.textContent = provenance ? `${repairMethod(provenance)} · ${provenance.runtime}` : "No inference receipt found.";
+      if (provenance) {
+        const pin = make("p", "inspector-detail", "Graph or method SHA-256 ");
+        pin.append(make("code", "change-id", provenance.graph_sha256));
+        details.append(pin);
+      }
+    } catch (error) {
+      text.textContent = errorMessage(error);
+    }
+  });
+  return details;
+}
+
+const repairDialog = byId("generative-repair-dialog");
+const repairForm = byId("generative-repair-form");
+const repairMenu = byId("generative-repair-mask");
+const repairCanvas = byId("generative-repair-canvas");
+const repairSubmit = byId("generative-repair-submit");
+const repairRegionFields = Object.fromEntries(["x", "y", "width", "height"].map((field) => [field, byId(`repair-${field}`)]));
+
+function repairTarget(frame) {
+  const target = Object.fromEntries(Object.entries(repairRegionFields).map(([field, input]) => [field, input.valueAsNumber]));
+  const { x, y, width, height } = target;
+  if (Object.values(target).every(Number.isSafeInteger) && x >= 0 && y >= 0
+    && width >= 1 && height >= 1 && width <= 208 && height <= 208
+    && x + width <= frame.width && y + height <= frame.height) return target;
+  return null;
+}
+
+function updateRepairTarget(session) {
+  const frame = session?.masks.get(repairMenu.value);
+  const target = frame && repairTarget(frame);
+  repairSubmit.disabled = !session?.image || session.busy || !target || !byId("repair-strength").validity.valid;
+  if (!session?.image || !frame) return;
+  drawFrame(repairCanvas, session.image);
+  const stage = repairCanvas.parentElement;
+  const scale = Math.min(stage.clientWidth / repairCanvas.width, stage.clientHeight / repairCanvas.height);
+  if (scale <= 0) return;
+  repairCanvas.style.width = `${repairCanvas.width * scale}px`;
+  repairCanvas.style.height = `${repairCanvas.height * scale}px`;
+  if (!target) return;
+  const sx = repairCanvas.width / frame.full_width;
+  const sy = repairCanvas.height / frame.full_height;
+  const rect = [(frame.region.x + target.x) * sx, (frame.region.y + target.y) * sy, target.width * sx, target.height * sy];
+  const ctx = repairCanvas.getContext("2d");
+  ctx.strokeStyle = "#181818";
+  ctx.lineWidth = 4 / scale;
+  ctx.strokeRect(...rect);
+  ctx.strokeStyle = "#ffdf75";
+  ctx.lineWidth = 2 / scale;
+  ctx.strokeRect(...rect);
+}
+
+async function showRepairMask(session) {
+  const mask = repairMenu.value;
+  const frame = session.masks.get(mask);
+  if (!frame) return;
+  session.image = null;
+  const initial = { width: Math.min(128, frame.width), height: Math.min(128, frame.height) };
+  initial.x = Math.floor((frame.width - initial.width) / 2);
+  initial.y = Math.floor((frame.height - initial.height) / 2);
+  for (const [field, input] of Object.entries(repairRegionFields)) input.value = initial[field];
+  updateRepairTarget(session);
+  write("generative-repair-status", "Preparing the selected mask…");
+  try {
+    const image = await renderer.render(session.revision, { long_edge: session.longEdge, overlay: mask }, {
+      signal: session.controller.signal,
+    });
+    if (repairSession !== session || repairMenu.value !== mask) return;
+    session.image = image;
+    show("generative-repair-stage", true);
+    write("generative-repair-status", "");
+    updateRepairTarget(session);
+  } catch (error) {
+    if (repairSession === session && repairMenu.value === mask) write("generative-repair-status", errorMessage(error));
+  }
+}
+
+new ResizeObserver(() => { if (repairDialog.open) updateRepairTarget(repairSession); }).observe(repairCanvas.parentElement);
+byId("show-generative-repair").addEventListener("click", async () => {
+  if (repairDialog.open || state.project?.mode !== "managed" || !state.selected) return;
+  const { key, manifest } = state.project;
+  const session = { key, document: manifest.project_id, revision: state.selected, masks: new Map(), controller: new AbortController() };
+  repairSession = session;
+  repairMenu.replaceChildren(new Option("No compatible masks", ""));
+  repairMenu.disabled = true;
+  repairSubmit.disabled = true;
+  show("generative-repair-stage", false);
+  byId("repair-strength").value = "1";
+  write("generative-repair-pack", installedRepair ? "MI-GAN Places2 is installed. Repeating textures may use periodic sampling."
+    : "Periodic sampling handles some repeating textures. Install the MI-GAN Places2 pack for other repairs.");
+  write("generative-repair-status", "Checking the native pixel grid…");
+  repairDialog.showModal();
+  if (manifest.source.identity.interpretation.domain !== "display_referred") {
+    write("generative-repair-status", "Repair requires a display-referred photograph.");
+    return;
+  }
+  try {
+    const { width, height } = await renderer.exportDimensions(session.revision, { signal: session.controller.signal });
+    if (repairSession !== session) return;
+    session.longEdge = Math.min(640, Math.max(width, height));
+    for (const mask of Object.values(manifest.masks)) {
+      const frame = manifest.frames[mask.frame];
+      if (frame?.revision !== session.revision || frame.full_width !== width || frame.full_height !== height) continue;
+      const [a, b, c, d, e, f] = frame.source_to_frame ?? [];
+      if (![a, b, d, e].every((value) => [-1, 0, 1].includes(value))
+        || Math.abs(a * e - b * d) !== 1 || a * a + d * d !== 1 || b * b + e * e !== 1
+        || !Number.isInteger(c) || !Number.isInteger(f)) continue;
+      session.masks.set(mask.id, frame);
+    }
+    if (!session.masks.size) {
+      write("generative-repair-status", "Create a mask on this revision’s native pixel grid before repairing it.");
+      return;
+    }
+    repairMenu.replaceChildren(...Array.from(session.masks.keys(), (id) => new Option(`Mask ${id.slice(0, 10)} · ${manifest.masks[id].kind.type}`, id)));
+    if (session.masks.has(state.mask)) repairMenu.value = state.mask;
+    repairMenu.disabled = false;
+    await showRepairMask(session);
+  } catch (error) {
+    if (repairSession === session) write("generative-repair-status", errorMessage(error));
+  }
+});
+repairDialog.addEventListener("close", () => {
+  repairSession?.controller.abort();
+  repairSession = undefined;
+});
+repairMenu.addEventListener("change", () => { if (repairSession) void showRepairMask(repairSession); });
+repairForm.addEventListener("input", () => updateRepairTarget(repairSession));
+repairCanvas.addEventListener("click", (event) => {
+  const session = repairSession;
+  const frame = session?.masks.get(repairMenu.value);
+  if (!session?.image || !frame || session.busy) return;
+  const bounds = repairCanvas.getBoundingClientRect();
+  const coordinates = [
+    (event.clientX - bounds.left) / bounds.width * frame.full_width - frame.region.x,
+    (event.clientY - bounds.top) / bounds.height * frame.full_height - frame.region.y,
+  ];
+  for (const [index, axis, size] of [[0, "x", "width"], [1, "y", "height"]]) {
+    const input = repairRegionFields[size];
+    if (!input.validity.valid || input.valueAsNumber > frame[size]) input.value = Math.min(128, frame[size]);
+    const edge = input.valueAsNumber;
+    repairRegionFields[axis].value = Math.max(0, Math.min(frame[size] - edge, Math.floor(coordinates[index] - edge / 2)));
+  }
+  updateRepairTarget(session);
+});
+repairForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const session = repairSession;
+  const mask = repairMenu.value;
+  const frame = session?.masks.get(mask);
+  if (!frame || repairSubmit.disabled) return;
+  const id = crypto.randomUUID();
+  session.busy = true;
+  repairMenu.disabled = true;
+  updateRepairTarget(session);
+  write("generative-repair-status", "Preparing the repair candidate…");
+  try {
+    const { result } = await author.run("generative-repair", {
+      document: session.document, revision: session.revision, id: `repair_${id.slice(0, 8)}`,
+      mask, target: repairTarget(frame), strength: byId("repair-strength").valueAsNumber, idempotency_key: id,
+    }, { signal: session.controller.signal });
+    if (repairSession !== session) return;
+    repairDialog.close();
+    selectRevision(result.revision.id, false, true);
+    if (!state.sideBySide) toggleComparison();
+    announce(`${repairMethod(result.receipt.provenance)} candidate ready to compare.`);
+  } catch (error) {
+    if (repairSession === session && !canceledPicker(error)) write("generative-repair-status", errorMessage(error));
+  } finally {
+    if (repairSession === session) {
+      session.busy = false;
+      repairMenu.disabled = false;
+      updateRepairTarget(session);
+    }
+  }
+});
+
 async function installPack(manifest, files) {
   const result = await installModelPack(manifest, files);
   await refreshModelStatus();
@@ -2252,6 +2457,7 @@ async function refreshModelStatus() {
   installedGrade = grade?.status === "installed";
   installedStyle = status.some((pack) => pack.id === "quanta-magenta-style-onnx" && pack.status === "installed");
   installedDenoise = status.some((pack) => pack.id === "quanta-ffdnet-color" && pack.status === "installed");
+  installedRepair = status.some((pack) => pack.id === "quanta-migan-places2" && pack.status === "installed");
   gradeDownload = grade?.download_url;
   for (const id of ["download-model", "welcome-download-model"]) {
     if (gradeDownload) byId(id).href = gradeDownload;
