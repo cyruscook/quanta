@@ -20,8 +20,34 @@ def cli(exe, document, command, **kw):
     return json.loads(proc.stdout)
 
 
-def mcp_checks(exe, doc, revision, review):
-    with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
+def desktop_server(root):
+    root = root.resolve()
+    claude_manifest = root / "manifest.json"
+    if claude_manifest.is_file():
+        manifest = json.loads(claude_manifest.read_text())
+        config = manifest["server"]["mcp_config"]
+        placeholder = "${__dirname}"
+        command = config["command"].replace(placeholder, str(root))
+        default_cwd = root.parent
+    else:
+        manifest = json.loads((root / "plugin.json").read_text())
+        config = json.loads((root / "mcp.json").read_text())["mcpServers"]["quanta"]
+        placeholder = "${PLUGIN_ROOT}"
+        command = str(root / config["command"])
+        default_cwd = root
+
+    def expand(value):
+        return value.replace(placeholder, str(root))
+
+    argv = [command, *(expand(arg) for arg in config.get("args", []))]
+    env = {key: value for key, value in os.environ.items() if not key.startswith("QUANTA_")}
+    env.update({key: expand(value) for key, value in config.get("env", {}).items()})
+    return argv, env, expand(config.get("cwd", str(default_cwd))), manifest["version"]
+
+
+def mcp_checks(argv, doc, revision, review, env=None, cwd=None, desktop_version=None, grade_source=None):
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                          env=env, cwd=cwd) as server:
         def rpc(method, params, identifier=None):
             msg = dict(jsonrpc="2.0", method=method, params=params)
             if identifier is not None:
@@ -37,8 +63,8 @@ def mcp_checks(exe, doc, revision, review):
                        "clientInfo":{"name":"quanta-release-check","version":"1"}}, 1)
             assert info["serverInfo"]["name"] == "quanta-mcp"
             rpc("notifications/initialized", {})
-            tools = {tool["name"] for tool in rpc("tools/list", {}, 2)["tools"]}
-            assert {"quanta_render", "quanta_review_read"} <= tools, tools
+            tools = {tool["name"]: tool for tool in rpc("tools/list", {}, 2)["tools"]}
+            assert {"quanta_render", "quanta_review_read"} <= tools.keys(), tools.keys()
             result = rpc("tools/call", {"name":"quanta_render","arguments":{
                 "document":str(doc),"revision":revision}},3)
             assert not result.get("isError",False), result
@@ -49,6 +75,22 @@ def mcp_checks(exe, doc, revision, review):
                 "project_id": review["project_id"],
                 "reviews": [{"review": review["review"], "submission": None}],
             }, pending
+            if desktop_version is not None:
+                assert info["serverInfo"]["version"] == desktop_version
+                uri = tools["quanta_review_create"]["_meta"]["ui"]["resourceUri"]
+                [app] = rpc("resources/read", {"uri": uri}, 5)["contents"]
+                assert app["uri"] == uri and app["mimeType"] == "text/html;profile=mcp-app" and app["text"]
+                grade_project = str(doc.parent / "plugin-grade.quanta")
+                display_source = rpc("tools/call", {"name": "quanta_open", "arguments": {
+                    "document": grade_project, "source": str(grade_source),
+                }}, 6)
+                assert not display_source.get("isError", False), display_source
+                grade = rpc("tools/call", {"name": "quanta_grade", "arguments": {
+                    "document": grade_project, "revision": display_source["structuredContent"]["head"],
+                    "id": "release_plugin_grade",
+                }}, 7)
+                assert not grade.get("isError", False), grade
+                assert grade["structuredContent"]["inference"]["lut_sha256"]
             return result["structuredContent"]
         finally:
             server.stdin.close()
@@ -104,6 +146,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bindir",type=Path)
     parser.add_argument("source",type=Path)
+    parser.add_argument("--desktop-plugin", type=Path)
     args=parser.parse_args()
     binary=args.bindir.resolve()/"quanta"
     fixture=args.source.resolve()/"tests/fixtures/raw"
@@ -130,7 +173,13 @@ def main():
         doc = restored
         os.environ["QUANTA_DISABLE_INFERENCE"]="1"
         assert cli(binary,doc,"open")["head"]==head
-        replay=mcp_checks(args.bindir.resolve()/"quanta-mcp", doc, head, review)
+        if args.desktop_plugin is None:
+            replay = mcp_checks([args.bindir.resolve() / "quanta-mcp"], doc, head, review)
+        else:
+            argv, env, cwd, version = desktop_server(args.desktop_plugin)
+            grade_source = fixture.parent / "orientation/portrait-6.jpg"
+            replay = mcp_checks(argv, doc, head, review, env=env, cwd=cwd, desktop_version=version,
+                                grade_source=grade_source)
         assert replay["pixel_digest"]==before["pixel_digest"]
         output=work/"published.png"
         receipt=cli(binary,doc,"export",revision=head,destination=str(output),format="png")

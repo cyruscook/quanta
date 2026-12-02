@@ -47,4 +47,14 @@ for row in rows: print("\t".join(row))' > "$stage/$package/DEPENDENCY-LICENSES.t
 )
 cp "$assets/$source.tar.gz" "$assets/$source.tar.gz.sha256" "$stage/$package/"
 COPYFILE_DISABLE=1 tar -C "$stage" -czf "$assets/$package.tar.gz" "$package"
-(cd "$assets" && shasum -a 256 "$package.tar.gz" > "$package.tar.gz.sha256")
+"$stage/$source/scripts/package-desktop-plugins" "$assets" "$version" "$platform" "$stage/$package"
+downloads=("$package.tar.gz" "quanta-$version-claude-$platform.mcpb")
+if [[ $platform == macos-arm64 ]]; then
+  downloads+=("quanta-$version-chatgpt-$platform.zip" "quanta-$version-chatgpt-marketplace-$platform.zip")
+fi
+(
+  cd "$assets"
+  for download in "${downloads[@]}"; do
+    shasum -a 256 "$download" > "$download.sha256"
+  done
+)

@@ -1,34 +1,9 @@
-import { MAX_COMMENT_BYTES } from "./storage.js";
+import {
+  MAX_COMMENT_BYTES, cleanComment, commentByteLength, reviewDraftKey, savedDraft,
+  saveDraft, clearDraft, reviewComments, submittedDate,
+} from "./mcp/review-model.js";
 
 const element = (id) => document.getElementById(id);
-const utf8 = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-
-function savedDraft(key, review) {
-  try {
-    const stored = JSON.parse(localStorage.getItem(key));
-    if (!stored || !Array.isArray(stored.comments)) return {};
-    const itemIds = new Set(review.items.map(({ id }) => id));
-    const comments = new Map(stored.comments.filter((entry) => Array.isArray(entry)
-      && itemIds.has(entry[0]) && typeof entry[1] === "string").map(([id, comment]) => [id, cleanComment(comment)]));
-    const index = review.items.findIndex(({ id }) => id === stored.item);
-    return { comments, index: Math.max(0, index) };
-  } catch {
-    return {};
-  }
-}
-
-function cleanComment(comment) {
-  return comment.toWellFormed?.() ?? decoder.decode(utf8.encode(comment));
-}
-
-function clearDraft(session) {
-  try {
-    localStorage.removeItem(session.key);
-  } catch {
-    // The recorded submission takes precedence over any local draft.
-  }
-}
 
 function downloadFeedback(feedback) {
   const file = new Blob([`${JSON.stringify(feedback, null, 2)}\n`], { type: "application/json" });
@@ -38,13 +13,6 @@ function downloadFeedback(feedback) {
   link.download = `feedback-${feedback.review_id}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
-function submittedDate(feedback) {
-  const date = new Date(feedback?.submitted_at_ms);
-  return feedback?.submitted_at_ms && Number.isFinite(date.valueOf()) ? new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium", timeStyle: "short",
-  }).format(date) : "";
 }
 
 export function createReviewSession({ storage, showItem, describeItem }) {
@@ -60,15 +28,8 @@ export function createReviewSession({ storage, showItem, describeItem }) {
       session.comments.size ? "Draft saved on this device" : "";
   }
 
-  function saveDraft(session) {
-    try {
-      localStorage.setItem(session.key, JSON.stringify({
-        item: session.review.items[session.index].id, comments: [...session.comments],
-      }));
-      session.draftError = false;
-    } catch {
-      session.draftError = true;
-    }
+  function persistDraft(session) {
+    session.draftError = !saveDraft(session.key, session.review.items[session.index].id, session.comments);
   }
 
   function showError(id, message) {
@@ -159,7 +120,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     const comment = comments.get(item.id) ?? "";
     if (editor.value !== comment) editor.value = comment;
     const invalidItems = submitted ? [] : review.items.flatMap(({ id }, index) =>
-      utf8.encode(comments.get(id) ?? "").length > MAX_COMMENT_BYTES ? [index] : []);
+      commentByteLength(comments.get(id) ?? "") > MAX_COMMENT_BYTES ? [index] : []);
     const invalidItem = invalidItems.includes(index);
     editor.setAttribute("aria-invalid", String(invalidItem));
     element("review-draft-state").textContent = submitted ? submittedDate(submitted) : draftStatus(session);
@@ -186,7 +147,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     if (!current || current.saving || index < 0 || index >= current.review.items.length) return;
     if (index !== current.index) {
       current.index = index;
-      if (!current.submitted) saveDraft(current);
+      if (!current.submitted) persistDraft(current);
       showItem(current.review.items[index]);
     }
     render(current, { focusItem });
@@ -199,7 +160,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
       const feedback = await session.project.reader.readReviewFeedback(session.review.id);
       if (current !== session || session.saving) return;
       session.submitted = feedback;
-      if (feedback) clearDraft(session);
+      if (feedback) clearDraft(session.key);
       session.checkError = undefined;
     } catch (error) {
       if (current !== session || session.saving) return;
@@ -235,7 +196,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
       return null;
     }
     if (dialog.open) dialog.close();
-    const key = `quanta-review-draft:${project.manifest.project_id}:${review.id}`;
+    const key = reviewDraftKey(project.manifest.project_id, review.id);
     current = { review, project, key, comments: new Map(), index: 0, ...savedDraft(key, review) };
     setLabels(current, project);
     nav.replaceChildren(...review.items.map((_, index) => {
@@ -254,7 +215,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     const item = session.review.items[session.index];
     if (editor.value) session.comments.set(item.id, cleanComment(editor.value));
     else session.comments.delete(item.id);
-    saveDraft(session);
+    persistDraft(session);
     render(session);
   });
   nav.addEventListener("keydown", (event) => {
@@ -278,7 +239,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
       project_id: session.project.manifest.project_id,
       review_id: session.review.id,
       submitted_at_ms: Date.now(),
-      comments: session.review.items.map(({ id }) => ({ item_id: id, comment: session.comments.get(id) ?? "" })),
+      comments: reviewComments(session.review, session.comments),
     };
     if (session.project.mode === "snapshot") {
       downloadFeedback(feedback);
@@ -292,7 +253,7 @@ export function createReviewSession({ storage, showItem, describeItem }) {
     render(session);
     try {
       session.submitted = await storage.submitReviewFeedback(session.project, feedback);
-      clearDraft(session);
+      clearDraft(session.key);
       if (current === session) dialog.close();
     } catch (error) {
       session.submitError = error.message;

@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Package host manifests with the matching Quanta native release payload."""
+import argparse
+import json
+import os
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+
+TARGETS = {
+    "linux-x86_64": ("linux", "Ubuntu 24.04 x86-64", "libonnxruntime.so.1.23.2"),
+    "macos-arm64": ("darwin", "macOS 15 on Apple Silicon", "libonnxruntime.1.23.2.dylib"),
+}
+SERVER = "server/quanta-mcp"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("assets", type=Path)
+    parser.add_argument("version")
+    parser.add_argument("platform", choices=TARGETS)
+    parser.add_argument("native", type=Path)
+    args = parser.parse_args()
+    native = args.native
+    source = Path(__file__).resolve().parents[1]
+    templates = source / "packaging/desktop-plugins"
+    os_name, system, library = TARGETS[args.platform]
+    source_name = f"quanta-{args.version}-source.tar.gz"
+    repository = os.environ.get("GITHUB_REPOSITORY", "cyruscook/quanta")
+    source_url = f"https://github.com/{repository}/releases/download/v{args.version}/{source_name}"
+    notice = (templates / "BINARY-NOTICE.md").read_text().replace("@SOURCE_URL@", source_url)
+
+    def load_manifest(path):
+        return {**json.loads((templates / path).read_text()), "version": args.version}
+
+    def write_json(archive, path, data):
+        archive.writestr(path, json.dumps(data, indent=2) + "\n")
+
+    def write_tree(archive, prefix, directory, path):
+        for member in sorted(directory.rglob("*")):
+            if member.is_file():
+                archive.write(member, prefix + path + member.relative_to(directory).as_posix())
+
+    def write_payload(archive, prefix=""):
+        archive.write(native / "quanta-mcp", prefix + SERVER)
+        archive.write(templates / "quanta.png", prefix + "assets/quanta.png")
+        for name in ("BUILDINFO", "RAWLER-LGPL-2.1.txt", "DEPENDENCY-LICENSES.tsv", source_name + ".sha256"):
+            archive.write(native / name, prefix + name)
+        archive.writestr(prefix + "BINARY-NOTICE.md", notice)
+        for name in ("licenses", "runtime"):
+            write_tree(archive, prefix, native / name, name + "/")
+        pack = "quanta-adaptive-grade"
+        write_tree(archive, prefix, native / "offline-packs" / pack, f"model-packs/{pack}/1/")
+
+    def write_chatgpt(archive, prefix=""):
+        write_payload(archive, prefix)
+        write_json(archive, prefix + "plugin.json", load_manifest("chatgpt/plugin.json"))
+        write_json(archive, prefix + "mcp.json", {
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {
+                "quanta": {
+                    "type": "stdio",
+                    "command": f"./{SERVER}",
+                    "env": {
+                        "QUANTA_MODEL_PACKS_DIR": "${PLUGIN_ROOT}/model-packs",
+                        "QUANTA_ONNXRUNTIME_LIBRARY": f"${{PLUGIN_ROOT}}/runtime/{library}",
+                    },
+                },
+            },
+        })
+        write_tree(archive, prefix, native / "skills", "skills/")
+        for name in ("docs/compatibility.md", "viewer/AGENT.md"):
+            archive.write(source / name, prefix + name)
+
+    def bundle(host, suffix):
+        name = f"quanta-{args.version}-{host}-{args.platform}.{suffix}"
+        return ZipFile(args.assets / name, "w", ZIP_DEFLATED)
+
+    with bundle("claude", "mcpb") as archive:
+        write_payload(archive)
+        launcher = "server/launch.cjs"
+        archive.write(templates / "claude/launch.cjs", launcher)
+        manifest = load_manifest("claude/manifest.json")
+        manifest["long_description"] = f"This build runs on {system}."
+        manifest["compatibility"] = {"platforms": [os_name]}
+        manifest["server"] = {
+            "type": "node",
+            "entry_point": launcher,
+            "mcp_config": {"command": "node", "args": [f"${{__dirname}}/{launcher}", library]},
+        }
+        write_json(archive, "manifest.json", manifest)
+
+    if args.platform == "macos-arm64":
+        with bundle("chatgpt", "zip") as archive:
+            write_chatgpt(archive)
+        with bundle("chatgpt-marketplace", "zip") as archive:
+            prefix = "quanta-marketplace/"
+            archive.write(templates / "chatgpt/marketplace.json", prefix + ".agents/plugins/marketplace.json")
+            write_chatgpt(archive, prefix + "plugins/quanta/")
+
+
+if __name__ == "__main__":
+    main()

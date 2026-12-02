@@ -20,6 +20,7 @@ bench = false
 
 [dependencies]
 base64 = "0.22"
+getrandom = "0.4"
 quanta-core = { path = "../../crates/quanta-core" }
 quanta-service = { path = "../../crates/quanta-service" }
 rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-io"] }

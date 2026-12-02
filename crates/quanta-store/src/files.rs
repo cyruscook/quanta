@@ -223,17 +223,26 @@ pub(crate) fn put_blob(
         Err(error) if error.code == "blob_missing" => {}
         Err(error) => return Err(error),
     }
-    persist_blob(root, parent, path, digest, fill)
+    persist_first(root, path, fill, || {
+        transfer_verified(
+            open_blob(root, path, digest)?,
+            digest,
+            MAX_PAYLOAD,
+            path,
+            io::sink(),
+        )
+        .map(|_| ())
+    })
 }
 
 #[cfg(not(unix))]
-fn persist_blob(
+fn persist_first(
     root: &Path,
-    parent: &Path,
     path: &Path,
-    digest: &str,
     fill: impl FnOnce(&mut File) -> Result<()>,
+    on_exists: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    let parent = path.parent().expect("publication path has a parent");
     ensure_directory(root, parent)?;
     let mut file = NamedTempFile::new_in(parent).map_err(|e| store_io_error(e, parent))?;
     fill(file.as_file_mut())?;
@@ -244,43 +253,29 @@ fn persist_blob(
         if error.error.kind() != io::ErrorKind::AlreadyExists {
             return Err(store_io_error(error.error, path));
         }
-        transfer_verified(
-            open_blob(root, path, digest)?,
-            digest,
-            MAX_PAYLOAD,
-            path,
-            io::sink(),
-        )?;
+        on_exists()?;
     }
     sync_directory(parent)
 }
 
 #[cfg(unix)]
-fn persist_blob(
+fn persist_first(
     root: &Path,
-    parent: &Path,
     path: &Path,
-    digest: &str,
     fill: impl FnOnce(&mut File) -> Result<()>,
+    on_exists: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     use rustix::fs::{AtFlags, linkat};
 
+    let parent = path.parent().expect("publication path has a parent");
     let directory = open_directory(root, parent)?;
-    let name = path.file_name().expect("object path names a file");
+    let name = path.file_name().expect("publication path names a file");
     with_temp_file(&directory, path, fill, |temporary| {
-        if let Err(error) = linkat(&directory, temporary, &directory, name, AtFlags::empty()) {
-            if error != rustix::io::Errno::EXIST {
-                return Err(store_io_error(error.into(), path));
-            }
-            transfer_verified(
-                open_blob(root, path, digest)?,
-                digest,
-                MAX_PAYLOAD,
-                path,
-                io::sink(),
-            )?;
+        match linkat(&directory, temporary, &directory, name, AtFlags::empty()) {
+            Ok(()) => Ok(()),
+            Err(rustix::io::Errno::EXIST) => on_exists(),
+            Err(error) => Err(store_io_error(error.into(), path)),
         }
-        Ok(())
     })?;
     directory.sync_all().map_err(|e| store_io_error(e, parent))
 }
@@ -289,6 +284,15 @@ pub(crate) fn publish_root(root: &Path, path: &Path, bytes: &[u8]) -> Result<()>
     replace_root(root, path, |file| {
         file.write_all(bytes).map_err(|e| store_io_error(e, path))
     })
+}
+
+pub(crate) fn publish_if_absent(root: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
+    persist_first(
+        root,
+        path,
+        |file| file.write_all(bytes).map_err(|e| store_io_error(e, path)),
+        || Ok(()),
+    )
 }
 
 #[cfg(not(unix))]

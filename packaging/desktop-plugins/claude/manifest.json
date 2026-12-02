@@ -1,0 +1,17 @@
+{
+  "manifest_version": "0.3",
+  "name": "quanta",
+  "display_name": "Quanta",
+  "description": "Develop and review photographs with the local Quanta MCP server.",
+  "author": {
+    "name": "cyruscook",
+    "url": "https://github.com/cyruscook"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cyruscook/quanta.git"
+  },
+  "homepage": "https://cyruscook.github.io/quanta/",
+  "icon": "assets/quanta.png",
+  "tools_generated": true
+}

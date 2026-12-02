@@ -29,7 +29,7 @@ async fn cli_and_mcp_match_the_published_v3_schemas() {
     let config = ProcessEnvironment::default();
     let mcp = ().serve(TokioChildProcess::new(config.command(MCP)).unwrap()).await.unwrap();
     let tools = mcp.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), Command::ALL.len());
+    assert_eq!(tools.len(), Command::ALL.len() + 3);
     for command in Command::ALL {
         let entry = &expected["commands"][command.name()];
         let name = entry["mcp_tool"].as_str().unwrap();
@@ -51,6 +51,22 @@ async fn cli_and_mcp_match_the_published_v3_schemas() {
             .expect("advertise an output schema");
         assert_eq!(output_schema, entry["output_schema"].as_object().unwrap());
         assert_eq!(output_schema["type"], "object");
+        let ui = &tool.meta.as_ref().unwrap().0["ui"];
+        assert_eq!(ui["visibility"], serde_json::json!(["model"]));
+        if command == Command::ReviewCreate {
+            assert_eq!(ui["resourceUri"], "ui://quanta/review.html");
+        }
+    }
+    for (name, visibility) in [
+        ("quanta_review_app_open", "model"),
+        ("quanta_review_app_preview", "app"),
+        ("quanta_review_app_submit", "app"),
+    ] {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        assert_eq!(
+            tool.meta.as_ref().unwrap().0["ui"]["visibility"],
+            serde_json::json!([visibility])
+        );
     }
     mcp.cancel().await.unwrap();
 }

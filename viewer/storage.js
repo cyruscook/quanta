@@ -1,3 +1,6 @@
+import { MAX_COMMENT_BYTES, commentByteLength } from './mcp/review-model.js';
+export { MAX_COMMENT_BYTES } from './mcp/review-model.js';
+
 const MANIFEST = 'manifest.json';
 const READ = { mode: 'read' };
 const WRITE = { mode: 'readwrite' };
@@ -16,7 +19,6 @@ const MAX_PREVIEW_RECEIPT_BYTES = 4096;
 const MAX_PREVIEW_EDGE = 4096;
 const MAX_PREVIEW_PIXELS = 4_000_000;
 const MAX_FEEDBACK_BYTES = 3 * 1024 * 1024;
-export const MAX_COMMENT_BYTES = 4096;
 const utf8 = new TextEncoder();
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 let nextProjectKey = 0;
@@ -214,7 +216,7 @@ function validateReviewFeedback(feedback, projectId, review) {
       || !feedback.comments.every((entry, index) => object(entry) && Object.keys(entry).length === 2
         && entry.item_id === review.items[index].id && typeof entry.comment === 'string'
         && (entry.comment.isWellFormed?.() ?? (strictUtf8.decode(utf8.encode(entry.comment)) === entry.comment))
-        && utf8.encode(entry.comment).length <= MAX_COMMENT_BYTES)) {
+        && commentByteLength(entry.comment) <= MAX_COMMENT_BYTES)) {
     fail('invalid_feedback', 'This review’s submitted feedback is invalid.');
   }
   return feedback;

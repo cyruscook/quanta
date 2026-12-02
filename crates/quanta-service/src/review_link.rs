@@ -1,5 +1,5 @@
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use quanta_store::{ReviewRecord, Store};
+use quanta_store::{Review, ReviewRecord, Store};
 
 use crate::{
     Result, ReviewCreateRequest, ReviewCreateResult, ReviewLinkRequest, ReviewLinkResult,
@@ -29,17 +29,7 @@ impl Service {
     pub fn review_create(&self, request: ReviewCreateRequest) -> Result<ReviewCreateResult> {
         let (store, manifest) = Store::open_snapshot(&request.document)?;
         let review = store.create_review(request.title, request.items)?;
-        let project_id = manifest.project_id;
-        let (project_name, mut fragment) = project_link(&store, &project_id);
-        fragment.push_str("&review=");
-        fragment.push_str(&review.id);
-        Ok(ReviewCreateResult {
-            review,
-            url: format!("{VIEWER}{fragment}"),
-            fragment,
-            project_name,
-            project_id,
-        })
+        Ok(review_result(&store, manifest.project_id, review))
     }
 
     pub fn review_read(&self, request: ReviewReadRequest) -> Result<ReviewReadResult> {
@@ -69,6 +59,23 @@ impl Service {
             project_id: manifest.project_id,
             reviews,
         })
+    }
+}
+
+pub(crate) fn review_result(
+    store: &Store,
+    project_id: String,
+    review: Review,
+) -> ReviewCreateResult {
+    let (project_name, mut fragment) = project_link(store, &project_id);
+    fragment.push_str("&review=");
+    fragment.push_str(&review.id);
+    ReviewCreateResult {
+        review,
+        url: format!("{VIEWER}{fragment}"),
+        fragment,
+        project_name,
+        project_id,
     }
 }
 
