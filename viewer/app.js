@@ -2353,7 +2353,8 @@ modelRegistry().then(({ packs }) => {
 fetch("./version.json")
   .then((response) => response.ok ? response.json() : null)
   .then((build) => {
-    const label = build?.version ? `Quanta ${build.version}` : "Development build";
+    const channel = build?.channel === "development" ? " · development" : "";
+    const label = build?.version ? `Quanta ${build.version}${channel}` : "Development build";
     for (const id of ["version", "version-welcome"]) {
       write(id, label);
       if (build?.commit) byId(id).title = `Commit ${build.commit}`;

@@ -931,15 +931,24 @@ export class ProjectStorage {
   async #writeManaged(name, root, files, expectedRoot, signal) {
     const { project_id: id, generation } = parseJson(root, 'invalid_manifest', 'The project manifest');
     requireManifest(digest(id) && Number.isSafeInteger(generation) && generation > 0, 'Invalid portable root.');
+    const checkRoot = (value) => {
+      if ((value ?? null) !== expectedRoot) {
+        fail('document_changed', 'The project changed in another tab. Refresh the project and retry.');
+      }
+    };
+    checkRoot(await managedRead(this.#indexedDB, [id, MANIFEST]));
+    // Some WebKit storage hosts reject Blob values. Keep verified, immutable bytes and
+    // stage each object independently so a large original need not be copied twice at once.
+    for (const [path, file] of files) {
+      if (path === MANIFEST) continue;
+      signal?.throwIfAborted();
+      const bytes = await file.arrayBuffer();
+      await managedTransaction(this.#indexedDB, 'readwrite', (store) => store.put(bytes, [id, path]), signal);
+    }
     await managedTransaction(this.#indexedDB, 'readwrite', (store, run) => {
       const request = store.get([id, MANIFEST]);
       request.onsuccess = () => run(() => {
-        if ((request.result ?? null) !== expectedRoot) {
-          fail('document_changed', 'The project changed in another tab. Refresh the project and retry.');
-        }
-        for (const [path, file] of files) {
-          if (path !== MANIFEST) store.put(file, [id, path]);
-        }
+        checkRoot(request.result);
         store.put(root, [id, MANIFEST]);
         store.put({ id, name }, MANAGED_RECENT);
       });
