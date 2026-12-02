@@ -16,6 +16,8 @@ jobs:
         with:
           name: hosted-qualification-viewer
           path: dist/viewer
+      - name: Verify the candidate viewer commit
+        run: python3 -c 'import json, os; assert json.load(open("dist/viewer/version.json"))["commit"] == os.environ["GITHUB_SHA"]'
       - name: Review snapshots and qualify offline grading and authoring
         run: |
           test "$(uname -m)" = arm64

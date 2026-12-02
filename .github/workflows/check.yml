@@ -14,15 +14,19 @@ concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  viewer-build:
+    uses: ./.github/workflows/viewer-build.yml
+
   viewer:
+    needs: viewer-build
     uses: ./.github/workflows/viewer-check.yml
 
   safari-viewer:
-    needs: viewer
+    needs: viewer-build
     uses: ./.github/workflows/safari-viewer.yml
 
   windows-viewer:
-    needs: viewer
+    needs: viewer-build
     uses: ./.github/workflows/windows-viewer.yml
 
   reference:

@@ -20,6 +20,10 @@ jobs:
         with:
           name: hosted-qualification-viewer
           path: dist/viewer
+      - name: Verify the candidate viewer commit
+        run: |
+          $build = Get-Content dist/viewer/version.json | ConvertFrom-Json
+          if ($build.commit -ne $env:GITHUB_SHA) { throw 'The viewer commit differs from this run.' }
       - name: Install the browser test tools
         run: |
           npm ci --prefix tests/viewer
