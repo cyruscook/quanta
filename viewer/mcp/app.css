@@ -1,6 +1,7 @@
 :root {
   color-scheme: light dark;
   font: 14px/1.45 Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --brand-wordmark: url("../site/assets/Quanta-Wordmark.svg");
   --paper: #fafbf8;
   --surface: #fff;
   --field: #f2f4ee;
@@ -20,6 +21,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --brand-wordmark: url("../site/assets/Quanta-Wordmark-Dark.svg");
   --paper: #1a1d18;
   --surface: #22261f;
   --field: #2b3028;
@@ -37,6 +39,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
+    --brand-wordmark: url("../site/assets/Quanta-Wordmark-Dark.svg");
     --paper: #1a1d18;
     --surface: #22261f;
     --field: #2b3028;
@@ -120,26 +123,10 @@ button.primary:hover:not(:disabled) { background: var(--accent-hover); }
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
-  font-weight: 720;
-  letter-spacing: -.025em;
 }
 
-.brand-product { color: var(--muted); font-weight: 520; letter-spacing: 0; margin-inline-start: 3px; }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  flex: none;
-  border-radius: 5px;
-  background: #fafbf8;
-}
-
-.brand-mark > :is(img, svg) {
-  width: 85%;
-  height: auto;
-}
+.brand-product { color: var(--muted); font-weight: 520; }
+.brand-wordmark { width: 81px; height: 22px; flex: none; background: var(--brand-wordmark) center / contain no-repeat; }
 
 .viewer-link {
   color: var(--accent);

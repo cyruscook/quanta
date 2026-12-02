@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="118" viewBox="0 0 124 118" role="img" aria-labelledby="quanta-q-dark-title" aria-describedby="quanta-q-dark-description">
+  <title id="quanta-q-dark-title">Quanta Q</title>
+  <desc id="quanta-q-dark-description">The Quanta colour wheel with an open centre and a soft-white tail for dark backgrounds.</desc>
+  <g id="quanta-q-dark-colour-wheel">
+    <defs><clipPath id="quanta-q-dark-wheel-edge"><path d="M107 56A50 50 0 1 1 7 56A50 50 0 1 1 107 56Z M85 56A28 28 0 1 0 29 56A28 28 0 1 0 85 56Z" clip-rule="evenodd"/></clipPath></defs>
+    <g clip-path="url(#quanta-q-dark-wheel-edge)">
+      <circle cx="57" cy="56" r="54" fill="#F4673A"/>
+      <path d="M57 56L84.417 8.321A55 55 0 0 1 111.859 52.068Z" fill="#F8AD39"/>
+      <path d="M57 56L108.65 37.099A55 55 0 0 1 101.552 88.25Z" fill="#CBD344"/>
+      <path d="M57 56L108.716 74.721A55 55 0 0 1 70.399 109.343Z" fill="#78AD69"/>
+      <path d="M57 56L84.583 103.583A55 55 0 0 1 32.976 105.476Z" fill="#318E8F"/>
+      <path d="M57 56L47.544 110.181A55 55 0 0 1 6.794 78.458Z" fill="#3D71BF"/>
+      <path d="M57 56L14.929 91.427A55 55 0 0 1 4.104 40.932Z" fill="#7661AD"/>
+      <path d="M57 56L2 56.096A55 55 0 0 1 26.165 10.457Z" fill="#B95188"/>
+      <path d="M57 56L14.806 20.72A55 55 0 0 1 47.355 1.852Z" fill="#E45667"/>
+    </g>
+    <path d="M47 62 C58 60 64 65 74 75 L90 91 C98 99 105 101 119 96 L114 108 C102 115 90 113 79 103 L60 84 C54 78 48 76 40 76 Z" fill="#F5F6FA"/>
+  </g>
+</svg>
