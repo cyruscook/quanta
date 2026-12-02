@@ -5,6 +5,7 @@ import { createReviewSession } from "./review-session.js";
 import { createRemoveAuthor } from "./remove-author.js";
 import { createAuthoring, downloadFile } from "./author.js";
 import { installModelPack, modelPackStatus, modelRegistry } from "./model-packs.js";
+import { projectFolderName } from "./project-archive.js";
 import {
   maskPixels, operationLabel, recipeChanges, revisionLineage,
   revisionPrefixes, revisionSummary, sameGeometry,
@@ -79,8 +80,10 @@ let pixelInspection;
 let exportSession;
 let selectionSession;
 let gradeSession;
+let folderExport;
 let modelPacksAvailable = false;
 let installedGrade = false;
+let gradeDownload;
 const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
 Object.defineProperty(window, "quanta", { value: Object.freeze({ connect: author.connect,
   project: () => !state.reviewLink && !state.reviewLinkError ? storage.project?.manifest.project_id ?? null : null,
@@ -213,9 +216,15 @@ function renderTop() {
   show("welcome-new", local);
   show("welcome-archive", !state.reviewLinkError);
   show("edit-copy", local && project && !editable && !project.source.linked && project.source.state === "ready");
-  show("download-project", local && project && !project.source.linked && project.source.state === "ready");
+  const portable = local && project && !project.source.linked && project.source.state === "ready";
+  show("download-project", portable);
+  show("export-folder", portable && folderSupported);
+  show("cancel-folder-export", folderExport);
+  byId("export-folder").disabled = Boolean(folderExport);
   show("install-model", local && project && modelPacksAvailable);
   show("welcome-model", local && !project && modelPacksAvailable);
+  show("download-model", local && project && gradeDownload && !installedGrade);
+  show("welcome-download-model", local && !project && gradeDownload && !installedGrade);
   show("save-project", editable);
   show("show-selection", editable);
   show("show-grade", editable && installedGrade);
@@ -2046,7 +2055,13 @@ async function installPack(manifest, files) {
 
 async function refreshModelStatus() {
   const status = await modelPackStatus();
-  installedGrade = status.some((pack) => pack.id === "quanta-adaptive-grade" && pack.status === "installed");
+  const grade = status.find((pack) => pack.id === "quanta-adaptive-grade");
+  installedGrade = grade?.status === "installed";
+  gradeDownload = grade?.download_url;
+  for (const id of ["download-model", "welcome-download-model"]) {
+    if (gradeDownload) byId(id).href = gradeDownload;
+    else byId(id).removeAttribute("href");
+  }
   renderTop();
 }
 
@@ -2097,6 +2112,22 @@ byId("download-project").addEventListener("click", () => fileAction(async () => 
   const reply = await author.run("backup", { document: project.manifest.project_id, destination: `${project.name}.zip` });
   downloadFile(reply.files.project.name, reply.files.project);
 }));
+byId("export-folder").addEventListener("click", async () => {
+  if (folderExport || !state.project) return;
+  const controller = new AbortController();
+  folderExport = controller;
+  renderTop();
+  try {
+    await fileAction(async () => {
+      const output = await storage.exportToFolder(projectFolderName(state.project.name), { signal: controller.signal });
+      announce(`Project exported to ${output.name}.`);
+    });
+  } finally {
+    folderExport = undefined;
+    renderTop();
+  }
+});
+byId("cancel-folder-export").addEventListener("click", () => folderExport?.abort());
 byId("welcome-import").addEventListener("click", pickSnapshot);
 byId("import-snapshot").addEventListener("click", pickSnapshot);
 byId("refresh").addEventListener("click", () => {

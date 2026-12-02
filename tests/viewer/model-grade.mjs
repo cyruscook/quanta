@@ -16,6 +16,9 @@ const source = join(root, 'benchmarks/agentic-drive/cases/photo-01/photo-01-sour
 const manifest = join(pack, 'manifest.json');
 const graph = join(pack, 'grade.onnx');
 const bytes = await readFile(graph);
+const registry = JSON.parse(await readFile(join(site, 'models', 'runtime.json'), 'utf8'));
+const packUrl = registry.packs.find(({ manifest }) => manifest.id === 'quanta-adaptive-grade').download_url;
+const uninstalled = packUrl ? 'downloadable' : 'missing';
 const corrupt = Buffer.from(bytes);
 corrupt[corrupt.length - 1] ^= 1;
 const { server, url } = await serveViewer(site);
@@ -31,13 +34,14 @@ async function portableReplay(browser, directory) {
     await page.waitForFunction(() => navigator.serviceWorker?.controller);
     await context.setOffline(true);
     const status = () => page.evaluate(() => window.quanta.models.status());
-    assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, 'missing');
+    assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, uninstalled);
+    if (packUrl) assert.equal(await page.locator('#welcome-download-model').getAttribute('href'), packUrl);
     await pickFiles(page, '#welcome-model', [
       { name: 'manifest.json', mimeType: 'application/json', buffer: await readFile(manifest) },
       { name: 'grade.onnx', mimeType: 'application/octet-stream', buffer: corrupt },
     ]);
     await page.waitForFunction(() => document.querySelector('#notice-message').textContent.includes('is damaged'));
-    assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, 'missing');
+    assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, uninstalled);
     await pickFiles(page, '#welcome-model', [manifest, graph]);
     await page.locator('#toast').filter({ hasText: 'Installed quanta-adaptive-grade' }).waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -100,16 +104,16 @@ async function portableReplay(browser, directory) {
     }));
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitManaged(page);
-    assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, 'missing');
+    assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, uninstalled);
     assert.equal((await browserResult(page, 'describe', { document })).head, revision);
     assert.equal((await browserResult(page, 'render', { document, revision, long_edge: 96, targets: ['receipt'] })).pixel_digest,
       rendered.pixel_digest);
     const missing = await callBrowser(page, 'grade', { document, revision: head, id: 'missing_pack' });
     assert.equal(missing.error.code, 'model_unavailable');
-    const image = await callBrowser(page, 'export', { document, revision, destination: 'grade.png', format: 'png' });
+    const image = await callBrowser(page, 'export', { document, revision, destination: 'grade.png', format: 'png', compression: 'none' });
     assert.equal(image.type, 'result', JSON.stringify(image.error));
     const imagePath = join(directory, 'native.png');
-    cli(binary, 'export', { document: portable, revision, destination: imagePath, format: 'png' });
+    cli(binary, 'export', { document: portable, revision, destination: imagePath, format: 'png', compression: 'none' });
     assert.equal(image.files.image.digest, digest(await readFile(imagePath)));
 
     let freshLutMaxAbs;

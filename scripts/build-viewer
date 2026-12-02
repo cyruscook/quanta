@@ -4,7 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
-commit=$(git rev-parse HEAD)
+if [[ -f packaging/source-commit ]]; then
+  commit=$(cat packaging/source-commit)
+else
+  commit=$(git rev-parse HEAD)
+fi
+[[ $commit =~ ^[a-f0-9]{40}$ ]]
 if [[ -n ${QUANTA_VIEWER_TAG:-} && $QUANTA_VIEWER_TAG != "v$version" ]]; then
   echo "Release tag $QUANTA_VIEWER_TAG does not match the workspace version v$version." >&2
   exit 1
@@ -31,14 +36,24 @@ printf '{"version":"%s","commit":"%s"}\n' "$version" "$commit" > "$stage/version
 
 mkdir "$stage/models"
 if [[ -n ${QUANTA_ORT_DIST:-} ]]; then
-  python3 - "$QUANTA_ORT_DIST" "$stage/models" <<'PY'
+  grade_pack_url=${QUANTA_GRADE_PACK_URL:-}
+  if [[ -z $grade_pack_url && -n ${QUANTA_VIEWER_TAG:-} && -n ${GITHUB_REPOSITORY:-} ]]; then
+    grade_pack_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$QUANTA_VIEWER_TAG/quanta-adaptive-grade-1.zip"
+  fi
+  python3 - "$QUANTA_ORT_DIST" "$stage/models" "$grade_pack_url" <<'PY'
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import sys
+from urllib.parse import urlsplit
 
-source, destination = map(Path, sys.argv[1:])
+source, destination = map(Path, sys.argv[1:3])
+grade_download = sys.argv[3]
+if grade_download:
+    url = urlsplit(grade_download)
+    if url.scheme != "https" or not url.netloc or url.username or url.password:
+        raise SystemExit("QUANTA_GRADE_PACK_URL must be an HTTPS model pack URL")
 lock_path = Path("packaging/model-packs/onnxruntime-web-1.23.2.json")
 lock = json.loads(lock_path.read_text(encoding="utf-8"))
 assets = {}
@@ -59,7 +74,10 @@ for pack_id in ["quanta-adaptive-grade"]:
     path = Path("packaging/model-packs") / pack_id / "manifest.json"
     data = path.read_bytes()
     manifest = json.loads(data)
-    packs.append({"digest": hashlib.sha256(data).hexdigest(), "manifest": manifest})
+    entry = {"digest": hashlib.sha256(data).hexdigest(), "manifest": manifest}
+    if pack_id == "quanta-adaptive-grade" and grade_download:
+        entry["download_url"] = grade_download
+    packs.append(entry)
 registry = {
     "runtime": {
         "id": f"onnxruntime-web-wasm-{lock['version']}",

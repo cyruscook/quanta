@@ -35,7 +35,11 @@ function serializeError(error) {
 async function reportModelPacks(result) {
   const packs = await modelPackStatus().catch(() => []);
   if (packs.length) result.model_packs = packs.map(({ id, revision, status, bytes }) => ({
-    id, revision, status, bytes, reason: status === 'missing' ? 'Install the matching local model pack.' : null,
+    id, revision, status, bytes, reason: {
+      missing: 'Install the matching local model pack.',
+      downloadable: 'Download the release model pack, then install its local files.',
+      incompatible: 'Install the model pack matching this viewer release.',
+    }[status] ?? null,
   }));
 }
 

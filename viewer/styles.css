@@ -15,16 +15,17 @@
 body { margin: 0; background: var(--chrome); color: var(--foreground); height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
 [hidden] { display: none !important; }
 button, select, input, textarea { font: inherit; }
-button, select {
+button, select, .button-link {
   min-height: 34px;
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--button);
   color: inherit;
 }
-button { padding: 5px 10px; cursor: pointer; }
+button, .button-link { padding: 5px 10px; cursor: pointer; }
+.button-link { display: inline-flex; align-items: center; text-decoration: none; }
 select { padding: 5px 6px; max-width: 100%; }
-button:hover:not(:disabled), select:hover:not(:disabled) { background: #464646; }
+button:hover:not(:disabled), select:hover:not(:disabled), .button-link:hover { background: #464646; }
 button:disabled, select:disabled { color: #8d8d8d; cursor: default; }
 button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
   outline: 2px solid #f4f4f4;
@@ -76,7 +77,7 @@ kbd { font-size: .85em; padding: 1px 4px; border: 1px solid #666; border-radius:
 .welcome h1 { font-size: clamp(24px, 4vw, 34px); line-height: 1.12; letter-spacing: -.035em; }
 .welcome p { margin-top: 12px; color: var(--muted); }
 .welcome-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 23px; }
-.welcome-actions button { padding: 8px 14px; }
+.welcome-actions :is(button, .button-link) { padding: 8px 14px; }
 .welcome p.welcome-footnote { font-size: 12px; margin: 22px auto 0; max-width: 32ch; }
 .build { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .build-welcome { position: absolute; bottom: 15px; right: 18px; }

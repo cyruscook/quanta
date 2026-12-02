@@ -657,6 +657,68 @@ async function snapshotEntries(files, record, source) {
   return entries;
 }
 
+function folderWriteError(error) {
+  if (error instanceof ProjectAccessError || error?.name === 'AbortError') return error;
+  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
+    return new ProjectAccessError('permission_denied', 'Write access to the destination folder is unavailable.', { cause: error });
+  }
+  if (error?.name === 'NoModificationAllowedError' || error?.name === 'TypeMismatchError') {
+    return new ProjectAccessError('destination_conflict', 'The destination is already in use.', { cause: error });
+  }
+  if (error?.name === 'QuotaExceededError') {
+    return new ProjectAccessError('storage_quota', 'The destination does not have enough space for the project.', { cause: error });
+  }
+  return new ProjectAccessError('write_failed', 'Could not publish the project to the selected folder.', { cause: error });
+}
+
+async function checkFolderWriteAccess(directory) {
+  if (directory.queryPermission && await directory.queryPermission(WRITE) !== 'granted') {
+    fail('permission_denied', 'Write access to the destination folder is unavailable. Choose it again to resume the export.');
+  }
+}
+
+async function existingFile(directory, name) {
+  try {
+    return await (await directory.getFileHandle(name)).getFile();
+  } catch (error) {
+    if (error.name === 'NotFoundError') return null;
+    throw error;
+  }
+}
+
+async function stageFolderFile(root, path, contents, signal) {
+  signal?.throwIfAborted();
+  await checkFolderWriteAccess(root);
+  const parts = pathParts(path);
+  let directory = root;
+  for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part, { create: true });
+  const name = parts.at(-1);
+  const handle = await directory.getFileHandle(name, { create: true });
+  const writer = await handle.createWritable({ mode: 'exclusive', keepExistingData: false });
+  let closed = false;
+  try {
+    const existing = await handle.getFile();
+    if (existing.size) {
+      if (path === MANIFEST) fail('destination_conflict', 'A project already exists at the destination. Choose a different folder.');
+      if (existing.size !== contents.size) fail('destination_conflict', `The existing object ${name} has different contents.`);
+      await verifyFile(existing, name, 'destination_conflict', `The existing object ${name} has different contents.`);
+      return;
+    }
+    await writer.write(contents);
+    signal?.throwIfAborted();
+    await checkFolderWriteAccess(root);
+    if ((await handle.getFile()).size) fail('destination_conflict', `The destination file ${name} changed during export.`);
+    await writer.close();
+    closed = true;
+    const stored = await handle.getFile();
+    if (stored.size !== contents.size) fail('destination_checksum', `The written file ${name} is incomplete.`);
+    const expected = path === MANIFEST ? await sha256(await contents.arrayBuffer()) : name;
+    await verifyFile(stored, expected, 'destination_checksum', `The written file ${name} is damaged.`);
+  } finally {
+    if (!closed) await writer.abort().catch(() => {});
+  }
+}
+
 export class ProjectStorage {
   #files = null;
   #project = null;
@@ -957,6 +1019,42 @@ export class ProjectStorage {
   async portableEntries() {
     if (!this.#manifestRecord || !this.#files) fail('document_not_found', 'Open a project first.');
     return snapshotEntries(this.#files, this.#manifestRecord, this.#verified);
+  }
+
+  async exportToFolder(name, { signal } = {}) {
+    if (!this.#pickDirectory) fail('folder_unsupported', 'Export a project archive in this browser.');
+    if (typeof name !== 'string' || pathParts(name)?.length !== 1 || !name.endsWith('.quanta')) {
+      fail('invalid_destination', 'The destination must name a .quanta folder.');
+    }
+    const project = this.#project;
+    if (!project || !this.#manifestRecord || !this.#files) fail('document_not_found', 'Open a project first.');
+    const files = this.#files;
+    const record = this.#manifestRecord;
+    const verified = this.#verified;
+    try {
+      signal?.throwIfAborted();
+      const parent = await this.#pickDirectory(WRITE);
+      await checkFolderWriteAccess(parent);
+      signal?.throwIfAborted();
+      const entries = await snapshotEntries(files, record, verified);
+      if (this.#project?.key !== project.key) fail('document_changed', 'The open project changed during export.');
+      const publish = async () => {
+        signal?.throwIfAborted();
+        const directory = await parent.getDirectoryHandle(name, { create: true });
+        if ((await existingFile(directory, MANIFEST))?.size) {
+          fail('destination_conflict', 'A project already exists at the destination. Choose a different folder.');
+        }
+        for (const [path, contents] of entries) {
+          if (path !== MANIFEST) await stageFolderFile(directory, path, contents, signal);
+        }
+        await stageFolderFile(directory, MANIFEST, entries.get(MANIFEST), signal);
+      };
+      if (globalThis.navigator?.locks) await navigator.locks.request(`quanta-project-export-${name}`, { signal }, publish);
+      else await publish();
+      return { name, head: record.manifest.head };
+    } catch (error) {
+      throw folderWriteError(error);
+    }
   }
 
   async reconnect() {

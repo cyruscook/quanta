@@ -46,7 +46,8 @@ The WASI test runner exercises the actual Rust renderer tests under WebAssembly 
 
 ```sh
 rustup target add wasm32-wasip1
-CARGO_TARGET_WASM32_WASIP1_RUNNER="node $(pwd)/$probe/browser/wasi-runner.mjs"   cargo test -p quanta-render --lib --target wasm32-wasip1 --no-default-features --locked -- --test-threads=1
+CARGO_TARGET_WASM32_WASIP1_RUNNER="node $(pwd)/$probe/browser/wasi-runner.mjs" \
+  cargo test -p quanta-render --lib --target wasm32-wasip1 --no-default-features --locked -- --test-threads=1
 ```
 
 After installing the pack and runtime, exercise the public native commands with local built binaries. The probe tests CLI and MCP authorship, one accepted subject mask, idempotent retry, offline export, further edits after reopening, and exact zero-strength pixels.

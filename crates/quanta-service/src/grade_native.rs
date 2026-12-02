@@ -97,10 +97,10 @@ impl Service {
     pub(crate) fn grade(&self, mut request: GradeRequest) -> Result<GradeResult> {
         let (store, manifest) = self.open_snapshot(&request.document)?;
         request.document = store.root().to_path_buf();
-        grade::validate_request(&manifest, &request)?;
         if let Some(cached) = grade::existing_result(&manifest, &request)? {
             return Ok(cached);
         }
+        grade::validate_request(&manifest, &request)?;
         let installation = Installation::resolve()?;
         let spec = grade::thumbnail_spec();
         let rendered = {

@@ -14,10 +14,15 @@ const site = resolve(directory);
 const chromiumExecutable = process.env.QUANTA_CHROME_EXECUTABLE;
 const reportPath = resolve(process.env.QUANTA_HOSTED_VIEWER_REPORT ?? `target/qualification/hosted-${engine}.json`);
 const fixture = await readFile(new URL('../fixtures/orientation/portrait-6.jpg', import.meta.url), 'base64');
+const pack = new URL('../../packaging/model-packs/quanta-adaptive-grade/', import.meta.url);
+const gradePack = {
+  manifest: await readFile(new URL('manifest.json', pack), 'base64'),
+  graph: await readFile(new URL('grade.onnx', pack), 'base64'),
+};
 const script = fileURLToPath(new URL('./windows-authoring-page.js', import.meta.url));
 const contentTypes = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
-  '.json': 'application/json', '.wasm': 'application/wasm',
+  '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm',
 };
 const requests = [];
 const unknownRequests = [];
@@ -74,6 +79,9 @@ try {
 
   await stopServing();
   await context.setOffline(true);
+  authoring.grade = await page.evaluate(({ pack, authored }) =>
+    globalThis.hostedAuthoring.renderGrade(pack, authored), { pack: gradePack, authored: authoring });
+  await page.evaluate(() => globalThis.hostedAuthoring.deleteModelCache());
   const started = performance.now();
   await page.reload();
   await page.addScriptTag({ path: script });

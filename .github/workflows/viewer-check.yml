@@ -70,6 +70,9 @@ jobs:
           package="quanta-${GITHUB_REF_NAME#v}-viewer.zip"
           zip -q -X -r "$package" viewer
           unzip -t "$package"
+          pack=quanta-adaptive-grade-1.zip
+          (cd ../packaging/model-packs && zip -q -X "$GITHUB_WORKSPACE/dist/$pack" quanta-adaptive-grade/{manifest.json,grade.onnx,LICENSE})
+          sha256sum "$pack" > "$pack.sha256"
           sha256sum "$package" > "$package.sha256"
       - name: Upload the draft viewer downloads
         if: github.ref_type == 'tag'
@@ -80,4 +83,5 @@ jobs:
           path: |
             dist/quanta-*-viewer.zip
             dist/quanta-*-viewer.zip.sha256
+            dist/quanta-adaptive-grade-1.zip*
           if-no-files-found: error

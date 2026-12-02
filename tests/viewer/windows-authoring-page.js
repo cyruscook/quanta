@@ -9,7 +9,7 @@
   async function until(condition, description) {
     const deadline = performance.now() + 30_000;
     while (performance.now() < deadline) {
-      const result = condition();
+      const result = await condition();
       if (result) return result;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
@@ -182,22 +182,107 @@
     }
   }
 
-  async function replayFixture(expected) {
-    await until(() => element('project-mode')?.textContent === 'Browser project'
-      && document.querySelector(`${preview}[data-revision="${expected.candidate}"]`),
-    'the saved revision after reloading');
-    const doc = await authoredProject();
-    check(doc === expected.document, 'The reloaded project identity changed');
+  async function renderGrade(pack, authored) {
+    const fromBase64 = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
+    const manifestBytes = fromBase64(pack.manifest);
+    const graphBytes = fromBase64(pack.graph);
+    const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+    const graph = manifest.assets.find(asset => asset.name === 'grade.onnx');
+    check(graphBytes.length === graph.bytes && await fileDigest(graphBytes) === graph.sha256,
+      'The test did not supply the reviewed grade graph');
+    const manifestDigest = await fileDigest(manifestBytes);
+    const status = async () => (await window.quanta.models.status()).find(model => model.id === manifest.id)?.status;
+    check(await status() === 'missing', 'The browser profile already contained the model');
+
+    const files = [
+      new File([manifestBytes], 'manifest.json', { type: 'application/json' }),
+      new File([graphBytes], graph.name, { type: 'application/octet-stream' }),
+    ];
+    const input = element('model-input');
+    Object.defineProperty(input, 'files', { configurable: true, value: files });
+    const installStart = performance.now();
+    try {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    } finally {
+      delete input.files;
+    }
+    await until(async () => await status() === 'installed' && !element('show-grade').hidden,
+      'offline installation of the reviewed grade pack');
+    const installMs = performance.now() - installStart;
+
+    const { document: doc, candidate: prior } = authored;
     const agent = client();
     try {
-      const replay = await success(agent, 'export', {
-        document: doc, revision: expected.candidate, destination: 'replayed.png', format: 'png',
+      element('show-grade').click();
+      await until(() => element('grade-dialog').open, 'the adaptive grade dialog');
+      element('grade-strength').value = '0.85';
+      const started = performance.now();
+      element('grade-submit').click();
+      const candidate = await until(() => {
+        const compared = document.querySelector('#comparison-photo-b canvas[data-revision]')?.dataset.revision;
+        return !element('grade-dialog').open && compared !== prior && compared;
+      }, 'a new adaptive grade candidate');
+      const inferenceAndReviewMs = performance.now() - started;
+      const { result: grade } = await success(agent, 'describe', { document: doc, revision: candidate });
+      const node = grade.revision.recipe.operations.find(operation => operation.type === 'adaptive_grade');
+      const receipt = Object.values(grade.inferences).find(({ metadata }) => metadata.candidate === candidate)?.metadata;
+      check(grade.head === prior && node?.params.strength === 0.85 && node.params.lut === receipt?.lut_sha256,
+        'The review did not present an editable, retained grade');
+      check(receipt.pack_manifest_sha256 === manifestDigest && receipt.graph_sha256 === graph.sha256
+        && receipt.runtime === 'onnxruntime-web-wasm-1.23.2',
+        'The grade receipt does not identify the reviewed CPU graph and runtime');
+
+      element('save-project').click();
+      await until(() => element('save-project').disabled, 'the grade to be saved');
+      const { result: committed } = await success(agent, 'describe', { document: doc });
+      check(committed.head === candidate, 'The accepted grade did not become the saved head');
+      const output = await success(agent, 'export', {
+        document: doc, revision: candidate, destination: 'graded.png', format: 'png',
       });
-      check(replay.result.digest === expected.imageDigest, 'Reopened pixels differ from the saved export');
+      const imageDigest = await fileDigest(await output.files.image.arrayBuffer());
+      check(imageDigest === output.result.digest && imageDigest !== authored.imageDigest,
+        'The applied LUT did not change the delivered image');
+
+      return { candidate, imageDigest, pack: manifest.id, revision: manifest.revision, manifestDigest,
+        graphSha256: graph.sha256, graphBytes: graphBytes.length, lutSha256: receipt.lut_sha256,
+        runtime: receipt.runtime, strength: node.params.strength, timingsMs: { installMs, inferenceAndReviewMs } };
     } finally {
       agent.close();
     }
   }
 
-  globalThis.hostedAuthoring = { renderFixture, replayFixture };
+  function deleteModelCache() {
+    return new Promise((finish, reject) => {
+      const deletion = indexedDB.deleteDatabase('quanta-models');
+      deletion.onsuccess = finish;
+      deletion.onerror = () => reject(deletion.error);
+      deletion.onblocked = () => reject(new Error('The grade pack cache could not be deleted'));
+    });
+  }
+
+  async function replayFixture(expected) {
+    const accepted = expected.grade ?? expected;
+    await until(() => element('project-mode')?.textContent === 'Browser project'
+      && document.querySelector(`${preview}[data-revision="${accepted.candidate}"]`),
+    'the saved revision after reloading');
+    const doc = await authoredProject();
+    check(doc === expected.document, 'The reloaded project identity changed');
+    const agent = client();
+    try {
+      if (expected.grade) {
+        const before = (await window.quanta.models.status()).find(model => model.id === expected.grade.pack);
+        check(before?.status === 'missing', 'The grade pack survived its removal');
+        const missing = await agent.call('grade', { document: doc, revision: expected.candidate, id: 'model_deleted' });
+        check(missing.type === 'error' && missing.error.code === 'model_unavailable', 'A new grade ran without weights');
+      }
+      const replay = await success(agent, 'export', {
+        document: doc, revision: accepted.candidate, destination: 'replayed.png', format: 'png',
+      });
+      check(replay.result.digest === accepted.imageDigest, 'Reopened pixels differ from the saved export');
+    } finally {
+      agent.close();
+    }
+  }
+
+  globalThis.hostedAuthoring = { renderFixture, renderGrade, deleteModelCache, replayFixture };
 })();

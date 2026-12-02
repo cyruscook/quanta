@@ -170,7 +170,7 @@ async function watch(context, url) {
       if (new URL(request.url).protocol === 'edge:') continue;
       assert.ok(request.url.startsWith(url), `Unexpected network destination ${request.url}`);
       const address = new URL(request.url);
-      assert.match(address.pathname.slice(new URL(url).pathname.length), /^(?:|(?:(?:models|wasm)\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
+      assert.match(address.pathname.slice(new URL(url).pathname.length), /^(?:|index\.html|(?:(?:models|wasm)\/)?[\w.-]+\.(?:m?js|css|json|wasm))$/);
       if (address.search) assert.match(address.search, /^\?(?:probe|build=[0-9a-f]{40})$/);
     }
     assert.deepEqual(errors, []);

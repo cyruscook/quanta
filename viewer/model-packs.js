@@ -76,11 +76,13 @@ export async function installModelPack(manifestFile, files) {
 
 export async function modelPackStatus() {
   const { packs } = await modelRegistry();
-  return Promise.all(packs.map(async ({ manifest, digest }) => {
+  return Promise.all(packs.map(async ({ manifest, digest, download_url: downloadUrl }) => {
     const installed = await transact('readonly', (store) => store.get(manifest.id)).catch(() => null);
-    const status = !installed ? 'missing' : installed.digest === digest ? 'installed' : 'incompatible';
+    const status = installed ? (installed.digest === digest ? 'installed' : 'incompatible')
+      : downloadUrl ? 'downloadable' : 'missing';
     return { id: manifest.id, revision: manifest.revision, status, digest,
-      bytes: manifest.assets.reduce((size, asset) => size + asset.bytes, 0) };
+      bytes: manifest.assets.reduce((size, asset) => size + asset.bytes, 0),
+      ...(downloadUrl && { download_url: downloadUrl }) };
   }));
 }
 

@@ -8,9 +8,6 @@ import os
 from pathlib import Path
 import subprocess
 
-import numpy as np
-
-from grade_replay import linear_to_srgb, sample_table, srgb_to_linear
 
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +73,8 @@ def main():
     args.add_argument("cli", type=Path)
     args.add_argument("mcp", type=Path)
     args.add_argument("directory", type=Path)
+    args.add_argument("--packaged", action="store_true",
+                      help="Use only the standard library for the downloaded-product smoke test")
     config = args.parse_args()
     work = config.directory.resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -126,6 +125,15 @@ def main():
     zero = cli(config.cli.resolve(), offline, "render", {
         "document": project, "revision": zero["revision"]["id"], "targets": ["receipt"],
     })
+    if config.packaged:
+        original_digest = call("render", {"revision": head, "targets": ["receipt"]})["pixel_digest"]
+        assert zero["pixel_digest"] == original_digest
+        assert exported["pixel_digest"] != original_digest
+        print(json.dumps({"selected": selected, "exported": exported["digest"],
+                          "lut": subject["inference"]["lut_sha256"], "zero_strength_exact": True}))
+        return
+    import numpy as np
+    from grade_replay import linear_to_srgb, sample_table, srgb_to_linear
     base = call("render", {"revision": head, "targets": ["pixels", "receipt"]})
     final = call("render", {"revision": selected, "targets": ["pixels", "receipt"]})
     coverage = call("render", {"revision": head, "coverage": mask, "targets": ["pixels"]})

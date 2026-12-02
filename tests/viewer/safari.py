@@ -19,6 +19,7 @@ PROJECT = ROOT / "benchmarks/agentic-drive/runs/2.0.0/documents/photo-01/manifes
 PHOTO = ROOT / "benchmarks/agentic-drive/cases/photo-01/photo-01-source.jpg"
 ORIENTED_FIXTURE = ROOT / "tests/fixtures/orientation/portrait-6.jpg"
 AUTHORING_STEPS = ROOT / "tests/viewer/windows-authoring-page.js"
+GRADE_PACK = ROOT / "packaging/model-packs/quanta-adaptive-grade"
 
 
 def portable_files(manifest, photo, project_id, generation):
@@ -90,6 +91,8 @@ def until(check, description, diagnostics=None):
 
 
 class ViewerHandler(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".mjs": "text/javascript", ".wasm": "application/wasm"}
+
     def translate_path(self, path):
         if path.startswith("/quanta/"):
             path = "/viewer/" + path[len("/quanta/"):]
@@ -129,6 +132,12 @@ def qualify_authoring(prefix, browser_version):
         server.shutdown()
         server.server_close()
 
+    grade_pack = {
+        "manifest": base64.b64encode((GRADE_PACK / "manifest.json").read_bytes()).decode(),
+        "graph": base64.b64encode((GRADE_PACK / "grade.onnx").read_bytes()).decode(),
+    }
+    report["grade"] = run_steps("renderGrade", grade_pack, report)
+    run_steps("deleteModelCache")
     started = time.monotonic()
     command(prefix + "/url", {"url": url})
     run_steps("replayFixture", report)

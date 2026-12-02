@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,35 @@ const source = join(root, 'tests/fixtures/orientation/portrait-6.jpg');
 const { server, url } = await serveViewer(site);
 const temp = await mkdtemp(join(tmpdir(), 'quanta-browser-author-'));
 
+async function grantedFolderReplay(page, engine, revision, pixelDigest) {
+  await page.locator('#export-folder').click();
+  await page.locator('#toast').filter({ hasText: 'Project exported to portrait-6.quanta.' }).waitFor();
+  const entries = await page.evaluate(async () => {
+    if (window.__exportPickerMode !== 'readwrite') throw new Error('Write access was not explicitly selected');
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('portrait-6.quanta');
+    const entries = [];
+    async function read(handle, path) {
+      for await (const entry of handle.values()) {
+        const child = [...path, entry.name];
+        if (entry.kind === 'directory') await read(entry, child);
+        else entries.push([child, Array.from(new Uint8Array(await (await entry.getFile()).arrayBuffer()))]);
+      }
+    }
+    await read(folder, []);
+    return entries;
+  });
+  const document = join(temp, `${engine}-granted`, 'portrait-6.quanta');
+  for (const [path, bytes] of entries) {
+    const file = join(document, ...path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, Uint8Array.from(bytes));
+  }
+  cli(native, 'verify', { document });
+  assert.equal(cli(native, 'render', { document, revision, targets: ['receipt'] }).pixel_digest, pixelDigest);
+  await page.locator('#export-folder').click();
+  await page.locator('#notice-message').filter({ hasText: 'A project already exists' }).waitFor();
+}
+
 async function run(browser, name) {
   const context = await browser.newContext({ viewport: { width: 1360, height: 870 } });
   const errors = [];
@@ -24,6 +53,14 @@ async function run(browser, name) {
   context.on('request', request => network.push([request.method(), request.url(), request.postData()]));
   try {
     const page = await context.newPage();
+    const grantedExport = ['chromium', 'chrome', 'edge'].includes(name);
+    if (grantedExport) await page.addInitScript(() => {
+      // Exercise the browser's actual writable handles with an already granted test directory.
+      window.showDirectoryPicker = ({ mode }) => {
+        window.__exportPickerMode = mode;
+        return navigator.storage.getDirectory();
+      };
+    });
     await page.goto(url);
     await pick(page, '#welcome-new', source);
     await managed(page);
@@ -101,6 +138,7 @@ async function run(browser, name) {
     assert.equal(browserArtifacts.files.preview.digest, browserRender.preview.digest);
     assert.equal(browserArtifacts.files.pixels.digest, browserRender.pixel_digest);
     assert.deepEqual([browserRender.frame.width, browserRender.frame.height], [32, 48]);
+    if (grantedExport) await grantedFolderReplay(page, name, saved, browserRender.pixel_digest);
     process.env.QUANTA_DISABLE_INFERENCE = '1';
     try {
       const info = cli(native, 'open', { document: portable });
@@ -154,7 +192,7 @@ async function run(browser, name) {
       assert.equal(body, null);
       assert.ok(destination.startsWith(url) || destination.startsWith('blob:') || destination.startsWith('data:'));
     }
-    console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, reverse edit and offline export passed`);
+    console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, reverse edit and offline export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
   } finally {
     await context.close();
   }

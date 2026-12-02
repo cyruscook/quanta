@@ -21,8 +21,10 @@ The browser commits editing commands to IndexedDB. Export a project archive to k
 
 ## Local model packs
 
-Use **Install model pack** and select its exact `manifest.json` and ONNX files together. The viewer checks the manifest and graph hashes against the installed build’s registry. Installations are associated with this browser profile. `window.quanta.models.status()` reports the installed or missing state. Agents with local file handles can call `window.quanta.models.install(manifestFile, files)`. `describe.model_packs` includes the same availability with byte sizes.
+Use **Download grade pack** when the release offers a download. Extract the files, then use **Install model pack** and select its exact `manifest.json` and ONNX files together. The viewer checks the manifest and graph hashes against the installed build’s registry. Installations are associated with this browser profile. `window.quanta.models.status()` reports the installed or missing state. Agents with local file handles can call `window.quanta.models.install(manifestFile, files)`. `describe.model_packs` includes the same availability with byte sizes.
 
 Use `grade` to suggest a color grade for a display-referred source. The request takes `document`, `revision`, a new operation `id`, optional `strength` between 0 and 1, an optional `mask` ID, and an optional `idempotency_key`. It returns an unsaved `adaptive_grade` candidate and an inference receipt. Compare the candidate, adjust the operation with `apply`, then save the chosen revision. The portable project includes the LUT needed to render or edit the grade after deleting the model pack.
 
 The installed app shell caches the verified single-thread CPU runtime. Model files stay local and can be installed from disk while offline.
+
+Where the browser supports writable directory access, **Export to folder** asks you to choose a parent directory. Quanta writes and verifies the project objects before writing `manifest.json`. Select the same folder to resume an interrupted export. An existing project remains intact. Use **Export project** to download a ZIP on browsers without the directory picker.
