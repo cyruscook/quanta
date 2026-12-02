@@ -157,6 +157,7 @@ pub fn describe(
         model_discovery_error,
         codec_support,
         lens_calibrations: quanta_core::available_lens_calibrations(),
+        lens_profiles: quanta_core::available_lens_profiles(),
     })
 }
 

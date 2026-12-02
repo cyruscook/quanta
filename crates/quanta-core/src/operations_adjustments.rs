@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
@@ -12,28 +12,39 @@ pub(crate) const ADJUSTMENT_OPERATIONS: &[&str] = &[
     "black_white_points",
     "tone_curve",
     "luminance_curve",
+    "rgb_curves",
     "tone_equalizer",
+    "dehaze",
     "contrast",
     "saturation",
     "hue",
     "hue_grade",
+    "selective_color",
     "monochrome",
     "rgb_matrix",
     "denoise",
     "texture",
     "local_contrast",
+    "film_grain",
     "blur",
     "clone",
     "heal",
     "remove",
     "repair",
+    "mask_to_alpha",
 ];
 
 const MAX_GUIDES: usize = 16;
 const MAX_GUIDE_VERTICES: usize = 64;
 const MAX_TOTAL_GUIDE_VERTICES: usize = 256;
+const MAX_COLOR_ANCHORS: usize = 16;
+const MIN_COLOR_RADIUS: f64 = 0.001;
+const MAX_COLOR_RADIUS: f64 = 1.0;
+const ANCHOR_RGB_LIMIT: f64 = 16.0;
+const CURVE_UNITS: &str = "2 to 64 [input, output] pairs, each in [0, 1], ordered by input, with inputs 0 and 1 at the endpoints";
 pub const MAX_REMOVE_DONOR_REGIONS: usize = 15;
 pub const MAX_BLUR_SIGMA: f64 = 32.0;
+pub const MIN_HEAL_SIGMA: f64 = 0.5;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,16 +53,24 @@ pub struct RemoveDonorRegion {
     pub sampling_mask: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectiveColorAnchor {
+    pub source: [f64; 3],
+    pub target: [f64; 3],
+    pub radius: f64,
+}
+
 pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSchema> {
     if !(version == 1
         || matches!(
             kind,
-            "remove" | "hue_grade" | "denoise" | "highlight_reconstruction"
+            "remove" | "heal" | "hue_grade" | "denoise" | "highlight_reconstruction"
         ) && version == 2)
     {
         return None;
     }
-    let (mut description, stage, neighborhood, mut parameters) = match kind {
+    let (mut description, stage, mut neighborhood, mut parameters) = match kind {
         "highlight_reconstruction" if version == 2 => (
             "Estimate clipped RAW channels from neighboring unclipped camera colors and the surviving local channels. Preserve unsupported estimates and fully clipped detail.",
             Stage::SensorRecovery,
@@ -89,6 +108,55 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                 number("strength", "blend fraction", 0.0, 1.0, Some(json!(1))),
             ],
         ),
+        "mask_to_alpha" => (
+            "Multiply straight alpha by the retained mask's fractional coverage. Optionally estimate and remove the original background color from partially selected pixels.",
+            Stage::Detail,
+            "point for alpha; searches for foreground and background samples within radius full-resolution source pixels when decontamination is enabled",
+            vec![
+                number(
+                    "decontaminate",
+                    "edge correction strength",
+                    0.0,
+                    1.0,
+                    Some(json!(0)),
+                ),
+                integer(
+                    "radius",
+                    "full-resolution source pixels",
+                    1.0,
+                    16.0,
+                    Some(6),
+                ),
+            ],
+        ),
+        "film_grain" => (
+            "Add deterministic luminance grain on the full-resolution source grid. Size sets grain spacing in source pixels. Strength scales zero-mean grain with luminance-dependent amplitude. Reduced deliveries average the source pixels.",
+            Stage::Detail,
+            "coordinate-dependent point on the full-resolution source grid",
+            vec![
+                integer(
+                    "seed",
+                    "unsigned 32-bit seed",
+                    0.0,
+                    f64::from(u32::MAX),
+                    Some(0),
+                ),
+                number(
+                    "strength",
+                    "grain amplitude fraction",
+                    0.0,
+                    1.0,
+                    Some(json!(0.25)),
+                ),
+                number(
+                    "size",
+                    "full-resolution source pixels",
+                    1.0,
+                    32.0,
+                    Some(json!(1)),
+                ),
+            ],
+        ),
         "black_white_points" => (
             "Remap black and white levels to zero and one in working RGB without clipping.",
             Stage::Light,
@@ -108,10 +176,25 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
             "point",
             vec![structured(
                 "points",
-                "2 to 64 [input, output] pairs, each in [0, 1], ordered by input, with inputs 0 and 1 at the endpoints",
+                CURVE_UNITS,
                 ParameterType::Curve,
                 Some(json!([[0.0, 0.0], [1.0, 1.0]])),
             )],
+        ),
+        "rgb_curves" => (
+            "Apply independent piecewise-linear curves to red, green, and blue in linear working RGB. Omitted channels are unchanged. Extend the endpoints with unit slope.",
+            Stage::Light,
+            "point",
+            ["red", "green", "blue"]
+                .map(|name| {
+                    structured(
+                        name,
+                        CURVE_UNITS,
+                        ParameterType::Curve,
+                        Some(json!([[0.0, 0.0], [1.0, 1.0]])),
+                    )
+                })
+                .into(),
         ),
         "tone_equalizer" => (
             "Dodge or burn a luminance band selected from an edge-aware scene-linear base. Apply the resulting gain to the original RGB so the edit retains fine local contrast and channel ratios. The middle half of the band receives the full adjustment, with smooth falloff to either edge.",
@@ -146,6 +229,59 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                     0.125,
                     4.0,
                     Some(json!(0.75)),
+                ),
+            ],
+        ),
+        "dehaze" => (
+            "Recover contrast from atmospheric haze with an image-wide light estimate and an edge-aware local transmission map. Protect dark colors from casts and keep transmission from bleeding across skylines. A mask controls the local blend while the light estimate uses visible samples across the source grid. Inspect the effective atmospheric light with explain and dehaze_node.",
+            Stage::Light,
+            "full source grid for automatic atmospheric light; separable transmission neighborhood with the stated radius along each axis",
+            vec![
+                number(
+                    "amount",
+                    "haze removal strength",
+                    0.0,
+                    1.0,
+                    Some(json!(0.65)),
+                ),
+                ParameterSchema {
+                    required: false,
+                    minimum: Some(0.005),
+                    maximum: Some(64.0),
+                    ..structured(
+                        "atmospheric_light",
+                        "[red, green, blue] in linear working RGB, each in [0.005, 64]; omit or set null for automatic estimation",
+                        ParameterType::RgbTriplet,
+                        None,
+                    )
+                },
+                integer(
+                    "radius",
+                    "full-resolution source pixels",
+                    1.0,
+                    64.0,
+                    Some(16),
+                ),
+                number(
+                    "minimum_transmission",
+                    "minimum fraction of scene light reaching the camera",
+                    0.1,
+                    1.0,
+                    Some(json!(0.25)),
+                ),
+                number(
+                    "edge_protection",
+                    "transmission smoothing suppression at strong color boundaries",
+                    0.0,
+                    1.0,
+                    Some(json!(1)),
+                ),
+                number(
+                    "shadow_protection",
+                    "dark-region strength and chromaticity protection",
+                    0.0,
+                    1.0,
+                    Some(json!(1)),
                 ),
             ],
         ),
@@ -203,6 +339,22 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
                     4.0,
                     Some(json!(1)),
                 ),
+            ],
+        ),
+        "selective_color" => (
+            "Remap sampled source colors toward target colors. Measure all anchor influences from the same input pixel using OKLab distance and blend their linear RGB shifts smoothly. Use matching source and target colors to hold a color. Protect near-neutrals and preserve alpha.",
+            Stage::Light,
+            "point",
+            vec![
+                structured(
+                    "anchors",
+                    &format!(
+                        "Up to {MAX_COLOR_ANCHORS} objects with distinct source RGB triplets and a target RGB triplet, both in D65 linear working RGB with components in [-{ANCHOR_RGB_LIMIT}, {ANCHOR_RGB_LIMIT}], and a radius in [{MIN_COLOR_RADIUS}, {MAX_COLOR_RADIUS}] in OKLab distance. Each influence falls to zero at its radius."
+                    ),
+                    ParameterType::ColorAnchors,
+                    Some(json!([])),
+                ),
+                number("strength", "blend fraction", 0.0, 1.0, Some(json!(1))),
             ],
         ),
         "monochrome" => (
@@ -463,6 +615,25 @@ pub(crate) fn adjustment_schema(kind: &str, version: u32) -> Option<OperationSch
             )
         });
     }
+    if kind == "heal" && version == 2 {
+        description = "Transfer the donor's chosen frequency band in working RGB while keeping the complementary target band and destination alpha. Low transfers the Gaussian-smoothed color and tone. High transfers the residual detail.";
+        neighborhood = "circular target and translated donor footprints in full-resolution source pixels; alpha-weighted Gaussian support extends ceil(3 × sigma) beyond both footprints, with bilinear donor samples";
+        parameters.extend([
+            choice(
+                "band",
+                "frequency band to transfer",
+                &["low", "high"],
+                Some("high"),
+            ),
+            number(
+                "sigma",
+                "Gaussian separation standard deviation in full-resolution source pixels",
+                MIN_HEAL_SIGMA,
+                MAX_BLUR_SIGMA,
+                Some(json!(3)),
+            ),
+        ]);
+    }
     let raw = kind == "highlight_reconstruction";
     Some(OperationSchema {
         kind: kind.into(),
@@ -547,6 +718,46 @@ pub(super) fn normalize_curve(value: &Value) -> std::result::Result<Value, Strin
     Ok(Value::Array(normalized))
 }
 
+pub(super) fn normalize_color_anchors(value: &Value) -> std::result::Result<Value, String> {
+    let anchors = value
+        .as_array()
+        .filter(|anchors| anchors.len() <= MAX_COLOR_ANCHORS)
+        .ok_or_else(|| format!("Expected an array of up to {MAX_COLOR_ANCHORS} color anchors"))?;
+    let mut normalized = Vec::with_capacity(anchors.len());
+    for (index, value) in anchors.iter().enumerate() {
+        let mut anchor = SelectiveColorAnchor::deserialize(value)
+            .map_err(|error| format!("Invalid color anchor {index}: {error}"))?;
+        for channel in anchor.source.iter_mut().chain(&mut anchor.target) {
+            if !(-ANCHOR_RGB_LIMIT..=ANCHOR_RGB_LIMIT).contains(channel) {
+                return Err(format!(
+                    "Color anchor {index} needs finite RGB components in [-{ANCHOR_RGB_LIMIT}, {ANCHOR_RGB_LIMIT}]"
+                ));
+            }
+            if *channel == 0.0 {
+                *channel = 0.0;
+            }
+        }
+        if !(MIN_COLOR_RADIUS..=MAX_COLOR_RADIUS).contains(&anchor.radius) {
+            return Err(format!(
+                "Color anchor {index} needs a radius in [{MIN_COLOR_RADIUS}, {MAX_COLOR_RADIUS}]"
+            ));
+        }
+        normalized.push(anchor);
+    }
+    normalized.sort_by(|left, right| {
+        left.source
+            .partial_cmp(&right.source)
+            .expect("finite anchor colors")
+    });
+    if normalized
+        .windows(2)
+        .any(|pair| pair[0].source == pair[1].source)
+    {
+        return Err("Color anchors must have distinct source colors".into());
+    }
+    Ok(json!(normalized))
+}
+
 /// Validates and canonicalizes removal guide geometry before resolving its frame.
 pub fn normalize_remove_guides(value: &Value) -> std::result::Result<Value, String> {
     let guides = value
@@ -597,6 +808,14 @@ pub(super) fn normalize_remove_donor_regions(value: &Value) -> std::result::Resu
 }
 
 pub(super) fn normalize_adjustment(node: &mut Node) -> Result<()> {
+    if node.kind == "dehaze"
+        && node
+            .params
+            .get("atmospheric_light")
+            .is_some_and(Value::is_null)
+    {
+        node.params.remove("atmospheric_light");
+    }
     if node.kind == "rgb_matrix"
         && let Some(gains) = node.params.get("gains")
     {

@@ -1,4 +1,7 @@
-use quanta_core::{Error, Interpretation, Node, QResult, lens_calibration_for};
+use quanta_core::{
+    Error, Interpretation, LensCoefficients, Node, QResult, lens_calibration_for,
+    resolve_lens_correction,
+};
 
 use crate::pixels::{PixelBounds, allocate_pixels, sample_bilinear};
 use crate::{number, pixel_center};
@@ -13,13 +16,25 @@ pub(crate) fn apply_optics(
         f64::from(source.width) / 2.0,
         f64::from(source.height) / 2.0,
     ];
-    let profile = lens_calibration_for(node, source.width, source.height)?;
+    let legacy = (node.version == 1)
+        .then(|| lens_calibration_for(node, source.width, source.height))
+        .transpose()?;
+    let coefficients = (node.version == 2)
+        .then(|| resolve_lens_correction(node, source.width, source.height))
+        .transpose()?
+        .map(|correction| correction.coefficients);
     let strength = number(node, "strength")?;
     if strength == 0.0 {
         return Ok(());
     }
     if node.kind == "lens_vignette" {
-        let [k1, k2, k3] = profile.vignetting_pa;
+        let [k1, k2, k3] = match coefficients {
+            Some(LensCoefficients::Vignette(terms)) => terms,
+            _ => legacy.expect("legacy vignette").vignetting_pa,
+        };
+        if [k1, k2, k3] == [0.0; 3] {
+            return Ok(());
+        }
         let corner_radius_squared = center[0] * center[0] + center[1] * center[1];
         for (index, pixel) in pixels.iter_mut().enumerate() {
             let [x, y] = pixel_center(index, source.width);
@@ -39,7 +54,18 @@ pub(crate) fn apply_optics(
             }
         }
     } else {
-        let scale = center[0].min(center[1]);
+        let (scale, red, blue) = match coefficients {
+            Some(LensCoefficients::LateralCa { red, blue }) => {
+                if red == [0.0; 3] && blue == [0.0; 3] {
+                    return Ok(());
+                }
+                (libm::hypot(center[0], center[1]), red, blue)
+            }
+            _ => {
+                let profile = legacy.expect("legacy lateral CA");
+                (center[0].min(center[1]), profile.tca_red, profile.tca_blue)
+            }
+        };
         let bounds = PixelBounds {
             left: 0,
             top: 0,
@@ -52,13 +78,28 @@ pub(crate) fn apply_optics(
             let (dx, dy) = (x - center[0], y - center[1]);
             let r2 = (dx * dx + dy * dy) / (scale * scale);
             *output = pixels[index];
-            for (channel, [v, c, b]) in [(0, profile.tca_red), (2, profile.tca_blue)] {
-                let magnification = 1.0 + strength * (v + c * libm::sqrt(r2) + b * r2 - 1.0);
+            if node.version == 2 && output[3] <= 0.0 {
+                continue;
+            }
+            for (channel, [v, c, b]) in [(0, red), (2, blue)] {
+                if node.version == 2 && [v, c, b] == [0.0; 3] {
+                    continue;
+                }
+                let radius = libm::sqrt(r2);
+                let offset = if node.version == 1 {
+                    v + c * radius + b * r2 - 1.0
+                } else {
+                    v + c * radius + b * r2
+                };
+                let magnification = 1.0 + strength * offset;
                 let point = [
                     center[0] + dx * magnification,
                     center[1] + dy * magnification,
                 ];
-                output[channel] = sample_bilinear(pixels, source.width, bounds, point)[channel];
+                let sample = sample_bilinear(pixels, source.width, bounds, point);
+                if node.version == 1 || sample[3] > 0.0 {
+                    output[channel] = sample[channel];
+                }
             }
         }
         *pixels = adjusted;

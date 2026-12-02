@@ -69,8 +69,8 @@ pub fn discover(manifest: Option<&Manifest>, request: DiscoverRequest) -> Result
     })
 }
 
-pub(crate) fn intent_recipes() -> [IntentRecipe; 12] {
-    [
+pub(crate) fn intent_recipes() -> Vec<IntentRecipe> {
+    vec![
         warm_highlights(),
         quiet_greens(),
         make_silhouette(),
@@ -79,11 +79,279 @@ pub(crate) fn intent_recipes() -> [IntentRecipe; 12] {
         pale_sky_deeper_foliage(),
         correct_local_color_cast(),
         dodge_and_burn(),
+        reduce_atmospheric_haze(),
         refine_detail(),
+        reduce_optical_artifact(PhotographicIntent::ReduceColorFringes),
+        reduce_optical_artifact(PhotographicIntent::ReduceFabricMoire),
         repair_fine_defects(),
         even_blemish_tone(),
         adaptive_photographic_grade(),
+        extract_subject(),
+        match_film_grain(),
+        match_delivery_color(),
     ]
+}
+
+fn match_delivery_color() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        ("review_region", "Output rectangle over representative skin or saturated fabric. Use the same rectangle for all three views."),
+        ("subject_mask", "Retained fractional mask protecting everything outside the target color area."),
+        ("hue_degrees", "OKLCh hue angle of the target color in working RGB. Measure a representative patch before editing."),
+        ("chroma_factor", "Use 1 if the views already agree, or start at 0.9 to lower chroma before the narrower destination mapping."),
+    ]);
+    let render_views = |revision| {
+        [
+            ("srgb", None),
+            ("display_p3", None),
+            ("srgb", Some("fogra39_coated")),
+        ]
+        .map(|(profile, proof)| {
+            step(
+                Command::Render,
+                json!({
+                    "document": "$document", "revision": revision, "profile": profile,
+                    "gamut_mapping": "luminance_preserving", "proof": proof,
+                    "region": "$review_region", "targets": ["preview"],
+                }),
+                [],
+            )
+        })
+    };
+    let mut steps = Vec::from(render_views("$base_revision"));
+    steps.push(step(Command::Apply, json!({
+        "document": "$document", "base_revision": "$base_revision", "edits": [{
+            "action": "insert", "node": {"id": "delivery_color", "type": "hue_grade", "version": 2,
+                "mask": "$subject_mask", "params": {"center_degrees": "$hue_degrees",
+                "width_degrees": 70, "chroma_factor": "$chroma_factor"}}
+        }],
+    }), [("delivery_revision", "/revision/id")]));
+    steps.extend(render_views("$delivery_revision"));
+    IntentRecipe {
+        intent: PhotographicIntent::MatchDeliveryColor,
+        title: "Match color across photographic deliveries",
+        description: "View the same skin or fabric patch in tagged sRGB and Display P3 with luminance-preserving gamut mapping. Use the coated offset proof to check shade separation and folds in saturated fabrics. Where a narrow gamut changes the target color, lower chroma gently in a masked hue band and compare the three views again. Check that skin undertones and neighboring colors stay consistent. Export the selected revision in the requested profile with the same gamut mapping.",
+        operation: operation_schema("hue_grade", 2).expect("registered hue grading operation"),
+        mask_type: None,
+        inputs,
+        steps,
+        half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn match_film_grain() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "intact_region",
+            "Native canvas rectangle over a smooth intact area of similar tone",
+        ),
+        (
+            "repair_region",
+            "Native canvas rectangle spanning the repair and an intact edge",
+        ),
+        (
+            "target_mask",
+            "Retained fractional mask of the area to receive grain",
+        ),
+        (
+            "delivery_edge",
+            "Long edge of the intended delivery in pixels",
+        ),
+    ]);
+    IntentRecipe {
+        intent: PhotographicIntent::MatchFilmGrain,
+        title: "Match the grain of a scanned photograph",
+        description: "Sample an intact area of similar tone. Inspect its grain spacing and tonal spread at native scale. Add grain through the repair mask, adjust size in source pixels and strength until the texture joins cleanly, then compare at the intended delivery size. Keep the seed fixed while tuning.",
+        operation: operation_schema("film_grain", 1).expect("registered film grain"),
+        mask_type: None,
+        inputs,
+        steps: vec![
+            step(
+                Command::Render,
+                json!({"document":"$document", "revision":"$base_revision",
+                "region":"$intact_region", "targets":["preview"]}),
+                [],
+            ),
+            step(
+                Command::Measure,
+                json!({"document":"$document", "revision":"$base_revision",
+                "measurement":{"region":"$intact_region", "stage":"working","percentiles":[0.16,0.5,0.84]}}),
+                [],
+            ),
+            step(
+                Command::Apply,
+                json!({"document":"$document", "base_revision":"$base_revision",
+                "edits":[{"action":"insert","node":{"id":"scan_grain","type":"film_grain","version":1,
+                    "mask":"$target_mask","params":{"seed":17,"strength":0.25,"size":1.5}}}]}),
+                [("grain_revision", "/revision/id")],
+            ),
+            step(
+                Command::Compare,
+                json!({"document":"$document","revision":"$base_revision",
+                "other_revision":"$grain_revision","region":"$repair_region","mode":"aligned"}),
+                [],
+            ),
+            step(
+                Command::Compare,
+                json!({"document":"$document","revision":"$base_revision",
+                "other_revision":"$grain_revision","long_edge":"$delivery_edge","mode":"aligned"}),
+                [],
+            ),
+        ],
+        half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn extract_subject() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "target_mask",
+            "Retained mask ID for the subject. Use refine mask geometry with a positive edge_radius to trace fractional coverage around hair and soft edges.",
+        ),
+        (
+            "edge_region",
+            "Native output rectangle containing the subject edge and adjoining background.",
+        ),
+        (
+            "intended_background",
+            "Intended solid review backdrop as three sRGB byte values [red, green, blue].",
+        ),
+    ]);
+    let backdrop = |background| {
+        step(
+            Command::Render,
+            json!({
+                "document": "$document", "revision": "$cutout_revision",
+                "region": "$edge_region", "background": background, "targets": ["preview"]
+            }),
+            [],
+        )
+    };
+    IntentRecipe {
+        intent: PhotographicIntent::ExtractSubject,
+        title: "Extract a subject with transparent edges",
+        description: "Inspect fractional coverage before turning the retained selection into alpha. Review fine hair, translucent material and low-contrast boundaries over white, black and the intended background. Adjust decontaminate if the original background leaves a colored or bright fringe, and refine the mask if coverage is missing. Export the chosen revision as a straight-alpha PNG or TIFF.",
+        operation: operation_schema("mask_to_alpha", 1)
+            .expect("registered mask to alpha operation"),
+        mask_type: None,
+        inputs,
+        steps: vec![
+            step(
+                Command::Render,
+                json!({
+                    "document": "$document", "revision": "$base_revision",
+                    "region": "$edge_region", "coverage": "$target_mask", "targets": ["preview"]
+                }),
+                [],
+            ),
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision",
+                    "edits": [{"action": "insert", "node": {
+                        "id": "subject_alpha", "type": "mask_to_alpha", "version": 1,
+                        "mask": "$target_mask", "params": {"decontaminate": 0.75}
+                    }}]
+                }),
+                [("cutout_revision", "/revision/id")],
+            ),
+            backdrop(json!([255, 255, 255])),
+            backdrop(json!([0, 0, 0])),
+            backdrop(json!("$intended_background")),
+        ],
+        half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn reduce_optical_artifact(intent: PhotographicIntent) -> IntentRecipe {
+    let (operation, title, description) = if intent == PhotographicIntent::ReduceColorFringes {
+        (
+            "defringe",
+            "Reduce purple or green fringes",
+            "Trace the area with narrow colored fringes at bright edges. Correct lateral chromatic aberration first if red or blue channels are misaligned. Compare at native resolution and inspect nearby purple and green objects. Adjust color or radius to match the fringe.",
+        )
+    } else {
+        (
+            "chroma_moire",
+            "Reduce fabric moiré",
+            "Trace the fabric patch with repeated false color. Compare at native resolution and inspect both the pattern and nearby seams. Tune radius to cover the chroma oscillation and check that the weave and original color remain visible.",
+        )
+    };
+    let mut inputs = inputs();
+    inputs.extend([
+        (
+            "artifact_geometry",
+            "Spatial mask geometry traced in the base preview at long edge 800",
+        ),
+        (
+            "review_region",
+            "Rectangle covering the artifact and nearby genuine color on the native output grid",
+        ),
+    ]);
+    let compare_artifact = |candidate| {
+        step(
+            Command::Compare,
+            json!({
+                "document": "$document", "revision": "$base_revision",
+                "other_revision": candidate, "mode": "aligned", "region": "$review_region"
+            }),
+            [],
+        )
+    };
+    IntentRecipe {
+        intent,
+        title,
+        description,
+        operation: operation_schema(operation, 1).expect("registered optics operation"),
+        mask_type: Some("polygon"),
+        inputs,
+        steps: vec![
+            step(
+                Command::Render,
+                json!({"document": "$document", "revision": "$base_revision", "long_edge": 800}),
+                [("frame", "/frame/id")],
+            ),
+            step(
+                Command::Mask,
+                json!({"document": "$document", "frame": "$frame", "geometry": "$artifact_geometry"}),
+                [("artifact_mask", "/mask/id")],
+            ),
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$base_revision", "edits": [{
+                        "action": "insert", "node": {
+                            "id": "color_artifact", "type": operation, "version": 1, "mask": "$artifact_mask"
+                        }
+                    }]
+                }),
+                [("corrected_revision", "/revision/id")],
+            ),
+            compare_artifact("$corrected_revision"),
+        ],
+        half_strength: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$corrected_revision", "edits": [{
+                        "action": "set", "node_id": "color_artifact", "params": {"strength": 0.5}
+                    }]
+                }),
+                [("half_revision", "/revision/id")],
+            ),
+            compare_artifact("$half_revision"),
+        ],
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
 }
 
 fn adaptive_photographic_grade() -> IntentRecipe {
@@ -255,6 +523,51 @@ fn roll_off_highlights() -> IntentRecipe {
             compare("$base_revision", "$filmic_revision"),
         ],
         half_strength: Vec::new(),
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
+}
+
+fn reduce_atmospheric_haze() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.insert(
+        "edge_region",
+        "Native output rectangle containing a skyline or similar strong boundary, with nearby dark and distant hazy areas when possible.",
+    );
+    IntentRecipe {
+        intent: PhotographicIntent::ReduceAtmosphericHaze,
+        title: "Reduce atmospheric haze",
+        description: "Restore contrast to distant detail while retaining foreground shadows and gradual depth transitions. Inspect the estimated linear RGB atmospheric light and override it with a sampled haze color if the estimate follows a foreground highlight. Use a feathered mask to confine the correction to distant areas when needed. At native resolution, compare the skyline for halos and the shadows for color casts.",
+        operation: operation_schema("dehaze", 1).expect("registered dehaze operation"),
+        mask_type: None,
+        inputs,
+        steps: vec![
+            step(
+                Command::Apply,
+                json!({"document": "$document", "base_revision": "$base_revision", "edits": [{
+                    "action": "insert", "node": {"id": "haze_reduction", "type": "dehaze", "version": 1, "params": {"amount": 0.55}}
+                }]}),
+                [("dehazed_revision", "/revision/id")],
+            ),
+            step(
+                Command::Explain,
+                json!({"document": "$document", "revision": "$dehazed_revision", "dehaze_node": "haze_reduction", "region": "$edge_region"}),
+                [("atmospheric_light", "/dehaze/atmospheric_light")],
+            ),
+            compare("$base_revision", "$dehazed_revision"),
+            step(
+                Command::Compare,
+                json!({"document": "$document", "revision": "$base_revision", "other_revision": "$dehazed_revision", "mode": "aligned", "region": "$edge_region"}),
+                [],
+            ),
+        ],
+        half_strength: vec![step(
+            Command::Apply,
+            json!({"document": "$document", "base_revision": "$dehazed_revision", "edits": [{
+                "action": "set", "node_id": "haze_reduction", "params": {"amount": 0.275}
+            }]}),
+            [("lighter_revision", "/revision/id")],
+        )],
         texture_preserving: Vec::new(),
         save: save_selected(),
     }

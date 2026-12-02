@@ -47,6 +47,12 @@ function normalizeSettings(input) {
     if (!SHA256.test(value)) throw renderError('invalid_parameter', 'A full mask ID is required.', { field });
     settings[field] = value;
   }
+  if (input.proof != null) {
+    if (input.proof !== 'fogra39_coated' || overlay || coverage) {
+      throw renderError('invalid_parameter', 'Choose FOGRA39 coated on a photographic preview.', { field: 'proof' });
+    }
+    settings.proof = input.proof;
+  }
   return settings;
 }
 
@@ -127,7 +133,7 @@ export class RenderClient {
     if (signal?.aborted) throw abortError();
     const project = this.#projectFor(revision);
     const settings = normalizeSettings(input);
-    const nativeFirst = Boolean(preferNativePreview && settings.long_edge && !settings.overlay && !settings.coverage);
+    const nativeFirst = Boolean(preferNativePreview && settings.long_edge && !settings.proof && !settings.overlay && !settings.coverage);
     const key = JSON.stringify([revision, settings, nativeFirst]);
     const cached = this.#cache.get(key);
     if (cached) {
@@ -147,12 +153,12 @@ export class RenderClient {
     return this.#wait(job, signal);
   }
 
-  async exportImage(revision, { profile, encoding }, { signal } = {}) {
+  async exportImage(revision, { profile, gamut_mapping, encoding }, { signal } = {}) {
     if (signal?.aborted) throw abortError();
     const project = this.#projectFor(revision);
     const job = {
       type: 'export', key: Symbol(), project, revision, settings: { profile }, priority: 'export',
-      requestJson: JSON.stringify({ revision, profile, encoding }), waiters: new Set(),
+      requestJson: JSON.stringify({ revision, profile, gamut_mapping, encoding }), waiters: new Set(),
     };
     this.#jobs.set(job.key, job);
     return this.#wait(job, signal);
@@ -405,7 +411,7 @@ export class RenderClient {
     } catch (error) {
       this.#assertActive(job);
       const { overlay, coverage } = job.settings;
-      if (overlay || coverage || typeof job.project.reader.readPreview !== 'function'
+      if (job.settings.proof || overlay || coverage || typeof job.project.reader.readPreview !== 'function'
           || (!USE_NATIVE_FOR.has(error.code) && job.project.source.state === 'ready')) throw error;
       try {
         return await this.#renderNative(job, error);
@@ -439,7 +445,7 @@ export class RenderClient {
         const { frame, settings: actual } = result.receipt;
         const renderer = project.manifest.revisions[revision].recipe.renderer_version;
         if (type === 'export') {
-          if (frame.revision !== revision || actual.renderer_version !== renderer || actual.profile !== settings.profile
+          if (frame.revision !== revision || actual.renderer_version !== renderer || actual.profile !== settings.profile || actual.proof != null || actual.background != null
               || actual.overlay !== null || actual.coverage !== null || actual.region?.x !== 0 || actual.region?.y !== 0
               || frame.width !== actual.full_width || frame.height !== actual.full_height
               || !(result.bytes instanceof Uint8Array) || !result.bytes.length) {
@@ -448,6 +454,7 @@ export class RenderClient {
           return result;
         }
         if (frame.revision !== revision || actual.renderer_version !== renderer || actual.profile !== 'srgb'
+            || (actual.proof?.profile ?? null) !== (settings.proof ?? null)
             || actual.overlay !== (settings.overlay ?? null) || actual.coverage !== (settings.coverage ?? null)) {
           throw renderError('invalid_frame', 'The preview receipt does not match the requested revision or display settings.');
         }

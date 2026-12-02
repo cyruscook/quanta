@@ -85,10 +85,12 @@ impl SegmentPrompt {
         if settings.profile != OutputProfile::Srgb
             || settings.overlay.is_some()
             || settings.coverage.is_some()
+            || settings.background.is_some()
+            || settings.proof.is_some()
         {
             return Err(Error::new(
                 "frame_mismatch",
-                "Segmentation requires a developed sRGB frame with no mask visualization",
+                "Segmentation requires a clean, developed sRGB photograph preview",
             )
             .field("frame")
             .detail("frame", self.frame.as_str()));

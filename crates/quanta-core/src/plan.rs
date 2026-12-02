@@ -5,9 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Alpha, Baseline, CanvasGeometry, Error, GeometryStep, InputDomain, Node,
-    OperationSignalContract, Recipe, Result, Stage, Transfer, lens_calibration_for, operation,
-    operation_masks,
-    operations_geometry::{calibration_digest, is_lens_operation},
+    OperationSignalContract, Recipe, Result, Stage, Transfer, operation, operation_masks,
+    operations_geometry::{is_lens_operation, lens_calibration_digests, lens_calibration_pin_for},
     recipe::{duplicate_node, validate_id},
     retouch_sample_revision,
 };
@@ -245,7 +244,7 @@ pub(crate) fn validate(
     let mut operations = Vec::with_capacity(recipe.operations.len());
     let mut ids = BTreeSet::new();
     let mut previous = None;
-    let mut uses_calibration = false;
+    let mut used_calibrations = BTreeSet::new();
     for node in &mut recipe.operations {
         validate_id(&node.id)?;
         if !ids.insert(node.id.clone()) {
@@ -283,19 +282,22 @@ pub(crate) fn validate(
         }
         previous = Some(stage);
         let calibration = if is_lens_operation(&node.kind) {
-            uses_calibration = true;
-            let calibration = lens_calibration_for(node, width, height)?;
-            if require_pins && !recipe.dependencies.contains(&calibration.digest) {
-                return Err(Error::new(
-                    "calibration_mismatch",
-                    "The installed lens calibration does not match the pinned recipe",
-                )
-                .field("params.profile")
-                .node(&node.id)
-                .detail("profile", calibration.id)
-                .detail("installed_digest", calibration.digest));
-            }
-            Some(calibration.digest)
+            lens_calibration_pin_for(node, width, height)?
+                .map(|(profile, digest)| {
+                    if require_pins && !recipe.dependencies.contains(&digest) {
+                        return Err(Error::new(
+                            "calibration_mismatch",
+                            "The installed lens calibration does not match the pinned recipe",
+                        )
+                        .field("params.profile")
+                        .node(&node.id)
+                        .detail("profile", profile)
+                        .detail("installed_digest", digest));
+                    }
+                    used_calibrations.insert(digest.clone());
+                    Ok(digest)
+                })
+                .transpose()?
         } else {
             None
         };
@@ -312,12 +314,10 @@ pub(crate) fn validate(
     }
 
     if !require_pins {
-        let digest = calibration_digest();
-        if uses_calibration {
-            recipe.dependencies.insert(digest);
-        } else {
+        for digest in lens_calibration_digests() {
             recipe.dependencies.remove(&digest);
         }
+        recipe.dependencies.extend(used_calibrations);
     }
     if !geometry
         .map

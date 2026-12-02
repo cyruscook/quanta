@@ -7,7 +7,7 @@ const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_PENDING = 16;
 const commands = new Set(['open', 'describe', 'discover', 'render', 'segment', 'grade', 'apply', 'save', 'export', 'backup']);
 const exportFields = new Set([
-  'document', 'revision', 'destination', 'profile', 'quality', 'format', 'bit_depth', 'jpeg_quality',
+  'document', 'revision', 'destination', 'profile', 'gamut_mapping', 'quality', 'format', 'bit_depth', 'jpeg_quality',
   'replace', 'alpha_handling', 'compression', 'metadata',
 ]);
 const exportMime = { jpeg: 'image/jpeg', png: 'image/png', tiff: 'image/tiff' };
@@ -121,13 +121,13 @@ export function createAuthoring({ storage, renderer, enabled }) {
       };
     }
     if (command === 'export') {
-      const { document, revision, destination, profile = 'srgb', quality, ...encoding } = request;
+      const { document, revision, destination, profile = 'srgb', gamut_mapping, quality, ...encoding } = request;
       requireCommand(Object.keys(request).every((key) => exportFields.has(key)) && (quality == null || quality === 'exact'),
         'invalid_request', 'Browser exports use the full revision grid.', 'settings');
       requireCommand(typeof destination === 'string' && destination.length > 0 && destination.length <= 1024
         && !/[\\/\x00-\x1f]/u.test(destination) && !['.', '..'].includes(destination),
       'invalid_destination', 'Choose a download filename.', 'destination');
-      const encoded = await renderer.exportImage(revision, { profile, encoding }, { signal });
+      const encoded = await renderer.exportImage(revision, { profile, gamut_mapping, encoding }, { signal });
       const { frame } = encoded.receipt;
       const format = encoding.format ?? 'png';
       return {

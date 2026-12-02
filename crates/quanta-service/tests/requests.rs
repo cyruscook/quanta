@@ -19,6 +19,44 @@ fn flat_commands_reject_unknown_fields() {
 }
 
 #[test]
+fn explain_reports_dehaze_light_on_request() {
+    let temporary = tempfile::tempdir().unwrap();
+    let document = temporary.path().join("atmosphere.quanta");
+    let source = temporary.path().join("source.png");
+    let original =
+        quanta_io::encode(3, 2, &[[0.5, 0.6, 0.7, 1.0]; 6], &Default::default()).unwrap();
+    std::fs::write(&source, original).unwrap();
+    let service = Service::new();
+    let opened = service
+        .execute(
+            Command::Open,
+            json!({"document": document, "source": source}),
+        )
+        .unwrap();
+    let applied = service.execute(Command::Apply, json!({
+        "document": document, "base_revision": opened["head"],
+        "edits": [{"action": "insert", "node": {
+            "id": "air", "type": "dehaze", "version": 1, "params": {"atmospheric_light": [0.5, 0.6, 0.7]}
+        }}]
+    })).unwrap();
+    let mut request =
+        json!({"document": document, "revision": applied["revision"]["id"], "long_edge": 2});
+    let explained = service.execute(Command::Explain, request.clone()).unwrap();
+    assert!(explained.get("dehaze").is_none());
+    request["dehaze_node"] = json!("air");
+    let explained = service.execute(Command::Explain, request.clone()).unwrap();
+    assert_eq!(
+        explained["dehaze"],
+        json!({
+            "node_id": "air", "method": "override", "atmospheric_light": [0.5, 0.6, 0.7]
+        })
+    );
+    request["dehaze_node"] = json!("missing");
+    let error = service.execute(Command::Explain, request).unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("dehaze_node"));
+}
+
+#[test]
 fn export_distinguishes_render_quality_and_jpeg_quality() {
     let input = json!({
         "document": "document",

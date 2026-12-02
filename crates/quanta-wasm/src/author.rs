@@ -430,12 +430,23 @@ impl ViewerRenderer {
                         }
                     }
                     let (width, height) = (rendered.frame.width, rendered.frame.height);
-                    preview = quanta_io::encode(width, height, &rgba, &ExportOptions::default())?;
+                    let (color, profile) = if request.settings.profile == OutputProfile::DisplayP3 {
+                        (quanta_io::ExportColor::DisplayP3, quanta_io::DISPLAY_P3)
+                    } else {
+                        (quanta_io::ExportColor::Srgb, "srgb-v1")
+                    };
+                    preview = quanta_io::encode_with_color(
+                        width,
+                        height,
+                        &rgba,
+                        &ExportOptions::default(),
+                        color,
+                    )?;
                     let digest = sha256(&preview);
                     result["preview"] = json!({
                         "path": cache.join(format!("{digest}.png")), "digest": digest,
                         "mime_type": "image/png", "width": width, "height": height,
-                        "profile": "srgb-v1", "frame": rendered.frame.id,
+                        "profile": profile, "frame": rendered.frame.id,
                     });
                 }
                 let mut reply = encode_reply(result, publication, None)?;

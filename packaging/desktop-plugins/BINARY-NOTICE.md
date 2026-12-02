@@ -13,10 +13,12 @@ source, copyright information and license are in `vendor/rawler-0.8.0/`.
 - [Corresponding source](@SOURCE_URL@)
 - [SHA-256 checksum](@SOURCE_URL@.sha256)
 
-The Canon EF-S calibration is adapted from Lensfun data under CC BY-SA 3.0.
-The source archive contains the calibration source, attribution, original
-coefficients, and change record under `crates/quanta-core/calibrations/`. See
+The bundled lens calibrations are adapted from Lensfun data under CC BY-SA 3.0.
+The source archive contains their sources, attribution, coefficients and
+change record under `crates/quanta-core/calibrations/`. See
 `licenses/lensfun-calibration-CC-BY-SA-3.0.txt`.
+
+The embedded Display P3 profile is the CC0 Compact ICC Profiles version. The FOGRA39 coated proof profile is fitted from Fogra characterization data. Profile provenance, data notices and licenses accompany the source in `crates/quanta-io/profiles/README.md`.
 
 ## Rebuild with a modified decoder
 

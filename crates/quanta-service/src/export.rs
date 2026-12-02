@@ -3,9 +3,9 @@ use std::{
     time::Instant,
 };
 
-use quanta_core::{Error, Result, Transfer, digest_json};
+use quanta_core::{Error, Result, digest_json};
 use quanta_io::{
-    ExportColor, PreparedExport, encoder_version, protect_export_original,
+    ExportColor, PreparedExport, encoder_version_for_color, protect_export_original,
     validate_export_destination,
 };
 use quanta_render::OutputProfile;
@@ -18,9 +18,17 @@ use crate::{
 
 impl Service {
     pub fn export(&self, request: ExportRequest) -> Result<ExportResult> {
-        let transfer = match request.settings.profile {
-            OutputProfile::Srgb => Transfer::Srgb,
-            OutputProfile::LinearSrgb => Transfer::Linear,
+        if request.settings.proof.is_some() {
+            return Err(Error::new(
+                "invalid_request",
+                "Print proof is a preview-only simulation",
+            )
+            .field("proof"));
+        }
+        let color = match request.settings.profile {
+            OutputProfile::Srgb => ExportColor::Srgb,
+            OutputProfile::LinearSrgb => ExportColor::DisplayLinearSrgb,
+            OutputProfile::DisplayP3 => ExportColor::DisplayP3,
             OutputProfile::Working => {
                 return Err(
                     Error::new("unsupported_profile", "Export requires an output profile")
@@ -28,11 +36,15 @@ impl Service {
                 );
             }
         };
-        quanta_io::validate_encoding(&request.encoding, transfer)?;
+        quanta_io::validate_color_encoding(&request.encoding, color)?;
         if let Some(field) = visual_field(&request) {
             return Err(Error::new(
                 "invalid_request",
-                "Mask visualizations are preview artifacts",
+                if field == "background" {
+                    "Preview backdrops are only available for review"
+                } else {
+                    "Mask visualizations are preview artifacts"
+                },
             )
             .field(field));
         }
@@ -61,10 +73,6 @@ impl Service {
             crate::evaluation::Work::Export,
         )?;
         let rendered = context.render(&request.revision, &request.settings)?;
-        let color = match transfer {
-            Transfer::Srgb => ExportColor::Srgb,
-            Transfer::Linear => ExportColor::DisplayLinearSrgb,
-        };
         let source = store.source_path_from(&manifest)?;
         validate_export_destination(&source, &destination, request.encoding.replace)?;
         let mut encoding = request.encoding.clone();
@@ -72,9 +80,10 @@ impl Service {
         let (width, height) = (rendered.frame.width, rendered.frame.height);
         let key = digest_json(&(
             "native-encoded-export-v1",
-            encoder_version(encoding.format),
+            encoder_version_for_color(encoding.format, color),
             match color {
                 ExportColor::Srgb => "srgb",
+                ExportColor::DisplayP3 => quanta_io::DISPLAY_P3,
                 ExportColor::SceneLinearSrgb => "scene-linear-srgb",
                 ExportColor::DisplayLinearSrgb => "display-linear-srgb",
             },
@@ -139,6 +148,8 @@ fn visual_field(request: &ExportRequest) -> Option<&'static str> {
         Some("overlay")
     } else if request.settings.coverage.is_some() {
         Some("coverage")
+    } else if request.settings.background.is_some() {
+        Some("background")
     } else {
         None
     }

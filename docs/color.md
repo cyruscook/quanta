@@ -18,6 +18,8 @@ RAW probing selects the supported recording mode from container and decoder meta
 
 `luminance_curve` version 1 maps linear Rec.709 luminance through `points`, the same piecewise-linear control points and unit-slope endpoint extensions as `tone_curve`. It scales the three channels by the same ratio of mapped to original luminance, preserving their proportions. For nonpositive or near-zero luminance, it adds the luminance change equally to all three channels. A smoothstep transitions between those behaviors from one to two times `0.000001 * max(1, abs(R), abs(G), abs(B))`. This keeps a black lift finite for black and signed working pixels. The operation preserves alpha and composites using the attached mask in linear RGB.
 
+Use `describe` with `operation` set to `rgb_curves` and `version` set to `1` to inspect the independent red, green, and blue controls. Use the identity curve for any channel you want to keep. A channel curve affects every sample at the edited level, so check neutral areas when correcting a channel cast.
+
 ## Selective hue, chroma, and lightness
 
 `hue_grade` version 1 works on D65 linear sRGB using OKLab. Set `center_degrees` to the OKLCh hue angle of the input color. The angle is `atan2(b, a)` in degrees, measured from the positive a axis toward positive b. For reference, linear sRGB red, green and blue primaries have angles of about 29°, 142° and 264°. Centers from −180° to 360° are accepted and stored from 0° inclusive to 360° exclusive. [OKLab reference](https://bottosson.github.io/posts/oklab/)
@@ -29,6 +31,12 @@ RAW probing selects the supported recording mode from container and decoder meta
 Version 2 adds `lightness_delta`, an additive OKLab lightness change from −1 to 1, defaulting to zero. It also adds `feather_fraction`, the fraction of the distance from the band center to its edge used for the cosine feather. A value of 0.5 gives a full-strength inner half and a smooth outer half. The default of 1 uses the whole half-width, matching version 1. Each band uses the same hue and near-neutral weights for its lightness, hue, and chroma controls.
 
 Use `discover` with `pale_sky_deeper_foliage` for two bands that lift and desaturate the sky while deepening foliage. Tune the centers to the actual colors. Widen the feathers so neighboring bands overlap when the hues need a gradual transition. Bands apply in recipe order. A hue shift in an earlier band can affect which colors match later bands.
+
+## Selective color anchors
+
+Use `describe` with `operation` set to `selective_color` and `version` set to `1`. Measure small representative patches in the working stage on the revision immediately before the edit. Read the three means under `measurement.channels` in RGB order and use them as `source` values. The `target` uses the same linear working RGB units.
+
+To recolor blue fabric while holding a nearby blue logo, give the fabric anchor its desired target and set the logo anchor’s target to its measured source. The radius is a three-dimensional OKLab distance, so lightness and chroma can help separate similar hues. Both anchors use the pixel entering the operation and contribute to the same result. Try a smaller radius to contain the edit, then compare the fabric, logo, and transition at native resolution. Add a spatial mask when different areas have indistinguishable working colors.
 
 ## Local color casts
 
@@ -67,15 +75,27 @@ The curve maps Rec.709 working luminance in stops around 18% gray. Its toe and s
 
 The scene endpoints and contrast controls follow the photographic workflow used by darktable and Ansel. Blender's AgX, darktable's AgX, and Ansel's Filmic v8 instead apply their tone scale within a dedicated rendering color space, which can trade hue shifts for more gradual bleaching of saturated light sources. Quanta uses its existing luminance-preserving sRGB gamut fit so that the highlight desaturation control can reduce chroma independently of the tone curve. [Blender color management](https://docs.blender.org/manual/en/4.5/render/color_management.html), [darktable Filmic RGB](https://docs.darktable.org/usermanual/5.6/en/module-reference/processing-modules/filmic-rgb/), [darktable AgX](https://docs.darktable.org/usermanual/5.6/en/module-reference/processing-modules/agx/), [Ansel Filmic](https://ansel.photos/en/doc/views/darkroom/modules/filmic/)
 
+### Display P3 and coated offset proof
+
+Set `profile` to `display_p3` on `render`, `explain`, `measure`, or `export` to select D65 Display P3 with the sRGB transfer function. The view computes tone in the working space and converts to the destination primaries before fitting the gamut. The default `gamut_mapping: "luminance_preserving"` pulls out-of-gamut colors toward neutral at equal luminance. An explicit `clip` independently clamps the three destination channels. The mapping runs before output sharpening. To compare the same policy across deliverables, set `gamut_mapping` to the same value on both the P3 and sRGB requests. Judge in-gamut colors in color-managed previews, since their numeric RGB values depend on the primaries.
+
+For a coated offset review, use `render` with `proof: "fogra39_coated"` and the sRGB output profile. The proof converts the developed P3 view through the pinned FOGRA39L CMYK ICC profile and back to sRGB using relative colorimetric intent. It simulates the print gamut and ink contrast with the paper white adapted to the display white. Use the same candidate and crop for a clean preview and the proof when checking differences in dense reds or shadow detail. `explain` shows the resolved gamut mapping, profile digests, and proof transform. Export rejects the `proof` field. [Profile provenance](../crates/quanta-io/profiles/README.md)
+
 ## Black measurements
 
 For `measure` with `stage` set to `output` and `profile` set to `srgb`, set `measurement.black_threshold_srgb8` to a code from 0 to 255. The result at `measurement.black` reports `exact_weight`, `exact_fraction`, `near_weight`, and `near_fraction` alongside the requested `threshold_srgb8`. Exact black requires all three delivered RGB codes to equal zero. Near black includes every pixel whose three codes are each at or below the threshold, including exact black. The codes use the same clamping and rounding as an 8-bit straight-alpha sRGB export.
 
 Weights follow the existing output measurement and use alpha multiplied by optional mask coverage. Fractions divide the matching weight by the total measurement weight and are `null` when that weight is zero. Measure the selected interior and protected neighboring area with separate `measurement.region` rectangles on the same observed frame at the same resolution. The black statistics require a built-in renderer.
 
+## Transparent cutouts
+
+`mask_to_alpha` v1 multiplies the source's existing alpha by the retained mask's coverage on the source grid. The mask's fractional values form the matte through geometry and resizing. Set `decontaminate` from 0 to 1 to correct mixed-edge RGB in working linear light. The default of 0 uses the mask alone. At positive strength the renderer looks for the nearest opaque source sample outside the mask, within `radius` full-resolution pixels, and estimates the edge color before the original backdrop mixed into it. At very low coverage the correction uses a nearby fully covered color when available to limit noise. Edge RGB stays unchanged where the search finds no reliable background sample.
+
+Use `mask` with `refine` geometry and a positive `edge_radius` to trace fractional edges from a coarse selection. Discover `extract_subject` to review the retained mask and cutout at native scale. For `render`, supply `background` as three sRGB byte values to preview the cutout on white, black, or a custom solid backdrop. Quanta composites the preview in linear light. Export straight alpha with PNG or TIFF. Use 16-bit output to retain finer alpha steps when needed.
+
 ## Export settings
 
-`profile` selects `srgb` or `linear_srgb`. JPEG and PNG export `srgb`. TIFF exports `srgb` at 8 or 16 bits and `linear_srgb` at 16 bits. Linear-sRGB TIFF from renderer 2.0.0 contains bounded display output. It carries the Quanta display-linear sRGB ICC by default and reopens as display-referred RGB with linear transfer. For a stripped 2.0.0 linear TIFF, pass `display-linear-srgb-v1` to `open`. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
+`profile` selects `srgb`, `display_p3`, or `linear_srgb`. JPEG exports `srgb` and `display_p3` at 8 bits. PNG and TIFF export those two profiles at 8 or 16 bits. Display P3 always embeds the pinned ICC profile and reopens in signed linear working RGB so colors outside sRGB remain available for editing. TIFF also exports `linear_srgb` at 16 bits. Linear-sRGB TIFF from renderer 2.0.0 contains bounded display output. It carries the Quanta display-linear sRGB ICC by default and reopens as display-referred RGB with linear transfer. For a stripped 2.0.0 linear TIFF, pass `display-linear-srgb-v1` to `open`. Resize, exact regions and output sharpening use the same render settings as a preview. The receipt identifies the revision, view, output grid, bit depth, alpha handling, encoder, compression, metadata policy and profile digest.
 
 | Format | Alpha handling | Compression |
 | --- | --- | --- |

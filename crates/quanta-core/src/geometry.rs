@@ -1,7 +1,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Node, QResult, Rect, lens_calibration_for};
+use crate::{
+    Error, LensCoefficients, Node, QResult, Rect, lens_calibration_for,
+    lens_profiles::radial_derivative_min, resolve_lens_correction,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine(pub [f64; 6]);
@@ -130,12 +133,8 @@ impl GeometryStep {
                     maximum_radius,
                     coefficients,
                 } => {
-                    let [_, a, b, c] = *coefficients;
                     let r = *maximum_radius;
-                    let derivative_lower_bound = coefficients[0]
-                        + (2.0 * a).min(0.0) * r
-                        + (3.0 * b).min(0.0) * r * r
-                        + (4.0 * c).min(0.0) * r * r * r;
+                    let derivative_lower_bound = radial_derivative_min(*coefficients, r);
                     center.iter().all(|v| v.is_finite())
                         && radius_scale.is_finite()
                         && *radius_scale > 0.0
@@ -525,6 +524,29 @@ impl CanvasGeometry {
                         radius_scale: f64::from(self.width.min(self.height)) / 2.0,
                         maximum_radius: 2.0,
                         coefficients,
+                    },
+                );
+                return Ok(());
+            }
+            ("lens_distortion", 2) => {
+                let correction = resolve_lens_correction(node, self.width, self.height)?;
+                let LensCoefficients::Distortion(terms) = correction.coefficients else {
+                    unreachable!("lens distortion coefficients")
+                };
+                let strength = float("strength")?;
+                if strength == 0.0 || terms == [0.0; 3] {
+                    return Ok(());
+                }
+                let [a, b, c] = terms.map(|term| strength * term);
+                let center = size.map(|span| f64::from(span) / 2.0);
+                self.explicit_map = true;
+                self.append(
+                    size,
+                    GeometryTransform::Radial {
+                        center,
+                        radius_scale: libm::hypot(center[0], center[1]),
+                        maximum_radius: 1.0,
+                        coefficients: [1.0, a, b, c],
                     },
                 );
                 return Ok(());

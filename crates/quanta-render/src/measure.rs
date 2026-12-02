@@ -550,7 +550,11 @@ fn compare_rendered(
     }
     let same_view = left.settings.view == right.settings.view
         && left.settings.working_domain == right.settings.working_domain;
-    if left.settings.profile != right.settings.profile || (require_same_view && !same_view) {
+    if left.settings.profile != right.settings.profile
+        || left.settings.proof != right.settings.proof
+        || left.settings.gamut_mapping != right.settings.gamut_mapping
+        || (require_same_view && !same_view)
+    {
         return Err(Error::new(
             "invalid_parameter",
             "Comparison requires the same numeric domain and view",
@@ -674,6 +678,8 @@ fn compare_rendered(
     let numeric_domain = match left.settings.profile {
         OutputProfile::Working => left.settings.working_domain.as_str(),
         OutputProfile::LinearSrgb => "linear-srgb",
+        OutputProfile::DisplayP3 => "display-p3",
+        OutputProfile::Srgb if left.settings.proof.is_some() => "srgb-print-proof",
         OutputProfile::Srgb => "srgb-display",
     };
     Ok(Comparison {

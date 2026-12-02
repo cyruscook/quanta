@@ -168,6 +168,7 @@ pub(crate) enum Work<'a> {
     },
     Export,
     Segment,
+    InspectDehaze,
 }
 
 impl Service {
@@ -270,7 +271,12 @@ impl Evaluation<'_> {
         ))
     }
 
-    pub(crate) fn explain(&self, revision: &str, settings: &RenderSpec) -> Result<ExplainResult> {
+    pub(crate) fn explain(
+        &self,
+        revision: &str,
+        settings: &RenderSpec,
+        dehaze_node: Option<&str>,
+    ) -> Result<ExplainResult> {
         let compiled = compile(
             &self.manifest.revision(revision)?.recipe,
             revision,
@@ -291,6 +297,11 @@ impl Evaluation<'_> {
                 && bytes <= MAX_PERSISTENT_RASTER_BYTES
                 && engine.disk.allows(bytes),
             reference_path: engine.mode == Mode::Reference,
+            dehaze: dehaze_node
+                .map(|node| {
+                    compiled.inspect_dehaze(self.decoded()?, node, Some(&engine.checkpoints))
+                })
+                .transpose()?,
         })
     }
 
@@ -304,7 +315,7 @@ impl Evaluation<'_> {
                     &self.source,
                     &identity.digest,
                     Some(identity.plane),
-                    source.interpretation_override.as_deref(),
+                    quanta_io::retained_interpretation_override(source),
                 )?;
                 if decoded.info.interpretation != identity.interpretation
                     || decoded.info.plane != identity.plane
@@ -581,12 +592,32 @@ impl Dependencies<'_> {
                     )
                 }
                 "tone_equalizer" => source_pixels * TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL,
+                "dehaze" => quanta_render::dehaze_scratch_bytes(
+                    node,
+                    interpretation.width,
+                    interpretation.height,
+                ),
                 "denoise" | "texture" | "local_contrast" => quanta_render::detail_scratch_bytes(
                     node,
                     interpretation.width,
                     interpretation.height,
                 ),
                 "blur" => blur_scratch_bytes(node, interpretation.width, interpretation.height),
+                "mask_to_alpha" => quanta_render::cutout_scratch_bytes(
+                    node,
+                    interpretation.width,
+                    interpretation.height,
+                ),
+                "heal" if node.version == 2 => quanta_render::frequency_heal_scratch_bytes(
+                    node,
+                    interpretation.width,
+                    interpretation.height,
+                ),
+                "defringe" | "chroma_moire" => quanta_render::optical_artifact_scratch_bytes(
+                    node,
+                    interpretation.width,
+                    interpretation.height,
+                ),
                 "clone" | "heal" | "lens_chromatic_aberration" => source_pixels * 16,
                 "repair" => source_pixels * REPAIR_SCRATCH_BYTES_PER_PIXEL as u64,
                 "remove" => {
@@ -607,7 +638,10 @@ impl Dependencies<'_> {
         let selection_scratch = source_pixels
             * quanta_render::SELECTION_SCRATCH_BYTES_PER_PIXEL
             * u64::from(self.refinement);
-        let develop = if settings.coverage.is_none() || !self.retained.is_empty() {
+        let develop = if settings.coverage.is_none()
+            || !self.retained.is_empty()
+            || matches!(work, Work::InspectDehaze)
+        {
             (source_pixels * 16)
                 .saturating_add(retained)
                 .saturating_add(scratch.max(xtrans_scratch))
@@ -656,6 +690,7 @@ impl Dependencies<'_> {
             }
             Work::Render { .. } => 0,
             Work::Segment => largest_output * 3,
+            Work::InspectDehaze => 0,
             Work::Export => largest_output * 40,
             Work::Compare { frame, mode } => {
                 let common = frame

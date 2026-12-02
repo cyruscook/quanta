@@ -9,7 +9,9 @@ use quanta_core::{Alpha, Error, InputDomain, Interpretation, QResult, Transfer, 
 use zune_core::{bytestream::ZCursor, options::DecoderOptions};
 
 use crate::{
-    DecodedImage, DecodedPixels, ImageInfo, LINEAR_SRGB, SRGB, check_raster_dimensions,
+    DISPLAY_LINEAR_SRGB, DecodedImage, DecodedPixels, ImageInfo, LINEAR_SRGB, SRGB,
+    check_raster_dimensions,
+    color::{DISPLAY_P3_ICC, DISPLAY_P3_INPUT_BASIS, decode_display_p3},
     decode_error, unsupported,
 };
 
@@ -200,22 +202,28 @@ fn decode_raster(
         )
         .field("interpretation"));
     }
-    let transfer = if icc.is_none() && (tagged_linear || requested == Some(LINEAR_SRGB)) {
-        Transfer::Linear
-    } else {
-        Transfer::Srgb
-    };
+    let pinned_p3 = !grayscale && icc.as_deref() == Some(DISPLAY_P3_ICC) && requested.is_none();
+    let transfer =
+        if pinned_p3 || icc.is_none() && (tagged_linear || requested == Some(LINEAR_SRGB)) {
+            Transfer::Linear
+        } else {
+            Transfer::Srgb
+        };
     let domain = if requested == Some(LINEAR_SRGB) {
         InputDomain::SceneLinear
     } else {
         InputDomain::DisplayReferred
     };
-    let profile = if transfer == Transfer::Linear {
+    let profile = if pinned_p3 {
+        DISPLAY_LINEAR_SRGB
+    } else if transfer == Transfer::Linear {
         LINEAR_SRGB
     } else {
         SRGB
     };
-    let basis = if icc.is_some() {
+    let basis = if pinned_p3 {
+        DISPLAY_P3_INPUT_BASIS
+    } else if icc.is_some() {
         "embedded-icc-v1"
     } else if color.tagged_srgb {
         "embedded-srgb-v1"
@@ -231,7 +239,10 @@ fn decode_raster(
         .into_rgba32f();
     let mut pixels: Vec<[f32; 4]> = pixels.pixels().map(|pixel| pixel.0).collect();
     let icc_digest = icc.as_deref().map(sha256);
-    let decoder = if let Some(icc) = icc {
+    let decoder = if pinned_p3 {
+        decode_display_p3(&mut pixels);
+        format!("{name}+display-p3-to-linear-srgb-v1")
+    } else if let Some(icc) = icc {
         apply_icc(&mut pixels, grayscale, &icc)?;
         format!("{name}+{ICC_TRANSFORM}")
     } else {
@@ -319,7 +330,6 @@ pub(crate) fn apply_icc(pixels: &mut [[f32; 4]], grayscale: bool, icc: &[u8]) ->
     Ok(())
 }
 
-#[cfg(feature = "encoding")]
 pub(crate) fn from_srgb(value: f32) -> f32 {
     if value <= 0.04045 {
         value / 12.92

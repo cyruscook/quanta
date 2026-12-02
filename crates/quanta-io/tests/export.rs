@@ -6,6 +6,45 @@ use quanta_io::{DecodedPixels, ExportFormat, ExportOptions, decode, encode, expo
 const PIXELS: [[f32; 4]; 2] = [[0.0, 0.12345, 1.0, 0.5], [1.0, 0.0, 0.65, 0.0]];
 
 #[test]
+fn display_p3_exports_embed_the_pinned_profile_in_each_supported_format() {
+    use quanta_io::{DISPLAY_P3_ICC_DIGEST, ExportColor, MetadataPolicy, PreparedExport};
+
+    let pixels = [[1.0, 0.0, 0.0, 1.0]; 4];
+    for (format, bit_depth) in [
+        (ExportFormat::Jpeg, 8),
+        (ExportFormat::Png, 8),
+        (ExportFormat::Png, 16),
+        (ExportFormat::Tiff, 8),
+        (ExportFormat::Tiff, 16),
+    ] {
+        let options = ExportOptions {
+            format,
+            bit_depth,
+            ..Default::default()
+        };
+        let encoded =
+            PreparedExport::encode(2, 2, &pixels, &options, ExportColor::DisplayP3).unwrap();
+        let image = decode(encoded.bytes(), None, None).unwrap();
+        assert_eq!(
+            image.info.icc_digest.as_deref(),
+            Some(DISPLAY_P3_ICC_DIGEST)
+        );
+        assert_eq!(image.info.interpretation_basis, "embedded-display-p3-v1");
+        let DecodedPixels::Raster(decoded) = image.pixels else {
+            panic!("expected raster")
+        };
+        assert!(decoded[0][0] > 1.2 && decoded[0][1] < -0.04, "{decoded:?}");
+        let options = ExportOptions {
+            metadata: MetadataPolicy::Strip,
+            ..options
+        };
+        let error = quanta_io::encode_with_color(2, 2, &pixels, &options, ExportColor::DisplayP3)
+            .unwrap_err();
+        assert_eq!(error.field.as_deref(), Some("metadata"));
+    }
+}
+
+#[test]
 fn validated_export_reports_quantization_and_keeps_prior_bytes_on_error() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source");

@@ -4,6 +4,7 @@ mod adaptive_grade;
 mod error;
 mod frame;
 mod geometry;
+mod lens_profiles;
 mod operation;
 mod operations_geometry;
 mod plan;
@@ -16,14 +17,19 @@ pub use adaptive_grade::{
 pub use error::{Error, QResult, Result};
 pub use frame::{ColorTolerance, Frame, Mask, MaskKind, MaskOperation, Rect};
 pub use geometry::{Affine, CanvasGeometry, GeometryMap, GeometryStep, GeometryTransform};
+pub use lens_profiles::{
+    LensCoefficients, LensCorrection, LensProfile, available_lens_profiles, resolve_lens_correction,
+};
 pub use operation::{
-    MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, OperationSchema, OperationSignalContract,
-    ParameterSchema, ParameterType, RemoveDonorRegion, Stage, available_operations,
-    available_operations_for_renderer, normalize_remove_guides, operation_mask_references,
-    operation_masks, operation_schema, operation_schema_for_renderer, retouch_sample_revision,
+    MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, MIN_HEAL_SIGMA, OperationSchema,
+    OperationSignalContract, ParameterSchema, ParameterType, RemoveDonorRegion,
+    SelectiveColorAnchor, Stage, available_operations, available_operations_for_renderer,
+    normalize_remove_guides, operation_mask_references, operation_masks, operation_schema,
+    operation_schema_for_renderer, retouch_sample_revision,
 };
 pub use operations_geometry::{
-    LensCalibration, available_lens_calibrations, lens_calibration, lens_calibration_for,
+    CHROMA_MOIRE_MAX_RADIUS, DEFRINGE_MAX_RADIUS, LensCalibration, available_lens_calibrations,
+    lens_calibration, lens_calibration_for,
 };
 pub use plan::{
     GridSpace, MAX_IMAGE_PIXELS, PlanGrid, PlanStep, PlanStepKind, Primaries, ResolvedPlan,

@@ -252,7 +252,15 @@ async function review(page, project, screenshot, metrics) {
   await page.locator('#alpha').selectOption('checkerboard');
   assert.equal(await page.locator('#viewport').getAttribute('data-surround'), 'neutral');
   assert.equal((await canvasData(page)).digest, selected.digest);
+  const alphaColor = page.locator('#alpha-color');
+  assert.ok(await alphaColor.isHidden());
+  await page.locator('#alpha').selectOption('custom');
+  await alphaColor.fill('#1982ad');
+  assert.equal(await page.locator('#photo').evaluate(element => getComputedStyle(element).backgroundColor),
+    'rgb(25, 130, 173)');
+  assert.equal((await canvasData(page)).digest, selected.digest);
   await page.locator('#alpha').selectOption('neutral');
+  assert.ok(await alphaColor.isHidden());
   await verifyDisplayModes(page, project);
 
   await page.locator('#toggle-inspector').click();
@@ -454,14 +462,16 @@ async function verifyExport(page, project, encoding, directory, options = {}) {
     await selector.selectOption(revision);
   }
   await page.locator('#export-format').selectOption(format);
-  if (format === 'tiff') await page.locator('#export-profile').selectOption(profile);
-  if (profile === 'srgb' && format !== 'jpeg') await page.locator('#export-depth').selectOption(String(bit_depth));
+  await page.locator('#export-profile').selectOption(profile);
+  await page.locator('#export-gamut').selectOption(encoding.gamut_mapping ?? '');
+  if (profile !== 'linear_srgb' && format !== 'jpeg') await page.locator('#export-depth').selectOption(String(bit_depth));
   await page.locator('#export-alpha').selectOption(alpha_handling);
   if (format === 'jpeg') await page.locator('#export-quality').fill(String(jpeg_quality));
   else await page.locator('#export-compression').selectOption(compression);
-  await page.locator('#export-metadata').selectOption(metadata);
+  if (profile === 'display_p3') assert.ok(await page.locator('#export-metadata').isDisabled());
+  else await page.locator('#export-metadata').selectOption(metadata);
   const extension = { jpeg: 'jpg', png: 'png', tiff: 'tif' }[format];
-  const destination = join(directory, `native-${revision.slice(0, 7)}.${extension}`);
+  const destination = join(directory, `native-${revision.slice(0, 7)}-${profile}.${extension}`);
   const native = cli(binary, 'export', { document: project.document, revision, destination, ...encoding });
   await matches(page, '#export-dimensions', `Full resolution.*${native.frame.width} × ${native.frame.height} px`);
   const [output] = await Promise.all([
@@ -726,8 +736,18 @@ async function snapshotFlow(browser, capability, url, project, location, screens
     await verifyCopy(page, readClipboard, project);
     await page.locator('#view-a').click();
     await frame(page, project.saved);
+    if (project.mask) {
+      const screen = await canvasData(page);
+      await page.locator('#print-proof').selectOption('fogra39_coated');
+      await frame(page, project.saved);
+      assert.notEqual((await canvasData(page)).digest, screen.digest);
+      await page.locator('#print-proof').selectOption('');
+      await frame(page, project.saved);
+      assert.equal((await canvasData(page)).digest, screen.digest);
+    }
     const encodings = project.mask
       ? [{ format: 'png', bit_depth: 16, compression: 'high' },
+        { format: 'png', profile: 'display_p3', gamut_mapping: 'luminance_preserving', bit_depth: 16 },
         { format: 'tiff', profile: 'linear_srgb', bit_depth: 16, compression: 'deflate' }]
       : [{ format: 'jpeg', jpeg_quality: 83, alpha_handling: 'composite_white', metadata: 'strip' }];
     metrics.exports = [];

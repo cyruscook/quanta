@@ -17,15 +17,19 @@ EXIF orientation is applied once as the first geometry step. Lens distortion pre
 
 ## Lens calibration
 
-The installed profile `canon-efs-17-55-17-f28-10m-v1` is for the Canon EF-S 17–55mm f/2.8 IS USM at 17 mm, f/2.8, 10 m, and crop factor 1.622 on a full-sensor 3:2 image. The caller explicitly selects this profile and determines whether those conditions match the photograph. Discovery exposes its settings, source and SHA-256 under `lens_calibrations`. The recipe and render receipt pin that digest. The engine verifies the installed profile before replay.
+Use `describe` to list the pinned Lensfun profiles in `lens_profiles`. Each entry identifies the lens, calibrated crop factor and aspect ratio, measurement ranges, source and SHA-256 digest. Select the profile explicitly for an image from that lens and a sensor with matching crop factor and full-frame aspect. Supply `focal_length_mm` to version 2 of each lens operation. For vignetting, also supply `aperture`. Provide `focus_distance_m` when available. It defaults to the farthest measured distance. The engine clamps to the measured endpoints and interpolates linearly in focal length, f-number and reciprocal focus distance. Each recipe embeds the selected profile digest and replay verifies it.
 
-| Operation | Stage and calibrated behavior |
+Use `profile: "manual"` for an unprofiled lens. Manual coefficients default to zero. In the expressions below, *r* is radial distance divided by the center-to-corner distance, and *s* is `strength` between 0 and 1.
+
+| Version 2 operation | Manual coefficients and behavior |
 | --- | --- |
-| `lens_vignette` v1 | Scene-linear or RAW working RGB, before light edits. On the native source grid, divide by the PA falloff polynomial, whose radial unit is the distance from sensor center to corner. |
-| `lens_chromatic_aberration` v1 | Native source grid, before light edits. Sample red and blue from their respective Poly3 radial positions. Green and alpha stay at the input position. The radial unit is the shorter sensor half-edge. |
-| `lens_distortion` v1 | Spatial projection to the full oriented canvas. Use the focal-length-preserving PTLens polynomial. The optical axis remains fixed and uncovered output is transparent. |
+| `lens_distortion` | `k1`, `k2`, `k3`. A point at radius *r* samples the captured image at radius `r × (1 + s × (k1 × r + k2 × r² + k3 × r³))`. The optical axis stays fixed and uncovered canvas pixels are transparent. |
+| `lens_vignette` | `k1`, `k2`, `k3`. Transmission is `1 + k1 × r² + k2 × r⁴ + k3 × r⁶`. The gain blends from unity to reciprocal transmission before light edits on the decoded linear RGB signal. |
+| `lens_chromatic_aberration` | `red_k0`, `red_k1`, `red_k2`, and their `blue_*` counterparts. Sample each channel at radius `r × (1 + s × (k0 + k1 × r + k2 × r²))` on the native source. Green and alpha stay at their input positions. |
 
-Each operation accepts the required `profile` and an optional `strength` from 0 to 1, defaulting to 1. Zero strength gives identical pixels to an uncorrected image. `lens_vignette` blends the calibrated gain with 1. `lens_chromatic_aberration` and `lens_distortion` blend the calibrated sample displacement with zero. The currently qualified matrix covers one explicit calibration, without focal length, aperture, distance, or sensor-size interpolation. The checked-in synthetic linear RGB16 chart verifies against the Lensfun reference implementation. [Fixture provenance](../tests/fixtures/geometry/README.md)
+Version 1 still uses the original Canon EF-S 17–55mm calibration at 17 mm, f/2.8, 10 m and crop factor 1.622. It is listed separately under `lens_calibrations`. [Original calibration fixture](../tests/fixtures/geometry/README.md)
+
+After lateral alignment, use `defringe` for residual purple or green edge fringes and `chroma_moire` for repeated false color. Both operate in source pixels before light and geometry edits, keep luminance and alpha, and accept a spatial mask. Inspect the affected area at native resolution. Use the smallest effective radius to preserve nearby color boundaries and adjust `strength` on the candidate before saving.
 
 ## Mapping points and masks
 

@@ -14,6 +14,8 @@ pub(crate) const GEOMETRY_OPERATIONS: &[&str] = &[
     "lens_distortion",
     "lens_vignette",
     "lens_chromatic_aberration",
+    "defringe",
+    "chroma_moire",
 ];
 
 const DOMAINS: [InputDomain; 3] = [
@@ -21,6 +23,9 @@ const DOMAINS: [InputDomain; 3] = [
     InputDomain::SceneLinear,
     InputDomain::Raw,
 ];
+pub const DEFRINGE_MAX_RADIUS: usize = 4;
+pub const CHROMA_MOIRE_MAX_RADIUS: usize = 8;
+
 const DIMENSION_MAX: f64 = u32::MAX as f64;
 const CALIBRATION_ID: &str = "canon-efs-17-55-17-f28-10m-v1";
 const CALIBRATION: &[u8] = include_bytes!("../calibrations/canon-efs-17-55-17-f28-10m-v1.json");
@@ -59,8 +64,24 @@ pub fn available_lens_calibrations() -> Vec<LensCalibration> {
     lens_calibration(CALIBRATION_ID).into_iter().collect()
 }
 
-pub(crate) fn calibration_digest() -> String {
-    sha256(CALIBRATION)
+pub(crate) fn lens_calibration_digests() -> impl Iterator<Item = String> {
+    std::iter::once(sha256(CALIBRATION))
+        .chain(crate::lens_profiles::profile_digests().map(str::to_owned))
+}
+
+pub(crate) fn lens_calibration_pin_for(
+    node: &Node,
+    width: u32,
+    height: u32,
+) -> QResult<Option<(String, String)>> {
+    if node.version == 1 {
+        let calibration = lens_calibration_for(node, width, height)?;
+        return Ok(Some((calibration.id, calibration.digest)));
+    }
+    let correction = crate::resolve_lens_correction(node, width, height)?;
+    Ok(correction
+        .pin
+        .map(|profile| (profile.id.clone(), profile.digest.clone())))
 }
 
 pub fn lens_calibration_for(node: &Node, width: u32, height: u32) -> QResult<LensCalibration> {
@@ -233,9 +254,77 @@ pub(crate) fn geometry_schema(kind: &str, version: u32) -> Option<OperationSchem
             "bilinear straight alpha, retain green geometry and alpha",
             vec![profile(), strength()],
         ),
+        ("lens_distortion", 2) => (
+            "Correct radial distortion with a pinned lens profile interpolated by focal length or manual coefficients. The corrected radius r samples the captured radius r*(1+strength*(k1*r+k2*r²+k3*r³)). The full oriented canvas is retained and uncovered pixels are transparent.",
+            Stage::Projection,
+            "bilinear straight alpha",
+            crate::lens_profiles::lens_parameters(kind),
+        ),
+        ("lens_vignette", 2) => (
+            "Undo radial light falloff with a pinned lens profile or manual transmission 1+k1*r²+k2*r⁴+k3*r⁶. Profiles interpolate focal length, f-number and reciprocal focus distance. Each axis clamps at its measured endpoints. Strength blends the reciprocal gain with unity.",
+            Stage::Optics,
+            "point",
+            crate::lens_profiles::lens_parameters(kind),
+        ),
+        ("lens_chromatic_aberration", 2) => (
+            "Align red and blue to green using a pinned profile interpolated by focal length or manual channel scales 1+strength*(k0+k1*r+k2*r²). Channel sampling clamps at sensor edges and retains the incoming alpha.",
+            Stage::Optics,
+            "bilinear straight alpha, retain green geometry and alpha",
+            crate::lens_profiles::lens_parameters(kind),
+        ),
+        ("defringe", 1) => (
+            "Reduce narrow purple or green chroma excursions at luminance edges. Preserve luminance, alpha and colors supported by the neighboring surfaces. Optionally restrict the change with a mask.",
+            Stage::Optics,
+            "up to 4 full-resolution source pixels in each direction",
+            vec![
+                strength(),
+                choice(
+                    "color",
+                    "target fringe hues",
+                    &["both", "purple", "green"],
+                    Some("both"),
+                ),
+                integer(
+                    "radius",
+                    "full-resolution source pixels",
+                    1.0,
+                    DEFRINGE_MAX_RADIUS as f64,
+                    Some(2),
+                ),
+                number(
+                    "threshold",
+                    "minimum relative chroma excursion",
+                    0.0,
+                    0.5,
+                    Some(json!(0.05)),
+                ),
+            ],
+        ),
+        ("chroma_moire", 1) => (
+            "Reduce oscillating chroma in fine fabric or repeated texture while retaining luminance, alpha and coherent colors. Assign a mask to constrain the correction to the affected region.",
+            Stage::Optics,
+            "up to 8 full-resolution source pixels in each direction",
+            vec![
+                strength(),
+                integer(
+                    "radius",
+                    "full-resolution source pixels",
+                    2.0,
+                    CHROMA_MOIRE_MAX_RADIUS as f64,
+                    Some(3),
+                ),
+                number(
+                    "threshold",
+                    "minimum relative chroma oscillation",
+                    0.0,
+                    0.5,
+                    Some(json!(0.035)),
+                ),
+            ],
+        ),
         _ => return None,
     };
-    let domains = if kind == "lens_vignette" {
+    let domains = if (kind, version) == ("lens_vignette", 1) {
         vec![InputDomain::SceneLinear, InputDomain::Raw]
     } else {
         DOMAINS.into()
@@ -246,7 +335,7 @@ pub(crate) fn geometry_schema(kind: &str, version: u32) -> Option<OperationSchem
         description: description.into(),
         domains,
         stage,
-        supports_mask: false,
+        supports_mask: matches!(kind, "defringe" | "chroma_moire"),
         neighborhood: neighborhood.into(),
         parameters,
         signal_contracts: Vec::new(),

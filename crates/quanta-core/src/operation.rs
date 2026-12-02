@@ -20,7 +20,10 @@ pub(crate) use adjustments::validate_retouch_coordinates;
 use adjustments::{
     ADJUSTMENT_OPERATIONS, adjustment_schema, normalize_adjustment, validate_adjustment,
 };
-pub use adjustments::{MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, RemoveDonorRegion};
+pub use adjustments::{
+    MAX_BLUR_SIGMA, MAX_REMOVE_DONOR_REGIONS, MIN_HEAL_SIGMA, RemoveDonorRegion,
+    SelectiveColorAnchor,
+};
 
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
@@ -49,8 +52,10 @@ pub enum ParameterType {
     Polylines,
     DonorRegions,
     Curve,
+    ColorAnchors,
     RgbMatrix,
     RgbGains,
+    RgbTriplet,
     Text,
 }
 
@@ -131,7 +136,11 @@ pub fn available_operations_for_renderer(
         .chain(
             [
                 "rotate",
+                "lens_distortion",
+                "lens_vignette",
+                "lens_chromatic_aberration",
                 "remove",
+                "heal",
                 "hue_grade",
                 "denoise",
                 "highlight_reconstruction",
@@ -203,11 +212,15 @@ pub fn operation_schema_for_renderer(
         "demosaic" | "white_balance" | "highlight_reconstruction" => SignalRequirement::Camera,
         "lens_vignette"
         | "lens_chromatic_aberration"
+        | "defringe"
+        | "chroma_moire"
         | "exposure"
         | "adaptive_grade"
         | "black_white_points"
         | "tone_curve"
+        | "rgb_curves"
         | "tone_equalizer"
+        | "dehaze"
         | "contrast"
         | "saturation"
         | "hue"
@@ -220,8 +233,11 @@ pub fn operation_schema_for_renderer(
         | "heal"
         | "remove"
         | "repair"
+        | "mask_to_alpha"
+        | "film_grain"
         | "rgb_matrix"
         | "hue_grade"
+        | "selective_color"
         | "luminance_curve" => SignalRequirement::WorkingRgb,
         "lens_distortion" | "crop" | "rotate" | "flip" | "straighten" | "perspective" => {
             SignalRequirement::GeometryRgb
@@ -504,7 +520,7 @@ pub(crate) fn normalize(
         .field("mask")
         .node(&node.id));
     }
-    if matches!(node.kind.as_str(), "remove" | "repair")
+    if matches!(node.kind.as_str(), "remove" | "repair" | "mask_to_alpha")
         && node
             .mask
             .as_deref()
@@ -512,10 +528,10 @@ pub(crate) fn normalize(
     {
         return Err(Error::new(
             "invalid_parameter",
-            if node.kind == "remove" {
-                "Remove requires a target mask"
-            } else {
-                "Repair requires a target mask"
+            match node.kind.as_str() {
+                "remove" => "Remove requires a target mask",
+                "repair" => "Repair requires a target mask",
+                _ => "Mask to alpha requires a retained mask",
             },
         )
         .field("mask")
@@ -594,8 +610,24 @@ fn normalize_value(
         ParameterType::Polylines => return normalize_remove_guides(value),
         ParameterType::DonorRegions => return adjustments::normalize_remove_donor_regions(value),
         ParameterType::Curve => return adjustments::normalize_curve(value),
+        ParameterType::ColorAnchors => return adjustments::normalize_color_anchors(value),
         ParameterType::RgbMatrix => return adjustments::normalize_rgb_matrix(value),
         ParameterType::RgbGains => unreachable!("RGB gains canonicalize to a matrix"),
+        ParameterType::RgbTriplet => {
+            let values =
+                <[f64; 3]>::deserialize(value).map_err(|_| "Expected three RGB channels")?;
+            let minimum = parameter.minimum.expect("channel range is declared");
+            let maximum = parameter.maximum.expect("channel range is declared");
+            if values
+                .iter()
+                .any(|channel| !(minimum..=maximum).contains(channel))
+            {
+                return Err(format!(
+                    "Expected RGB channels between {minimum} and {maximum}"
+                ));
+            }
+            return Ok(json!(values));
+        }
         ParameterType::Text => {
             return value
                 .as_str()

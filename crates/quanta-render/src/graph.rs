@@ -193,8 +193,17 @@ impl<'a> Compiler<'a> {
                 parameters.remove(field);
             }
             let kernel = match (*stage, node.kind.as_str()) {
+                (_, "film_grain") => KernelClass::Pointwise,
                 (_, "remove") => KernelClass::Nonlocal,
-                (Stage::Detail, _) | (_, "tone_equalizer") => KernelClass::Neighborhood,
+                (_, "heal") if node.version == 2 => KernelClass::Nonlocal,
+                (_, "dehaze") if !node.params.contains_key("atmospheric_light") => {
+                    KernelClass::Nonlocal
+                }
+                (_, "lens_chromatic_aberration") if node.version == 2 => KernelClass::Nonlocal,
+                (Stage::Detail, _)
+                | (_, "tone_equalizer" | "dehaze" | "defringe" | "chroma_moire") => {
+                    KernelClass::Neighborhood
+                }
                 _ => KernelClass::Pointwise,
             };
             image = self.node(

@@ -80,7 +80,10 @@ export function Dialogs() {
               <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="tiff">TIFF</option>
             </select></label>
             <label>Color profile <select id="export-profile">
-              <option value="srgb">sRGB</option><option value="linear_srgb">Linear sRGB</option>
+              <option value="srgb">sRGB</option><option value="display_p3">Display P3</option><option value="linear_srgb">Linear sRGB</option>
+            </select></label>
+            <label>Gamut mapping <select id="export-gamut">
+              <option value="">Profile default</option><option value="luminance_preserving">Preserve luminance</option><option value="clip">Clip channels</option>
             </select></label>
             <label>Bit depth <select id="export-depth">
               <option value="8">8-bit</option><option value="16">16-bit</option>

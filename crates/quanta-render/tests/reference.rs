@@ -67,6 +67,190 @@ fn working() -> RenderSpec {
 }
 
 #[test]
+fn dehaze_preserves_skyline_edges_and_protects_neutral_shadows() {
+    let width = 80;
+    let height = 17;
+    let image = raster(
+        width,
+        height,
+        1,
+        (0..width * height)
+            .map(|i| match i % width {
+                0..40 => [0.52, 0.59, 0.66, 1.0],
+                40..65 => [0.24, 0.24, 0.24, 1.0],
+                65..79 => [0.07, 0.07, 0.07, 0.6],
+                _ => [0.9, 0.9, 0.9, 0.0],
+            })
+            .collect(),
+    );
+    let base = baseline(&image);
+    let render_dehaze = |edge, shadow| {
+        let recipe = base
+            .patch(&[insert(
+                "haze",
+                "dehaze",
+                json!({
+                    "amount": 0.85, "atmospheric_light": [0.65, 0.8, 0.95], "radius": 12,
+                    "edge_protection": edge, "shadow_protection": shadow
+                }),
+                None,
+            )])
+            .unwrap();
+        let resources = MaskResources {
+            masks: &BTreeMap::new(),
+            rasters: &BTreeMap::new(),
+            recipes: &BTreeMap::new(),
+        };
+        render(&image, &recipe, "haze", &working(), resources)
+            .unwrap()
+            .pixels
+    };
+    let guarded = render_dehaze(1.0, 1.0);
+    assert_eq!(guarded[25], guarded[39]);
+    assert_eq!(guarded[40], guarded[52]);
+    let unguarded = render_dehaze(0.0, 1.0);
+    assert!((unguarded[39][0] - unguarded[25][0]).abs() > 0.01);
+    assert!((unguarded[40][0] - unguarded[52][0]).abs() > 0.01);
+    let colored = render_dehaze(1.0, 0.0);
+    assert!(
+        (guarded[77][0] - guarded[77][2]).abs() < (colored[77][0] - colored[77][2]).abs() * 0.1
+    );
+    assert_eq!(guarded[77][3], 0.6);
+    assert_eq!(guarded[79], [0.9, 0.9, 0.9, 0.0]);
+    let far_change = 0.52 - guarded[25][0];
+    let near_change = 0.07 - guarded[77][0];
+    assert!(far_change > near_change * 4.0);
+}
+
+#[test]
+fn dehaze_estimates_atmosphere_from_the_upstream_grid_and_respects_masks_and_regions() {
+    let (width, height) = (48, 8);
+    let image = raster(
+        width,
+        height,
+        1,
+        (0..width * height)
+            .map(|i| match i % width {
+                4..14 => [0.68, 0.74, 0.83, 1.0],
+                20 => [1.0, 1.0, 1.0, 0.0],
+                25 if i / width == 4 => [1.0, 1.0, 1.0, 1.0],
+                _ => [0.25, 0.28, 0.31, 1.0],
+            })
+            .collect(),
+    );
+    let base = baseline(&image);
+    let empty_resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let base_render = render(&image, &base, "base", &working(), empty_resources).unwrap();
+    let mask = create_mask(
+        &base_render.frame,
+        MaskKind::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 24.0,
+            height: 8.0,
+            feather: 0.0,
+        },
+    )
+    .unwrap();
+    let mask_id = mask.id.clone();
+    let masks = BTreeMap::from([(mask_id.clone(), mask)]);
+    let resources = MaskResources {
+        masks: &masks,
+        ..empty_resources
+    };
+    let recipe = base
+        .patch(&[
+            insert("exposure", "exposure", json!({"ev": -1}), None),
+            insert("haze", "dehaze", json!({"amount": 1}), Some(mask_id)),
+        ])
+        .unwrap();
+    let compiled = quanta_render::compile(&recipe, "haze", &working(), resources).unwrap();
+    let dehaze = compiled
+        .graph()
+        .nodes
+        .values()
+        .find(|node| node.operation == "dehaze")
+        .unwrap();
+    assert_eq!(dehaze.kernel, quanta_render::KernelClass::Nonlocal);
+    assert!(dehaze.inputs.iter().any(|input| input.role == "mask"));
+    let inspection = compiled.inspect_dehaze(&image, "haze", None).unwrap();
+    assert!(matches!(
+        inspection.method,
+        quanta_render::AtmosphericLightMethod::Estimated
+    ));
+    let estimated = inspection.atmospheric_light.unwrap();
+    for (value, expected) in estimated.into_iter().zip([0.34, 0.37, 0.415]) {
+        assert!((value - expected).abs() < 1.0e-6);
+    }
+    let full = compiled.execute(&image, None).unwrap();
+    assert!(full.pixels[17][0] < 0.12);
+    assert_eq!(full.pixels[29], [0.125, 0.14, 0.155, 1.0]);
+    let region = RenderSpec {
+        region: Some(Rect {
+            x: 16,
+            y: 3,
+            width: 16,
+            height: 1,
+        }),
+        ..working()
+    };
+    let regional = quanta_render::compile(&recipe, "haze", &region, resources).unwrap();
+    assert!(matches!(
+        regional.physical_plan().source_traversal,
+        quanta_render::SourceTraversal::FullGrid
+    ));
+    assert_eq!(
+        regional.execute(&image, None).unwrap().pixels,
+        full.pixels[160..176]
+    );
+
+    let with_override = recipe
+        .patch(&[Edit::Set {
+            node_id: "haze".into(),
+            params: BTreeMap::from([("atmospheric_light".into(), json!([0.6, 0.7, 0.8]))]),
+        }])
+        .unwrap();
+    let overridden =
+        quanta_render::compile(&with_override, "override", &working(), resources).unwrap();
+    let dehaze = overridden
+        .graph()
+        .nodes
+        .values()
+        .find(|node| node.operation == "dehaze")
+        .unwrap();
+    assert_eq!(dehaze.kernel, quanta_render::KernelClass::Neighborhood);
+    let inspection = overridden.inspect_dehaze(&image, "haze", None).unwrap();
+    assert!(matches!(
+        inspection.method,
+        quanta_render::AtmosphericLightMethod::Override
+    ));
+    assert_eq!(inspection.atmospheric_light, Some([0.6, 0.7, 0.8]));
+    assert_ne!(
+        overridden.execute(&image, None).unwrap().pixels[17],
+        full.pixels[17]
+    );
+    let reset = with_override
+        .patch(&[Edit::Set {
+            node_id: "haze".into(),
+            params: BTreeMap::from([("atmospheric_light".into(), Value::Null)]),
+        }])
+        .unwrap();
+    assert_eq!(reset.digest(), recipe.digest());
+    assert!(
+        recipe
+            .patch(&[Edit::Set {
+                node_id: "haze".into(),
+                params: BTreeMap::from([("atmospheric_light".into(), json!([0.0, 1.0, 1.0]))]),
+            }])
+            .is_err()
+    );
+}
+
+#[test]
 fn filmic_rgb_replaces_the_view_and_only_changes_output_actions() {
     let image = raster(
         4,
@@ -1273,10 +1457,12 @@ fn working_adjustments_have_neutral_defaults_and_preserve_curve_headroom() {
         "black_white_points",
         "tone_curve",
         "luminance_curve",
+        "rgb_curves",
         "contrast",
         "saturation",
         "hue",
         "hue_grade",
+        "selective_color",
         "rgb_matrix",
         "denoise",
     ];
@@ -1321,6 +1507,139 @@ fn working_adjustments_have_neutral_defaults_and_preserve_curve_headroom() {
     assert_eq!(error.field.as_deref(), Some("params.points"));
     assert_eq!(error.node_id.as_deref(), Some("bad"));
     assert!(base.operations.is_empty());
+}
+
+#[test]
+fn independent_rgb_curves_keep_unedited_channels_and_blend_mask_coverage() {
+    let pixels = vec![[-0.25, 0.5, 1.25, 0.75]; 3];
+    let image = raster(3, 1, 1, pixels.clone());
+    let base = baseline(&image);
+    let mut masks = BTreeMap::new();
+    let rasters = BTreeMap::new();
+    let recipes = BTreeMap::new();
+    let original = render(
+        &image,
+        &base,
+        "base",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            rasters: &rasters,
+            recipes: &recipes,
+        },
+    )
+    .unwrap();
+    let mask = create_mask(
+        &original.frame,
+        MaskKind::Gradient {
+            start: [0.5, 0.5],
+            end: [2.5, 0.5],
+        },
+    )
+    .unwrap();
+    let edited = base
+        .patch(&[insert(
+            "curves",
+            "rgb_curves",
+            json!({
+                "red": [[0, 0.125], [1, 1]],
+                "blue": [[0, 0], [1, 0.75]],
+            }),
+            Some(mask.id.clone()),
+        )])
+        .unwrap();
+    masks.insert(mask.id.clone(), mask);
+    let result = render(
+        &image,
+        &edited,
+        "curves",
+        &working(),
+        MaskResources {
+            masks: &masks,
+            rasters: &rasters,
+            recipes: &recipes,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        result.pixels,
+        [
+            pixels[0],
+            [-0.1875, 0.5, 1.125, 0.75],
+            [-0.125, 0.5, 1.0, 0.75],
+        ]
+    );
+}
+
+#[test]
+fn simultaneous_color_anchors_recolor_fabric_and_hold_nearby_logo() {
+    const FABRIC: [f32; 3] = [0.0625, 0.1875, 0.5];
+    const LOGO: [f32; 3] = [0.09375, 0.1875, 0.5];
+    const TARGET: [f32; 3] = [0.03125, 0.3125, 0.625];
+    let rgba = |[r, g, b]: [f32; 3]| [r, g, b, 0.75];
+    let mut pixels = vec![
+        rgba(FABRIC),
+        rgba(LOGO),
+        rgba(TARGET),
+        rgba([0.2, 0.2, 0.2]),
+        rgba([0.2, 0.2001, 0.2]),
+        rgba([0.8, 0.1, 0.02]),
+    ];
+    let transition = 256;
+    pixels.extend((0..=transition).map(|index| {
+        let t = index as f32 / transition as f32;
+        rgba([FABRIC[0] + t * (LOGO[0] - FABRIC[0]), FABRIC[1], FABRIC[2]])
+    }));
+    let image = raster(pixels.len() as u32, 1, 1, pixels.clone());
+    let base = baseline(&image);
+    let moving = json!({"source": FABRIC, "target": TARGET, "radius": 0.12});
+    let hold_logo = json!({"source": LOGO, "target": LOGO, "radius": 0.08});
+    let hold_target = json!({"source": TARGET, "target": TARGET, "radius": 0.08});
+    let render_anchors = |anchors: Value, strength| {
+        let edited = base
+            .patch(&[insert(
+                "colors",
+                "selective_color",
+                json!({
+                    "anchors": anchors,
+                    "strength": strength,
+                }),
+                None,
+            )])
+            .unwrap();
+        render(
+            &image,
+            &edited,
+            "colors",
+            &working(),
+            MaskResources {
+                masks: &BTreeMap::new(),
+                rasters: &BTreeMap::new(),
+                recipes: &BTreeMap::new(),
+            },
+        )
+        .unwrap()
+        .pixels
+    };
+    let unprotected = render_anchors(json!([moving]), 1.0);
+    assert!((unprotected[1][1] - LOGO[1]).abs() > 0.08);
+    let result = render_anchors(json!([moving, hold_logo, hold_target]), 1.0);
+    assert_eq!(result[0], rgba(TARGET));
+    assert_eq!(result[1..6], pixels[1..6]);
+    assert_eq!(
+        result,
+        render_anchors(json!([hold_target, hold_logo, moving]), 1.0)
+    );
+    assert_eq!(
+        render_anchors(json!([moving]), 0.5)[0],
+        rgba([0.046875, 0.25, 0.5625])
+    );
+    assert!(
+        result[6..]
+            .windows(2)
+            .all(|pair| (pair[1][1] - pair[0][1]).abs() < 0.002)
+    );
+    assert!(result.iter().all(|pixel| pixel[3] == 0.75));
 }
 
 #[test]
@@ -1865,6 +2184,104 @@ fn heal_transfers_detail_while_clone_transfers_the_sampled_value() {
     assert_eq!(cloned.pixels[5], [0.625, 0.625, 0.625, 1.0]);
     assert_eq!(healed.pixels[5], [0.375, 0.375, 0.375, 1.0]);
     assert_eq!(cloned.pixels[4], healed.pixels[4]);
+}
+
+#[test]
+fn frequency_heal_transfers_mottled_color_or_fine_defects_independently() {
+    let (width, height) = (128_u32, 64_u32);
+    let source: Vec<_> = (0..height)
+        .flat_map(|y| {
+            (0..width).map(move |x| {
+                let pattern = if (x + y) % 2 == 0 { 1.0 } else { -1.0 };
+                let weave = 0.02 * pattern;
+                if x < width / 2 {
+                    return [0.38 + weave, 0.35 + weave, 0.32 + weave, 1.0];
+                }
+                let fold = 0.005 * (y as f32 - 32.0);
+                let mottling = 0.14 * (-((x as f32 - 96.0) / 13.0).powi(2)).exp();
+                let defect = if x.abs_diff(96) <= 4 && y.abs_diff(32) <= 4 {
+                    0.08 * pattern
+                } else {
+                    0.0
+                };
+                let fine = weave + defect;
+                [
+                    0.38 + fold + fine + mottling,
+                    0.35 + fold + fine,
+                    0.32 + fold + fine,
+                    1.0,
+                ]
+            })
+        })
+        .collect();
+    let image = raster(width, height, 1, source.clone());
+    let base = baseline(&image);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let heal = |band, sigma| {
+        let mut edit = insert(
+            "repair",
+            "heal",
+            json!({
+                "frame": "source", "source": [32.5, 32.5], "target": [96.5, 32.5],
+                "radius": 15, "feather": 4, "sample_revision": "upstream", "band": band, "sigma": sigma
+            }),
+            None,
+        );
+        if let Edit::Insert { node, .. } = &mut edit {
+            node.version = 2;
+        }
+        let recipe = base.patch(&[edit]).unwrap();
+        let result = render(&image, &recipe, band, &working(), resources).unwrap();
+        let region = Rect {
+            x: 90,
+            y: 28,
+            width: 14,
+            height: 9,
+        };
+        let regional = render(
+            &image,
+            &recipe,
+            band,
+            &RenderSpec {
+                region: Some(region),
+                ..working()
+            },
+            resources,
+        )
+        .unwrap();
+        for y in 0..region.height {
+            let start = (y * region.width) as usize;
+            let full = ((y + region.y) * width + region.x) as usize;
+            assert_eq!(
+                regional.pixels[start..start + region.width as usize],
+                result.pixels[full..full + region.width as usize]
+            );
+        }
+        result.pixels
+    };
+    let low = heal("low", 3.0);
+    let high = heal("high", 3.0);
+    let broad_kernel = heal("high", 8.0);
+    let center = (32 * width + 96) as usize;
+    let chroma = |pixels: &[[f32; 4]]| pixels[center][0] - pixels[center][1];
+    let texture = |pixels: &[[f32; 4]]| pixels[center][1] - pixels[center + 1][1];
+    assert!((chroma(&low) - 0.03).abs() < 0.01);
+    assert!((texture(&low) - texture(&source)).abs() < 0.002);
+    assert!((texture(&high) - 0.04).abs() < 0.002);
+    assert!((chroma(&high) - chroma(&source)).abs() < 0.01);
+    assert!(chroma(&broad_kernel) < chroma(&high) - 0.015);
+    let fold = |pixels: &[[f32; 4]]| {
+        let lower = center + (6 * width) as usize;
+        let upper = center - (6 * width) as usize;
+        pixels[lower][1] - pixels[upper][1]
+    };
+    assert!((fold(&high) - fold(&source)).abs() < 0.002);
+    assert_eq!(low[center - 16], source[center - 16]);
+    assert_eq!(high[center - 16], source[center - 16]);
 }
 
 #[test]
@@ -2837,4 +3254,81 @@ fn sharpen_memory_bound_includes_window_scratch_and_complete_warp_steps() {
         .resolve_plan()
         .unwrap();
     assert!(output_working_bytes(&warped, &spec, false).unwrap() >= 2 * 61 * 173 * 16);
+}
+
+#[test]
+fn grain_is_pinned_to_source_and_integrated_on_reduced_delivery_grids() {
+    let image = raster(80, 48, 1, vec![[0.32, 0.24, 0.14, 0.8]; 80 * 48]);
+    let resources = MaskResources {
+        masks: &BTreeMap::new(),
+        rasters: &BTreeMap::new(),
+        recipes: &BTreeMap::new(),
+    };
+    let base = baseline(&image);
+    let make = |seed, size, strength| {
+        base.patch(&[insert(
+            "grain",
+            "film_grain",
+            json!({"seed":seed,"size":size,"strength":strength}),
+            None,
+        )])
+        .unwrap()
+    };
+    let develop = |recipe: &Recipe, spec: &RenderSpec| {
+        render(&image, recipe, "test", spec, resources)
+            .unwrap()
+            .pixels
+    };
+    let fine = make(u32::MAX, 1.0, 0.4);
+    let full = develop(&fine, &working());
+    assert_eq!(full, develop(&fine, &working()));
+    assert_ne!(full, develop(&make(1, 1.0, 0.4), &working()));
+    assert_eq!(
+        develop(&base, &working()),
+        develop(&make(1, 1.0, 0.0), &working())
+    );
+    let coarse = develop(&make(u32::MAX, 4.0, 0.4), &working());
+    let variation = |pixels: &[[f32; 4]]| -> f64 {
+        pixels
+            .chunks_exact(80)
+            .flat_map(|r| r.windows(2))
+            .map(|p| f64::from((p[0][0] - p[1][0]).abs()))
+            .sum()
+    };
+    assert!(variation(&coarse) < 0.6 * variation(&full));
+    let cropped = fine
+        .patch(&[insert(
+            "crop",
+            "crop",
+            json!({"x":9,"y":7,"width":29,"height":17}),
+            None,
+        )])
+        .unwrap();
+    let cropped_pixels = develop(&cropped, &working());
+    for (i, p) in cropped_pixels.iter().enumerate() {
+        assert_eq!(*p, full[(7 + i / 29) * 80 + 9 + i % 29]);
+        assert_eq!(p[3], 0.8);
+        assert!((p[0] - p[1] - 0.08).abs() < 1e-6);
+    }
+    let reduced = develop(
+        &fine,
+        &RenderSpec {
+            width: Some(10),
+            height: Some(6),
+            ..working()
+        },
+    );
+    for (i, p) in reduced.iter().enumerate() {
+        let (x, y) = (8 * (i % 10), 8 * (i / 10));
+        let mean = (y..y + 8)
+            .map(|j| {
+                full[j * 80 + x..j * 80 + x + 8]
+                    .iter()
+                    .map(|c| f64::from(c[0]))
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+            / 64.0;
+        assert!((f64::from(p[0]) - mean).abs() < 1e-7);
+    }
 }

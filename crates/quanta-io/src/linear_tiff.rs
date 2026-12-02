@@ -119,6 +119,7 @@ pub(crate) fn decode(
                 .field("interpretation.profile"),
         );
     }
+    let pinned_p3 = requested.is_none() && icc.as_deref() == Some(crate::color::DISPLAY_P3_ICC);
     let (color, interpretation_basis, transform_icc) =
         resolve_color(icc.as_deref(), requested, bit_depth)?;
     let orientation = unsigned_tag(&mut decoder, Tag::Orientation)?.unwrap_or(1);
@@ -145,7 +146,9 @@ pub(crate) fn decode(
             ));
         }
     };
-    if let Some(profile) = icc.as_ref().filter(|_| transform_icc) {
+    if pinned_p3 {
+        crate::color::decode_display_p3(&mut pixels);
+    } else if let Some(profile) = icc.as_ref().filter(|_| transform_icc) {
         apply_icc(&mut pixels, false, profile)?;
     }
     let decoder = if color == ExportColor::SceneLinearSrgb
@@ -157,7 +160,9 @@ pub(crate) fn decode(
     } else {
         DECODER
     };
-    let decoder = if transform_icc {
+    let decoder = if pinned_p3 {
+        format!("{decoder}+display-p3-to-linear-srgb-v1")
+    } else if transform_icc {
         format!("{decoder}+moxcms-0.8.1/relative-colorimetric-f32-v1")
     } else {
         decoder.into()
@@ -172,12 +177,26 @@ pub(crate) fn decode(
                 height,
                 orientation: orientation as u8,
                 bit_depth,
-                profile: color.profile().into(),
-                transfer: color.transfer(),
+                profile: if pinned_p3 {
+                    DISPLAY_LINEAR_SRGB
+                } else {
+                    color.profile()
+                }
+                .into(),
+                transfer: if pinned_p3 {
+                    Transfer::Linear
+                } else {
+                    color.transfer()
+                },
                 alpha,
                 decoder,
             },
-            interpretation_basis: interpretation_basis.into(),
+            interpretation_basis: if pinned_p3 {
+                crate::color::DISPLAY_P3_INPUT_BASIS
+            } else {
+                interpretation_basis
+            }
+            .into(),
             icc_digest: icc.as_deref().map(sha256),
             raw: None,
         },

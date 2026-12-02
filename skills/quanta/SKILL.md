@@ -28,17 +28,29 @@ If no recipe matches, use `describe` to find the operations and compose the edit
 
 For RAW or scene-linear sources with bright detail, discover `roll_off_highlights` to try Filmic RGB. If the revision already has a `filmic_rgb` node, use `set` on its ID. Set scene exposure for the midtones, then compare highlight texture and shadow separation. Raise `white_ev` for more highlight headroom or lower `black_ev` to retain deeper shadows. Adjust `highlight_desaturation` while inspecting saturated highlights.
 
+For lens correction, match the lens and sensor listed in `describe.lens_profiles` and use version 2 of `lens_distortion`, `lens_vignette`, or `lens_chromatic_aberration`. Supply focal length and, for vignetting, aperture and focus distance when known. If no profile matches, check each operation's manual coefficient units in `describe`. Compare distortion near frame edges as well as the center.
+
+For residual purple or green edges, discover `reduce_color_fringes`. For false color in fine repeated texture, discover `reduce_fabric_moire`. Select the affected area and compare it at native resolution while checking surrounding color and texture.
+
 Discover `pale_sky_deeper_foliage` to try separate hue ranges for the sky and foliage. Use `describe` with `operation: "hue_grade"` and `version: 2` to inspect the lightness and feather controls. Check the transition between hues in the aligned comparison.
 
+Use `describe` for `rgb_curves` version 1 to adjust individual working RGB channels, or for `selective_color` version 1 to move sampled colors while holding nearby colors. Build the anchors from working-stage measurements. Give a color the same source and target to hold it in place, then compare both patches and their transition. [Color controls](../../docs/color.md)
+
 Discover `correct_local_color_cast` for mixed lighting. Sample a surface expected to be neutral under the affected light, within the correction mask. Use `neutral-patch` or `quanta_neutral_patch` to get the measured working RGB before and after and the proposed edit. Check the corrected patch and areas under different light before saving.
+
+Discover `extract_subject` to turn a retained selection into straight alpha. Inspect coverage at native scale to check fine hair, translucent materials and white-on-white edges. Use the backdrop previews to check for fringes, then adjust the edge color strength or the mask and export PNG or TIFF with `alpha_handling: "straight"`.
 
 Discover `adaptive_photographic_grade` to try a learned color grade on a display-referred photo. Read `describe.model_packs` for the adaptive grade pack state. Call `grade` or `quanta_grade` with the base `revision`, a new operation `id`, and a `strength` between zero and one. Supply a retained `mask` if the grade should affect only the subject. Compare the returned candidate with its parent, then use `apply` with `set` to adjust strength or `set_mask` to refine the affected area. The candidate includes the resulting LUT, so the saved grade stays editable and renders with inference disabled.
 
 Discover `dodge_and_burn` to lift or darken a broad tonal region in RAW or scene-linear working color. Measure working RGB to place the target band in stops from 18% scene gray, then adjust `ev` and confirm the change in a native-resolution comparison that includes both fine texture and the nearest strong tonal edge.
 
+Discover `reduce_atmospheric_haze` to recover distant detail. Call `explain` or `quanta_explain` with `dehaze_node` set to the candidate node ID and read `dehaze.atmospheric_light` for its effective linear RGB light. Override it with a representative haze color measured in the upstream working signal. Set `atmospheric_light` to `null` to return to automatic estimation. Inspect the skyline and shadow colors in a native-resolution comparison, and use a retained mask to limit the edit to the hazy area.
+
 On RAW, measure the same highlight patch with `measurement.stage` set to `capture`, `working`, and `output`. For example, on a white shirt under magenta stage light, inspect the capture `channels[].clipped_fraction` for red and blue, then check the working and output renders for the folds and their color. If the capture channels are intact, adjust exposure or Filmic RGB to fit the recorded highlight detail into SDR. If red and blue are clipped but green still records the folds, try `highlight_reconstruction` version 2. Compare the shirt with nearby unclipped areas under the same light. Keep the magenta illumination if it belongs to the scene. Where all channels saturate at capture, the original detail is unavailable.
 
 On Bayer RAW, look for a `demosaic` node in the recipe. New Bayer imports include it. On an older revision, branch and insert the version 1 operation to compare against bilinear development. View repeating fabric or narrow lines at full resolution and adjust `false_color_suppression` if the pattern shows colored artifacts.
+
+Discover `match_film_grain` to sample an intact part of a scan and match a masked repair. Keep the seed fixed while comparing grain size and strength at native resolution and delivery size.
 
 Discover `refine_detail` for independent noise reduction, fine texture and broad local contrast. Pass a native output rectangle as `detail_region`. Use `describe` with `denoise` version 2 for the luminance and chroma controls. Compare skin, fabric, foliage, smooth shadows and strong edges at native size before selecting a candidate.
 
@@ -144,11 +156,17 @@ Use the frame ID from the preview on which you chose the region. Coordinates are
 - For a point-guided selection, call `segment` with the observed revision, clean sRGB frame ID, an idempotency key and foreground points in `positive_points`. Use `cpu-point-v2` on any surface. Supply `negative_points` for background when needed. Reuse the key for an identical retry and use a fresh key for changed prompts. Choose a returned ID from `mask_ids`. The retained coverage can be reused after reopening the project without inference.
 - Render the mask as an overlay to check its boundaries, then attach its ID to an edit node using the node's `mask` field. If the frame is incompatible, render the target revision again and select points in the new frame.
 
-## Sample a clone donor
+## Retouch using a donor
 
 For fine scratches or repeated sensor spots, discover `repair_fine_defects` and inspect brush overlays at native scale. For an intact textured blemish that needs a local tone change, discover `even_blemish_tone`.
 
 Set `clone.params.sample_revision` to `"upstream"` to sample the candidate immediately before the clone, including its Light-stage grade. A retained revision ID supplies that revision's developed working color. If `apply` returns `clone_sample_grade_mismatch`, the repair may differ from its graded surroundings. Switch to `"upstream"` or pin a revision with the intended donor colors, then inspect the repair and its surroundings.
+
+Use `describe` with `operation: "heal"` and `version: 2` to transfer only one spatial frequency band. Set `band` to `low` to match broad skin color and tone while retaining the target pores. Set it to `high` to replace fine defects in fabric with a clean donor whose weave aligns while retaining the target folds. Adjust `sigma` in full-resolution source pixels so the detail you want to retain falls in the complementary band. Choose a clean donor around the entire footprint, including the Gaussian neighborhood. Feather the radius or attach a mask, then compare at native scale and check texture and edges through the transition.
+
+```json
+{"action":"insert","node":{"id":"mottling","type":"heal","version":2,"params":{"frame":"FRAME","source":[260.5,130.5],"target":[360.5,135.5],"sample_revision":"upstream","radius":24,"feather":8,"band":"low","sigma":5}}}
+```
 
 ## Save or deliver the selected result
 
@@ -161,6 +179,8 @@ To persist a chosen candidate as the editable head, call `save` with the head ob
 On `head_conflict`, call `describe` to inspect the current head and its recipe. If the intent is to extend that head, reapply the intended changes against it and review the new candidate before saving.
 
 To deliver an image, call `export` on the selected revision. Export can run before or after saving. Use a fresh destination unless replacement was requested. Check the receipt's revision, dimensions, format and destination.
+
+Discover `match_delivery_color` to review a skin or fabric patch in tagged sRGB, Display P3, and the FOGRA39 coated offset proof. Use `profile: "display_p3"` for tagged wide-gamut JPEG, PNG, or TIFF. Set the same `gamut_mapping` on previews and exports. Use `proof: "fogra39_coated"` on an sRGB preview to inspect the print simulation.
 
 ```json
 {"document":"/work/photo.quanta","revision":"CANDIDATE","destination":"/work/developed.png","format":"png"}

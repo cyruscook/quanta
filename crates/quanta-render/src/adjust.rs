@@ -1,8 +1,9 @@
 use std::f64::consts::{PI, TAU};
 
-use quanta_core::{Error, MAX_BLUR_SIGMA, Node, QResult};
+use quanta_core::{Error, MAX_BLUR_SIGMA, Node, QResult, SelectiveColorAnchor};
 
 use crate::{
+    frequency_heal::Bands,
     number, pixel_center,
     pixels::{
         PixelBounds, accumulate, allocation_error, associated, box_neighborhood, sample_bilinear,
@@ -21,7 +22,9 @@ pub(crate) fn apply(
 ) -> QResult<()> {
     match node.kind.as_str() {
         "exposure" => exposure(node, pixels, coverage),
+        "film_grain" => crate::grain::apply(node, pixels, width, coverage),
         "tone_equalizer" => crate::tone_equalizer::apply(node, pixels, width, height, coverage),
+        "dehaze" => crate::dehaze::apply(node, pixels, width, height, coverage),
         "denoise" if node.version == 1 => denoise(node, pixels, width, height, coverage),
         "denoise" => crate::detail::denoise(node, pixels, width, height, coverage),
         "texture" | "local_contrast" => {
@@ -49,7 +52,12 @@ pub(crate) fn apply(
 // Propagate a conservative absolute channel bound so that skipping pixels cannot
 // hide a nonfinite result from an operation outside the requested region.
 pub(crate) fn regional_bound(node: &Node, bound: f64) -> QResult<Option<f64>> {
-    if node.mask.is_some() || matches!(node.kind.as_str(), "tone_equalizer" | "adaptive_grade") {
+    if node.mask.is_some()
+        || matches!(
+            node.kind.as_str(),
+            "tone_equalizer" | "adaptive_grade" | "dehaze"
+        )
+    {
         return Ok(None);
     }
     let high = if node.kind == "exposure" {
@@ -60,7 +68,7 @@ pub(crate) fn regional_bound(node: &Node, bound: f64) -> QResult<Option<f64>> {
         match PointAdjustment::new(node)? {
             None => return Ok(Some(bound)),
             Some(PointAdjustment::Levels { black, scale }) => (bound + black.abs()) * scale.abs(),
-            Some(PointAdjustment::Curve(_)) => bound + 1.0,
+            Some(PointAdjustment::Curve(_) | PointAdjustment::RgbCurves(_)) => bound + 1.0,
             Some(PointAdjustment::Contrast { factor, pivot }) => {
                 pivot.abs() + (bound + pivot.abs()) * factor.abs()
             }
@@ -69,6 +77,15 @@ pub(crate) fn regional_bound(node: &Node, bound: f64) -> QResult<Option<f64>> {
             Some(PointAdjustment::Monochrome(weights)) => bound * row_sum(weights),
             Some(PointAdjustment::RgbMatrix(matrix)) => {
                 bound * matrix.into_iter().map(row_sum).fold(0.0, f64::max)
+            }
+            Some(PointAdjustment::SelectiveColor(color)) => {
+                bound
+                    + color
+                        .anchors
+                        .iter()
+                        .flat_map(|anchor| anchor.shift)
+                        .map(f64::abs)
+                        .fold(0.0, f64::max)
             }
             Some(PointAdjustment::LuminanceCurve(_) | PointAdjustment::HueGrade(_)) => {
                 return Ok(None);
@@ -103,10 +120,12 @@ enum PointAdjustment {
     Levels { black: f64, scale: f64 },
     Curve(Vec<[f64; 2]>),
     LuminanceCurve(Vec<[f64; 2]>),
+    RgbCurves([Option<Vec<[f64; 2]>>; 3]),
     Contrast { factor: f64, pivot: f64 },
     Saturation(f64),
     Hue { sine: f64, cosine: f64 },
     HueGrade(HueGrade),
+    SelectiveColor(SelectiveColor),
     Monochrome([f64; 3]),
     RgbMatrix([[f64; 3]; 3]),
 }
@@ -126,22 +145,23 @@ impl PointAdjustment {
                 }
             }
             "tone_curve" | "luminance_curve" => {
-                let points = parameter_value::<Vec<[f64; 2]>>(node, "points")?;
-                if points.len() < 2 || points.windows(2).any(|pair| pair[0][0] >= pair[1][0]) {
-                    return Err(invalid(
-                        node,
-                        "points",
-                        "Expected increasing tone curve points",
-                    ));
-                }
-                if points.iter().all(|[x, y]| x == y) {
+                let Some(points) = active_curve(node, "points")? else {
                     return Ok(None);
-                }
+                };
                 if node.kind == "luminance_curve" {
                     Self::LuminanceCurve(points)
                 } else {
                     Self::Curve(points)
                 }
+            }
+            "rgb_curves" => {
+                let [red, green, blue] =
+                    ["red", "green", "blue"].map(|name| active_curve(node, name));
+                let curves = [red?, green?, blue?];
+                if curves.iter().all(Option::is_none) {
+                    return Ok(None);
+                }
+                Self::RgbCurves(curves)
             }
             "contrast" => {
                 let factor = parameter("factor")?;
@@ -194,6 +214,17 @@ impl PointAdjustment {
                     feather_fraction,
                 })
             }
+            "selective_color" => {
+                let strength = parameter("strength")?;
+                let anchors: Vec<SelectiveColorAnchor> = parameter_value(node, "anchors")?;
+                if strength == 0.0 || anchors.iter().all(|anchor| anchor.source == anchor.target) {
+                    return Ok(None);
+                }
+                Self::SelectiveColor(SelectiveColor {
+                    strength,
+                    anchors: anchors.into_iter().map(ColorAnchor::from).collect(),
+                })
+            }
             "monochrome" => {
                 Self::Monochrome([parameter("red")?, parameter("green")?, parameter("blue")?])
             }
@@ -214,6 +245,12 @@ impl PointAdjustment {
             Self::Levels { black, scale } => input.map(|value| (value - black) * scale),
             Self::Curve(points) => input.map(|value| curve(points, value)),
             Self::LuminanceCurve(points) => return luminance_curve(points, input),
+            Self::RgbCurves(curves) => std::array::from_fn(|channel| {
+                let value = input[channel];
+                curves[channel]
+                    .as_ref()
+                    .map_or(value, |points| curve(points, value))
+            }),
             Self::Contrast { factor, pivot } => input.map(|value| pivot + (value - pivot) * factor),
             Self::Saturation(factor) => {
                 let y = linear_srgb_luminance(input);
@@ -231,6 +268,7 @@ impl PointAdjustment {
             Self::Monochrome(weights) => [dot(input, *weights); 3],
             Self::RgbMatrix(matrix) => matrix.map(|row| dot(input, row)),
             Self::HueGrade(grade) => return grade.evaluate(input),
+            Self::SelectiveColor(color) => return color.evaluate(input),
         })
     }
 }
@@ -247,9 +285,7 @@ struct HueGrade {
 impl HueGrade {
     fn evaluate(&self, rgb: [f64; 3]) -> Option<[f64; 3]> {
         let [lightness, a, b] = linear_srgb_to_oklab(rgb);
-        let chroma = libm::hypot(a, b);
-        let relative_chroma = chroma / lightness.abs().max(0.1);
-        let neutral_fade = ((relative_chroma - 0.01) / 0.04).clamp(0.0, 1.0);
+        let neutral_fade = neutral_fade(lightness, a, b);
         if neutral_fade == 0.0 {
             return None;
         }
@@ -286,6 +322,77 @@ impl HueGrade {
     }
 }
 
+struct SelectiveColor {
+    anchors: Vec<ColorAnchor>,
+    strength: f64,
+}
+
+struct ColorAnchor {
+    source_lab: [f64; 3],
+    radius_squared: f64,
+    shift: [f64; 3],
+    target: [f64; 3],
+}
+
+impl From<SelectiveColorAnchor> for ColorAnchor {
+    fn from(anchor: SelectiveColorAnchor) -> Self {
+        Self {
+            source_lab: linear_srgb_to_oklab(anchor.source),
+            radius_squared: anchor.radius * anchor.radius,
+            shift: std::array::from_fn(|index| anchor.target[index] - anchor.source[index]),
+            target: anchor.target,
+        }
+    }
+}
+
+impl SelectiveColor {
+    fn evaluate(&self, input: [f64; 3]) -> Option<[f64; 3]> {
+        let lab @ [lightness, a, b] = linear_srgb_to_oklab(input);
+        let fade = neutral_fade(lightness, a, b);
+        if fade == 0.0 {
+            return None;
+        }
+
+        let strength = self.strength * fade * fade * (3.0 - 2.0 * fade);
+        let apply_shift = |shift: [f64; 3], total| {
+            (shift != [0.0; 3]).then(|| {
+                let gain = strength / total;
+                std::array::from_fn(|channel| input[channel] + shift[channel] * gain)
+            })
+        };
+
+        // The identity contributes weight 1. Each anchor dominates at its own
+        // source and reaches zero with zero slope at its support boundary.
+        let mut total = 1.0;
+        let mut shift = [0.0; 3];
+        for anchor in &self.anchors {
+            let delta = std::array::from_fn(|index| lab[index] - anchor.source_lab[index]);
+            let distance = dot(delta, delta) / anchor.radius_squared;
+            if distance >= 1.0 {
+                continue;
+            }
+            if distance == 0.0 {
+                if strength == 1.0 && anchor.shift != [0.0; 3] {
+                    return Some(anchor.target);
+                }
+                return apply_shift(anchor.shift, 1.0);
+            }
+            let remaining = 1.0 - distance;
+            let weight = remaining * remaining * remaining / distance;
+            total += weight;
+            for (channel, delta) in shift.iter_mut().zip(anchor.shift) {
+                *channel += weight * delta;
+            }
+        }
+        apply_shift(shift, total)
+    }
+}
+
+fn neutral_fade(lightness: f64, a: f64, b: f64) -> f64 {
+    let relative_chroma = libm::hypot(a, b) / lightness.abs().max(0.1);
+    ((relative_chroma - 0.01) / 0.04).clamp(0.0, 1.0)
+}
+
 // Standard D65 linear sRGB matrices from the OKLab definition.
 pub(crate) fn linear_srgb_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
     let lms = [
@@ -318,6 +425,14 @@ fn oklab_to_linear_srgb(lab: [f64; 3]) -> [f64; 3] {
         [-0.0041960863, -0.7034186147, 1.7076147010],
     ]
     .map(|row| dot(lms, row))
+}
+
+fn active_curve(node: &Node, name: &str) -> QResult<Option<Vec<[f64; 2]>>> {
+    let points = parameter_value::<Vec<[f64; 2]>>(node, name)?;
+    if points.len() < 2 || points.windows(2).any(|pair| pair[0][0] >= pair[1][0]) {
+        return Err(invalid(node, name, "Expected increasing tone curve points"));
+    }
+    Ok(points.iter().any(|[x, y]| x != y).then_some(points))
 }
 
 fn curve(points: &[[f64; 2]], value: f64) -> f64 {
@@ -399,8 +514,32 @@ fn denoise(
     )
 }
 
-fn blur_radius(sigma: f64) -> usize {
+pub(crate) fn blur_radius(sigma: f64) -> usize {
     libm::ceil(3.0 * sigma) as usize
+}
+
+pub(crate) fn gaussian_weights(sigma: f64) -> Vec<f64> {
+    (0..=blur_radius(sigma))
+        .map(|offset| {
+            let distance = offset as f64 / sigma;
+            libm::exp(-0.5 * distance * distance)
+        })
+        .collect()
+}
+
+pub(crate) fn gaussian_row_pixel(source: &[[f32; 4]], x: usize, weights: &[f64]) -> [f64; 4] {
+    let radius = weights.len() - 1;
+    let left = x.saturating_sub(radius);
+    let right = (x + radius).min(source.len() - 1);
+    let mut sum = [0.0; 4];
+    for (offset, &sample) in source[left..=right].iter().enumerate() {
+        accumulate(
+            &mut sum,
+            associated(sample),
+            weights[x.abs_diff(left + offset)],
+        );
+    }
+    sum
 }
 
 pub fn blur_scratch_bytes(node: &Node, width: u32, height: u32) -> u64 {
@@ -432,12 +571,7 @@ fn blur(
     }
     let (width, height) = (width as usize, height as usize);
     let radius = blur_radius(sigma);
-    let weights: Vec<_> = (0..=radius)
-        .map(|offset| {
-            let distance = offset as f64 / sigma;
-            libm::exp(-0.5 * distance * distance)
-        })
-        .collect();
+    let weights = gaussian_weights(sigma);
     let rows = (2 * radius + 1).min(height);
     let mut horizontal = Vec::new();
     horizontal
@@ -455,12 +589,7 @@ fn blur(
         while next <= bottom {
             let source = &pixels[row(next)];
             for (x, sum) in horizontal[slot(next)].iter_mut().enumerate() {
-                *sum = [0.0; 4];
-                let left = x.saturating_sub(radius);
-                let right = (x + radius).min(width - 1);
-                for (offset, &sample) in source[left..=right].iter().enumerate() {
-                    accumulate(sum, associated(sample), weights[x.abs_diff(left + offset)]);
-                }
+                *sum = gaussian_row_pixel(source, x, &weights);
             }
             next += 1;
         }
@@ -522,7 +651,8 @@ fn retouch(
         right: width,
         bottom: height,
     };
-    let snapshot = if sample.is_none() || heal {
+    let frequency = heal && node.version == 2;
+    let snapshot = if !frequency && (sample.is_none() || heal) {
         let mut copy = Vec::new();
         copy.try_reserve_exact(pixels.len())
             .map_err(|_| allocation_error())?;
@@ -531,6 +661,19 @@ fn retouch(
     } else {
         Vec::new()
     };
+    let bands = frequency
+        .then(|| {
+            Bands::new(
+                node,
+                pixels,
+                sample.unwrap_or(pixels),
+                (width, height),
+                [sx, sy],
+                [tx, ty],
+                radius,
+            )
+        })
+        .transpose()?;
     let sample = sample.unwrap_or(&snapshot);
     let visible = |[x, y]: [f64; 2]| {
         (0.0..f64::from(width)).contains(&x) && (0.0..f64::from(height)).contains(&y)
@@ -551,7 +694,10 @@ fn retouch(
             if !visible(sample_point) {
                 continue;
             }
-            let sampled = sample_bilinear(sample, width, bounds, sample_point);
+            let sampled = match &bands {
+                Some(bands) => bands.sample_donor(sample_point),
+                None => sample_bilinear(sample, width, bounds, sample_point),
+            };
             let edge = if feather == 0.0 {
                 1.0
             } else {
@@ -562,7 +708,9 @@ fn retouch(
                 continue;
             }
             let mut rgb = [sampled[0], sampled[1], sampled[2]].map(f64::from);
-            if heal {
+            if let Some(bands) = &bands {
+                rgb = bands.transfer(pixels[index], sampled, point, sample_point);
+            } else if heal {
                 let source_mean = local_mean(sample, width, bounds, sample_point, visible);
                 let target_mean = local_mean(&snapshot, width, bounds, point, visible);
                 for (channel, (src, dst)) in

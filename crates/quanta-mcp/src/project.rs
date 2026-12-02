@@ -102,7 +102,7 @@ pub fn definition() -> Tool {
         "id":{"type":"string"},"name":{"type":"string"},"size":{"type":"integer"},"offset":{"type":"integer"},
         "data":{"type":"string"},"revision":{"type":"string"},"baseline":{"type":"string"},"review":{"type":"string"},
         "expectedHead":{"type":"string"},"exposure":{"type":"number"},"saturation":{"type":"number"},
-        "format":{"enum":["jpeg","png","tiff"]},"delivery":{"type":"string"},"interpretation":{"type":"string"}
+        "format":{"enum":["jpeg","png","tiff"]},"profile":{"enum":["srgb","display_p3"]},"delivery":{"type":"string"},"interpretation":{"type":"string"}
     },"required":["action"],"additionalProperties":false});
     Tool::new(
         TOOL,
@@ -435,7 +435,14 @@ pub fn call(args: Value, service: &Service, sessions: &Sessions) -> Result<CallT
             let exports = dir.join("exports");
             fs::create_dir_all(&exports).map_err(storage)?;
             let destination = exports.join(&delivery);
-            let receipt=service.execute(Command::Export,json!({"document":path,"destination":destination,"revision":revision,"format":format,"bit_depth":if format=="tiff"{16}else{8}}))?;
+            let receipt = service.execute(
+                Command::Export,
+                json!({
+                    "document": path, "destination": destination, "revision": revision,
+                    "format": format, "bit_depth": if format == "tiff" { 16 } else { 8 },
+                    "profile": args.get("profile").and_then(Value::as_str).unwrap_or("srgb")
+                }),
+            )?;
             json!({"delivery":delivery,"path":destination,"filename":format!("{stem}-{}.{}",revision.get(..8).ok_or_else(invalid)?,ext),"size":fs::metadata(destination).map_err(storage)?.len(),"width":receipt["width"],"height":receipt["height"],"digest":receipt["digest"]})
         }
         "download" => {

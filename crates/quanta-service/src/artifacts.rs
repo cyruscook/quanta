@@ -6,7 +6,7 @@ use std::{
 };
 
 use quanta_core::{Error, Frame, Result, digest_json, sha256};
-use quanta_io::{ExportFormat, ExportOptions, encoder_version};
+use quanta_io::{ExportColor, ExportFormat, ExportOptions, encoder_version_for_color};
 use quanta_render::{OutputProfile, PIXEL_FORMAT, Rendered, pixel_digest, write_packed_pixels};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
@@ -43,9 +43,14 @@ pub fn output_preview(
     if profile == OutputProfile::Working {
         return Ok(None);
     }
+    let color = if profile == OutputProfile::DisplayP3 {
+        ExportColor::DisplayP3
+    } else {
+        ExportColor::Srgb
+    };
     let key = digest_json(&(
         "native-preview-v1",
-        encoder_version(ExportFormat::Png),
+        encoder_version_for_color(ExportFormat::Png, color),
         frame.width,
         frame.height,
         pixel_digest,
@@ -82,8 +87,13 @@ pub fn output_preview(
             } else {
                 pixels
             };
-            let bytes =
-                quanta_io::encode(frame.width, frame.height, values, &ExportOptions::default())?;
+            let bytes = quanta_io::encode_with_color(
+                frame.width,
+                frame.height,
+                values,
+                &ExportOptions::default(),
+                color,
+            )?;
             trace::record(|trace| {
                 trace.encodes += 1;
                 trace.encode_us += trace::micros(start.elapsed());
@@ -106,7 +116,11 @@ pub fn output_preview(
         mime_type: "image/png",
         width: frame.width,
         height: frame.height,
-        profile: "srgb-v1",
+        profile: if color == ExportColor::DisplayP3 {
+            quanta_io::DISPLAY_P3
+        } else {
+            "srgb-v1"
+        },
         frame: frame.id.clone(),
     }))
 }

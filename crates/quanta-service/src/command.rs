@@ -143,7 +143,7 @@ impl Command {
             Self::Backup => "Save a verified project snapshot to a new directory.",
             Self::Restore => "Restore a verified project snapshot to a new directory.",
             Self::Explain => {
-                "Inspect a render action's dependencies, region plan, and cache eligibility."
+                "Inspect a render action's dependencies, region plan, and cache eligibility. Supply dehaze_node to inspect the atmospheric light used by a dehaze node."
             }
         }
     }
@@ -294,6 +294,12 @@ impl Command {
             unreachable!("Every Quanta command has an object request schema");
         };
         schema.insert("additionalProperties".to_owned(), Value::Bool(false));
+        if self == Self::Export {
+            schema["properties"]
+                .as_object_mut()
+                .expect("request properties")
+                .remove("proof");
+        }
         if self.accepts_linked_source() {
             schema.get_mut("properties").expect("request properties")["linked_source"] = json!({
                 "type": "string",

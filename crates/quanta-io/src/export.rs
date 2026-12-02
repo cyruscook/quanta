@@ -129,7 +129,18 @@ pub fn encoder_version(format: ExportFormat) -> &'static str {
     }
 }
 
-#[cfg(feature = "native")]
+pub fn encoder_version_for_color(format: ExportFormat, color: ExportColor) -> &'static str {
+    match (color, format) {
+        (ExportColor::DisplayP3, ExportFormat::Jpeg) => "image-0.25.10/jpeg+display-p3-icc-v1",
+        (ExportColor::DisplayP3, ExportFormat::Png) => "png-0.18.1/display-p3-icc-v1",
+        (ExportColor::DisplayP3, ExportFormat::Tiff) => {
+            "tiff-0.11.3/rgb-strip-v1/display-p3-icc-v1"
+        }
+        (ExportColor::DisplayLinearSrgb, ExportFormat::Tiff) => DISPLAY_LINEAR_TIFF_ENCODER,
+        _ => encoder_version(format),
+    }
+}
+
 pub(crate) const DISPLAY_LINEAR_TIFF_ENCODER: &str =
     "tiff-0.11.3/rgb-strip-v2/display-linear-srgb-v1";
 
@@ -151,7 +162,7 @@ pub fn encode_with_color(
     options: &ExportOptions,
     color: ExportColor,
 ) -> QResult<Vec<u8>> {
-    validate_options(width, height, rgba, options, color.transfer())?;
+    validate_options(width, height, rgba, options, color)?;
     let mut output = Vec::new();
     encode_into(
         Cursor::new(&mut output),
@@ -214,7 +225,7 @@ pub fn export_with_color(
     options: &ExportOptions,
     color: ExportColor,
 ) -> QResult<ExportReceipt> {
-    validate_options(width, height, rgba, options, color.transfer())?;
+    validate_options(width, height, rgba, options, color)?;
     let (source, publication_path, parent) = checked_paths(source, destination, options.replace)?;
     let mut temporary = NamedTempFile::new_in(&parent).map_err(export_io)?;
     {
@@ -309,14 +320,9 @@ fn build_receipt(
         digest,
         width: resolved.width,
         height: resolved.height,
-        profile: resolved.profile,
+        profile: color.profile().into(),
         profile_digest: Some(sha256(&output_icc(color).map_err(encode_error)?)),
-        encoder_version: if color == ExportColor::DisplayLinearSrgb {
-            DISPLAY_LINEAR_TIFF_ENCODER
-        } else {
-            encoder_version(options.format)
-        }
-        .into(),
+        encoder_version: encoder_version_for_color(options.format, color).into(),
         format: options.format,
         bit_depth: resolved.bit_depth,
         quality: jpeg.then_some(options.quality),
@@ -365,7 +371,7 @@ impl PreparedExport {
         options: &ExportOptions,
         color: ExportColor,
     ) -> QResult<Self> {
-        validate_options(width, height, rgba, options, color.transfer())?;
+        validate_options(width, height, rgba, options, color)?;
         let resolved = validate_encoded(&bytes, width, height, rgba, options, color)?;
         let receipt = build_receipt(PathBuf::new(), sha256(&bytes), resolved, options, color)?;
         Ok(Self { bytes, receipt })
@@ -433,6 +439,17 @@ pub fn protect_export_original(original: &Path, destination: &Path) -> QResult<(
         return Err(source_overwrite());
     }
     Ok(())
+}
+
+pub fn validate_color_encoding(options: &ExportOptions, color: ExportColor) -> QResult<()> {
+    if color == ExportColor::DisplayP3 && options.metadata == MetadataPolicy::Strip {
+        return Err(Error::new(
+            "unsupported_export",
+            "Display P3 requires its embedded ICC profile",
+        )
+        .field("metadata"));
+    }
+    validate_encoding(options, color.transfer())
 }
 
 pub fn validate_encoding(options: &ExportOptions, transfer: Transfer) -> QResult<()> {
@@ -503,9 +520,9 @@ fn validate_options(
     height: u32,
     rgba: &[[f32; 4]],
     options: &ExportOptions,
-    transfer: Transfer,
+    color: ExportColor,
 ) -> QResult<()> {
-    validate_encoding(options, transfer)?;
+    validate_color_encoding(options, color)?;
     if check_dimensions(width, height)? != rgba.len()
         || rgba.iter().flatten().any(|value| !value.is_finite())
     {
@@ -582,7 +599,11 @@ fn encode_into<W: Write + Seek>(
                 .map_err(encode_error)
         }
         ExportFormat::Png => {
-            let mut encoder = png::Encoder::new(writer, width, height);
+            let mut info = png::Info::with_size(width, height);
+            if color == ExportColor::DisplayP3 {
+                info.icc_profile = Some(Cow::Borrowed(crate::color::DISPLAY_P3_ICC));
+            }
+            let mut encoder = png::Encoder::with_info(writer, info).map_err(encode_error)?;
             encoder.set_color(if straight {
                 png::ColorType::Rgba
             } else {
@@ -599,7 +620,7 @@ fn encode_into<W: Write + Seek>(
                 ExportCompression::High => png::Compression::High,
                 _ => png::Compression::Balanced,
             });
-            if color_only {
+            if color_only && color == ExportColor::Srgb {
                 encoder.set_source_srgb(png::SrgbRenderingIntent::RelativeColorimetric);
             }
             let packed: Vec<u8> = if eight_bit {
@@ -716,6 +737,7 @@ fn validate_encoded(
     };
     let profile = color.profile();
     let transfer = color.transfer();
+    let p3 = color == ExportColor::DisplayP3;
     let stripped = options.metadata == MetadataPolicy::Strip;
     let selector = (options.format == ExportFormat::Tiff && stripped).then_some(profile);
     let image = decode(bytes, Some(0), selector)
@@ -736,15 +758,20 @@ fn validate_encoded(
         || info.width != width
         || info.height != height
         || info.bit_depth != options.bit_depth
-        || info.profile != profile
+        || info.profile
+            != if p3 {
+                crate::DISPLAY_LINEAR_SRGB
+            } else {
+                profile
+            }
         || info.domain != color.domain()
-        || info.transfer != transfer
+        || info.transfer != if p3 { Transfer::Linear } else { transfer }
         || info.orientation != 1
         || info.alpha != alpha
     {
         return Err(failure());
     }
-    let expected_icc = if options.format != ExportFormat::Png && !stripped {
+    let expected_icc = if p3 || options.format != ExportFormat::Png && !stripped {
         Some(sha256(&output_icc(color).map_err(encode_error)?))
     } else {
         None
@@ -752,7 +779,7 @@ fn validate_encoded(
     let expected_basis = match (options.format, stripped) {
         (ExportFormat::Tiff, true) => "caller-defined-v1",
         (_, true) => "untagged-srgb-fallback-v1",
-        (ExportFormat::Png, false) => "embedded-srgb-v1",
+        (ExportFormat::Png, false) if !p3 => "embedded-srgb-v1",
         _ => color.embedded_basis(),
     };
     if image.info.icc_digest != expected_icc || image.info.interpretation_basis != expected_basis {
@@ -764,10 +791,16 @@ fn validate_encoded(
         };
         let maximum = if options.bit_depth == 8 { 255 } else { 65535 };
         let channels = if straight { 4 } else { 3 };
-        let quantized = actual.iter().flat_map(|pixel| {
-            pixel[..channels]
-                .iter()
-                .map(|&sample| quantize_sample(sample, maximum))
+        let quantized = actual.into_iter().flat_map(|mut pixel| {
+            if p3 {
+                let rgb = [pixel[0], pixel[1], pixel[2]].map(f64::from);
+                let encoded = crate::linear_srgb_to_p3(rgb).map(|sample| to_srgb(sample as f32));
+                pixel[..3].copy_from_slice(&encoded);
+            }
+            pixel
+                .into_iter()
+                .take(channels)
+                .map(|sample| quantize_sample(sample, maximum))
         });
         if !quantized.eq(encoded_samples(rgba, transfer, straight, maximum)) {
             return Err(failure());

@@ -2,12 +2,12 @@
 
 #[cfg(feature = "camera")]
 mod camera_dng;
-#[cfg(feature = "encoding")]
 mod color;
 #[cfg(feature = "encoding")]
 mod export;
 #[cfg(feature = "tiff-input")]
 mod linear_tiff;
+mod proof;
 #[cfg(feature = "camera")]
 mod raf;
 mod raster;
@@ -21,21 +21,33 @@ use serde_json::{Value, json};
 
 #[cfg(feature = "encoding")]
 pub use color::ExportColor;
+pub use color::{DISPLAY_P3, DISPLAY_P3_ICC_DIGEST, linear_p3_to_srgb, linear_srgb_to_p3};
 #[cfg(feature = "encoding")]
 pub use export::{
     AlphaHandling, ExportCompression, ExportFormat, ExportOptions, MetadataPolicy, encode,
-    encode_with_color, encoder_version, validate_encoding,
+    encode_with_color, encoder_version, encoder_version_for_color, validate_color_encoding,
+    validate_encoding,
 };
 #[cfg(feature = "native")]
 pub use export::{
     ExportReceipt, PreparedExport, StagedExport, export, export_with_color, export_with_transfer,
     protect_export_original, validate_export_destination,
 };
+pub use proof::{FOGRA39_COATED_ICC_DIGEST, PRINT_PROOF_SCRATCH_BYTES, simulate_fogra39_coated};
 
 pub(crate) const SRGB: &str = "srgb-v1";
 pub(crate) const LINEAR_SRGB: &str = "scene-linear-srgb-v1";
-#[cfg(feature = "tiff-input")]
 pub(crate) const DISPLAY_LINEAR_SRGB: &str = "display-linear-srgb-v1";
+
+pub fn retained_interpretation_override(source: &quanta_core::Source) -> Option<&str> {
+    // Earlier decoders mapped this ICC into bounded sRGB. Existing source
+    // identities must reproduce that conversion when reopening their projects.
+    source.interpretation_override.as_deref().or_else(|| {
+        (source.identity.interpretation.profile == SRGB
+            && source.metadata["icc_digest"].as_str() == Some(DISPLAY_P3_ICC_DIGEST))
+        .then_some(SRGB)
+    })
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImageInfo {
@@ -231,8 +243,14 @@ pub fn codec_support() -> Value {
             {"format":"jpeg", "bit_depths":[8], "profile":SRGB, "alpha_handling":["composite_white"], "compression":["baseline_4_4_4"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Jpeg)},
             {"format":"png", "bit_depths":[8,16], "profile":SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","fast","balanced","high"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Png)},
             {"format":"tiff", "bit_depths":[8,16], "profile":SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":encoder_version(ExportFormat::Tiff)},
-            {"format":"tiff", "bit_depths":[16], "profile":DISPLAY_LINEAR_SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":export::DISPLAY_LINEAR_TIFF_ENCODER, "renderer_versions":[quanta_core::RENDERER_VERSION]}
-        ]
+            {"format":"tiff", "bit_depths":[16], "profile":DISPLAY_LINEAR_SRGB, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only","strip"], "encoder":export::DISPLAY_LINEAR_TIFF_ENCODER, "renderer_versions":[quanta_core::RENDERER_VERSION]},
+            {"format":"jpeg", "bit_depths":[8], "profile":DISPLAY_P3, "selector":"display_p3", "profile_digest":DISPLAY_P3_ICC_DIGEST, "alpha_handling":["composite_white"], "compression":["baseline_4_4_4"], "metadata":["color_only"], "encoder":encoder_version_for_color(ExportFormat::Jpeg, ExportColor::DisplayP3)},
+            {"format":"png", "bit_depths":[8,16], "profile":DISPLAY_P3, "selector":"display_p3", "profile_digest":DISPLAY_P3_ICC_DIGEST, "alpha_handling":["straight","composite_white"], "compression":["none","fast","balanced","high"], "metadata":["color_only"], "encoder":encoder_version_for_color(ExportFormat::Png, ExportColor::DisplayP3)},
+            {"format":"tiff", "bit_depths":[8,16], "profile":DISPLAY_P3, "selector":"display_p3", "profile_digest":DISPLAY_P3_ICC_DIGEST, "alpha_handling":["straight","composite_white"], "compression":["none","deflate"], "metadata":["color_only"], "encoder":encoder_version_for_color(ExportFormat::Tiff, ExportColor::DisplayP3)}
+        ],
+        "gamut_mapping": ["luminance_preserving", "clip"],
+        "print_proof": [{"profile":"fogra39_coated", "profile_digest":FOGRA39_COATED_ICC_DIGEST,
+            "rendering_intent":"relative-colorimetric", "preview_profile":SRGB}]
     })
 }
 

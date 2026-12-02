@@ -65,6 +65,107 @@ fn resolve(value: &Value, values: &HashMap<String, Value>) -> Value {
 }
 
 #[tokio::test]
+async fn describe_exposes_independent_curves_and_selective_color_on_cli_and_mcp() {
+    let temp = tempfile::tempdir().unwrap();
+    let document = temp.path().join("color.quanta");
+    let config = ProcessEnvironment::default();
+    open_chart(Transport::Service, &document, &config).await;
+
+    let curves = Transport::Cli
+        .call(
+            Command::Describe,
+            json!({"document": document, "operation": "rgb_curves", "version": 1}),
+            &config,
+        )
+        .await
+        .success();
+    let schema = &curves["operation"];
+    assert_eq!(schema["stage"], "light");
+    assert_eq!(schema["supports_mask"], true);
+    let parameters = schema["parameters"].as_array().unwrap();
+    assert_eq!(parameters.len(), 3);
+    for (parameter, channel) in parameters.iter().zip(["red", "green", "blue"]) {
+        assert_eq!(parameter["name"], channel);
+        assert_eq!(parameter["type"], "curve");
+        assert_eq!(parameter["default"], json!([[0.0, 0.0], [1.0, 1.0]]));
+    }
+
+    let selective = Transport::Mcp
+        .call(
+            Command::Describe,
+            json!({"document": document, "operation": "selective_color", "version": 1}),
+            &config,
+        )
+        .await
+        .success();
+    let schema = &selective["operation"];
+    assert_eq!(schema["supports_mask"], true);
+    assert_eq!(schema["parameters"][0]["name"], "anchors");
+    assert_eq!(schema["parameters"][0]["type"], "color_anchors");
+    assert_eq!(schema["parameters"][0]["default"], json!([]));
+    assert_eq!(schema["parameters"][1]["name"], "strength");
+    assert_eq!(schema["parameters"][1]["default"], 1);
+    let registry = selective["operations"].as_array().unwrap();
+    assert!(registry.contains(schema));
+    assert!(registry.contains(&curves["operation"]));
+}
+
+#[tokio::test]
+async fn dehaze_discovery_and_atmospheric_light_replay_across_cli_and_mcp() {
+    let temporary = tempfile::tempdir().unwrap();
+    let document = temporary.path().join("haze.quanta");
+    let config = ProcessEnvironment::default();
+    let base = open_chart(Transport::Cli, &document, &config).await;
+    let discovered = Transport::Mcp
+        .call(
+            Command::Discover,
+            json!({
+                "document": document, "intent": "reduce_atmospheric_haze"
+            }),
+            &config,
+        )
+        .await
+        .success();
+    let recipe = &discovered["recipes"][0];
+    assert_eq!(recipe["operation"]["type"], "dehaze");
+    assert_eq!(recipe["operation"]["supports_mask"], true);
+    let mut bindings = HashMap::from([
+        ("document".into(), json!(document)),
+        ("base_revision".into(), base["head"].clone()),
+        (
+            "edge_region".into(),
+            json!({"x": 1, "y": 1, "width": 2, "height": 2}),
+        ),
+    ]);
+    for step in recipe["steps"].as_array().unwrap() {
+        let transport = if step["command"] == "explain" {
+            Transport::Mcp
+        } else {
+            Transport::Cli
+        };
+        run_discovered_step(transport, step, &mut bindings, &config).await;
+    }
+    let estimate = bindings["atmospheric_light"].as_array().unwrap();
+    assert_eq!(estimate.len(), 3);
+    assert!(
+        estimate
+            .iter()
+            .all(|channel| channel.as_f64().unwrap() > 0.0)
+    );
+    let override_values = json!([0.58, 0.71, 0.86]);
+    let applied = Transport::Mcp.call(Command::Apply, json!({
+        "document": document, "base_revision": bindings["dehazed_revision"], "edits": [{
+            "action": "set", "node_id": "haze_reduction", "params": {"atmospheric_light": override_values}
+        }]
+    }), &config).await.success();
+    let described = Transport::Cli.call(Command::Explain, json!({
+        "document": document, "revision": applied["revision"]["id"], "dehaze_node": "haze_reduction"
+    }), &config).await.success();
+    assert_eq!(described["dehaze"]["method"], "override");
+    assert_eq!(described["dehaze"]["atmospheric_light"], override_values);
+}
+
+#[tokio::test]
 async fn shared_fixture_across_service_cli_and_mcp() {
     let workflow: Workflow =
         serde_json::from_slice(&fs::read(fixture("raster/transport.json")).unwrap()).unwrap();

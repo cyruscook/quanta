@@ -5,15 +5,13 @@ mod author;
 
 use std::{collections::BTreeMap, io::Cursor};
 
-use quanta_core::{
-    Error, Frame, MANIFEST_VERSION, QResult, RENDERER_VERSION, SourceIdentity, Transfer, sha256,
-};
+use quanta_core::{Error, Frame, MANIFEST_VERSION, QResult, RENDERER_VERSION, Source, sha256};
 use quanta_io::{
     DecodedImage, DecodedPixels, ExportColor, ExportFormat, ExportOptions, quantize_sample,
 };
 use quanta_render::{
-    CheckpointCache, MaskResources, OutputProfile, RasterCoverage, RasterSource, RenderSettings,
-    RenderSpec, Rendered, compile, output_dimensions,
+    CheckpointCache, GamutMapping, MaskResources, OutputProfile, RasterCoverage, RasterSource,
+    RenderSettings, RenderSpec, Rendered, compile, output_dimensions,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -58,13 +56,6 @@ impl RasterSource for ActiveRasters<'_> {
 }
 
 #[derive(Deserialize)]
-struct ViewerSource {
-    identity: SourceIdentity,
-    #[serde(default)]
-    interpretation_override: Option<String>,
-}
-
-#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     revision: String,
@@ -76,6 +67,7 @@ struct Request {
 struct ExportRequest {
     revision: String,
     profile: OutputProfile,
+    gamut_mapping: Option<GamutMapping>,
     encoding: ExportOptions,
 }
 
@@ -101,7 +93,7 @@ struct MissingRaster<'a> {
 /// Owns one verified, decoded source across sequential renders in the worker.
 #[wasm_bindgen]
 pub struct ViewerRenderer {
-    source: ViewerSource,
+    source: Source,
     decoded: DecodedImage,
     manifest: Option<Manifest>,
     rasters: BTreeMap<String, ResidentRaster>,
@@ -212,6 +204,10 @@ pub fn renderer_capabilities() -> String {
         "source_formats": source_formats,
         "source_planes": [0],
         "export_formats": ["jpeg", "png", "tiff"],
+        "export_profiles": ["srgb", "linear_srgb", "display_p3"],
+        "gamut_mapping": ["luminance_preserving", "clip"],
+        "print_proof": [{"profile":"fogra39_coated", "profile_digest":quanta_io::FOGRA39_COATED_ICC_DIGEST,
+            "rendering_intent":"relative-colorimetric", "preview_profile":"srgb-v1"}],
         "max_source_pixels": MAX_SOURCE_PIXELS,
         "max_source_bytes": MAX_SOURCE_BYTES,
         "max_preview_pixels": MAX_OUTPUT_PIXELS,
@@ -241,7 +237,7 @@ fn resolve_export_dimensions(manifest_json: &str, revision: &str) -> QResult<Exp
 
 impl ViewerRenderer {
     fn open(source_json: &str, source_bytes: &[u8]) -> QResult<Self> {
-        let source: ViewerSource = parse_json(source_json, "source")?;
+        let source: Source = parse_json(source_json, "source")?;
         if source_bytes.len() > MAX_SOURCE_BYTES {
             return Err(
                 memory_limit("Encoded source exceeds the browser byte limit")
@@ -262,7 +258,7 @@ impl ViewerRenderer {
         let decoded = quanta_io::decode_limited(
             source_bytes,
             Some(source.identity.plane),
-            source.interpretation_override.as_deref(),
+            quanta_io::retained_interpretation_override(&source),
             MAX_SOURCE_PIXELS,
         )?;
         if decoded.info.plane != source.identity.plane
@@ -384,11 +380,13 @@ impl ViewerRenderer {
         let ExportRequest {
             revision,
             profile,
+            gamut_mapping,
             encoding,
         } = request;
-        let transfer = match profile {
-            OutputProfile::Srgb => Transfer::Srgb,
-            OutputProfile::LinearSrgb => Transfer::Linear,
+        let color = match profile {
+            OutputProfile::Srgb => ExportColor::Srgb,
+            OutputProfile::LinearSrgb => ExportColor::DisplayLinearSrgb,
+            OutputProfile::DisplayP3 => ExportColor::DisplayP3,
             OutputProfile::Working => {
                 return Err(
                     Error::new("unsupported_profile", "Export requires an output profile")
@@ -396,21 +394,18 @@ impl ViewerRenderer {
                 );
             }
         };
-        quanta_io::validate_encoding(&encoding, transfer)?;
+        quanta_io::validate_color_encoding(&encoding, color)?;
         let rendered = self.render_image(
             Request {
                 revision,
                 settings: RenderSpec {
                     profile,
+                    gamut_mapping,
                     ..RenderSpec::default()
                 },
             },
             Some(&encoding),
         )?;
-        let color = match (transfer, rendered.settings.renderer_version.as_str()) {
-            (Transfer::Srgb, _) => ExportColor::Srgb,
-            (Transfer::Linear, _) => ExportColor::DisplayLinearSrgb,
-        };
         let bytes = quanta_io::encode_with_color(
             rendered.frame.width,
             rendered.frame.height,
@@ -486,7 +481,11 @@ impl ViewerRenderer {
             output_pixels,
             settings.coverage.is_some(),
             bounded_encoding,
-            self.display_bytes.saturating_add(scratch_reserve),
+            self.display_bytes
+                .saturating_add(scratch_reserve)
+                .saturating_add(
+                    u64::from(settings.proof.is_some()) * quanta_io::PRINT_PROOF_SCRATCH_BYTES,
+                ),
         )?;
         let active_bytes: u64 = dependencies.rasters.values().sum();
         let inactive_bytes = trim_rasters(
@@ -714,7 +713,7 @@ fn js_error(error: Error) -> JsError {
 
 #[cfg(test)]
 mod tests {
-    use quanta_core::{Alpha, Edit, InputDomain, Interpretation, Recipe, Revision};
+    use quanta_core::{Alpha, Edit, InputDomain, Interpretation, Recipe, Revision, SourceIdentity};
     use serde_json::json;
 
     use super::*;
@@ -730,7 +729,7 @@ mod tests {
                 orientation,
                 bit_depth: 16,
                 profile: "srgb-v1".into(),
-                transfer: Transfer::Srgb,
+                transfer: quanta_core::Transfer::Srgb,
                 alpha: Alpha::Straight,
                 decoder: "tiff".into(),
             },

@@ -77,6 +77,7 @@ pub struct DescribeResult {
     pub model_discovery_error: Option<quanta_core::Error>,
     pub codec_support: Value,
     pub lens_calibrations: Vec<quanta_core::LensCalibration>,
+    pub lens_profiles: Vec<quanta_core::LensProfile>,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
@@ -105,6 +106,8 @@ pub struct ExplainResult {
     pub memory_cache: bool,
     pub disk_cache: bool,
     pub reference_path: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dehaze: Option<quanta_render::DehazeInspection>,
 }
 
 #[derive(Debug, JsonSchema, Serialize)]

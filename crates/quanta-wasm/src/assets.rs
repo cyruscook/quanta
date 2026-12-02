@@ -10,8 +10,7 @@ use quanta_render::{
 };
 
 use crate::{
-    MAX_EXPORT_RENDER_BYTES, MAX_RASTER_BYTES, MAX_RENDER_BYTES, MAX_SOURCE_PIXELS, ViewerSource,
-    memory_limit,
+    MAX_EXPORT_RENDER_BYTES, MAX_RASTER_BYTES, MAX_RENDER_BYTES, MAX_SOURCE_PIXELS, memory_limit,
 };
 
 const MAX_DEPENDENCY_DEPTH: usize = 64;
@@ -20,7 +19,7 @@ const MAX_RASTER_DEPENDENCIES: usize = 128;
 #[derive(serde::Deserialize)]
 pub(super) struct Manifest {
     pub version: u32,
-    pub source: ViewerSource,
+    pub source: quanta_core::Source,
     pub head: String,
     pub revisions: BTreeMap<String, Revision>,
     #[serde(default)]
@@ -162,6 +161,24 @@ impl<'a> Dependencies<'a> {
             }
             let scratch = match node.kind.as_str() {
                 "tone_equalizer" => TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL,
+                "dehaze" => {
+                    let source = &recipe.source.interpretation;
+                    let bytes =
+                        quanta_render::dehaze_scratch_bytes(node, source.width, source.height);
+                    self.neighborhood_scratch_bytes = self.neighborhood_scratch_bytes.max(bytes);
+                    0
+                }
+                "mask_to_alpha" => {
+                    let source = &recipe.source.interpretation;
+                    self.neighborhood_scratch_bytes =
+                        self.neighborhood_scratch_bytes
+                            .max(quanta_render::cutout_scratch_bytes(
+                                node,
+                                source.width,
+                                source.height,
+                            ));
+                    0
+                }
                 "denoise" | "texture" | "local_contrast" | "blur" => {
                     let source = &recipe.source.interpretation;
                     let bytes = if node.kind == "blur" {
@@ -169,6 +186,27 @@ impl<'a> Dependencies<'a> {
                     } else {
                         quanta_render::detail_scratch_bytes(node, source.width, source.height)
                     };
+                    self.neighborhood_scratch_bytes = self.neighborhood_scratch_bytes.max(bytes);
+                    0
+                }
+                "heal" if node.version == 2 => {
+                    let source = &recipe.source.interpretation;
+                    self.neighborhood_scratch_bytes = self.neighborhood_scratch_bytes.max(
+                        quanta_render::frequency_heal_scratch_bytes(
+                            node,
+                            source.width,
+                            source.height,
+                        ),
+                    );
+                    0
+                }
+                "defringe" | "chroma_moire" => {
+                    let source = &recipe.source.interpretation;
+                    let bytes = quanta_render::optical_artifact_scratch_bytes(
+                        node,
+                        source.width,
+                        source.height,
+                    );
                     self.neighborhood_scratch_bytes = self.neighborhood_scratch_bytes.max(bytes);
                     0
                 }

@@ -408,7 +408,8 @@ function validatePreview(receipt, manifest, revision) {
     || frame.region?.x !== 0 || frame.region?.y !== 0
     || frame.region?.width !== receipt.width || frame.region?.height !== receipt.height
     || !object(settings) || (settings.region != null && !equalValue(settings.region, frame.region))
-    || settings.overlay != null || settings.coverage != null || settings.profile !== 'srgb') {
+    || settings.overlay != null || settings.coverage != null || settings.proof != null || settings.background != null
+    || settings.gamut_mapping != null || settings.profile !== 'srgb') {
     previewError('Its full-image frame is unavailable or differs from the receipt.');
   }
 }

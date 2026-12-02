@@ -475,6 +475,7 @@ pub(crate) fn resize(
     geometry: &CanvasGeometry,
     region: Rect,
     source_to_full: Affine,
+    area_reduction: bool,
 ) -> QResult<Vec<[f32; 4]>> {
     let canvas_to_source = geometry
         .source_to_canvas
@@ -492,7 +493,18 @@ pub(crate) fn resize(
     let mut result = allocate_pixels(pixel_count(region.width, region.height)?)?;
     for (index, pixel) in result.iter_mut().enumerate() {
         let point = inverse.point(region_pixel_center(index, region));
-        *pixel = sample_bilinear(pixels, source_width, bounds, point);
+        *pixel = if area_reduction {
+            let [a, b, _, d, e, _] = inverse.0;
+            sample_area(
+                pixels,
+                source_width,
+                bounds,
+                point,
+                [a.abs() + b.abs(), d.abs() + e.abs()],
+            )
+        } else {
+            sample_bilinear(pixels, source_width, bounds, point)
+        };
     }
     Ok(result)
 }
@@ -509,6 +521,7 @@ pub(crate) fn resize_mapped(
     mut pixels: WorkingPixels,
     map: &GeometryMap,
     region: Rect,
+    area_reduction: bool,
 ) -> QResult<Vec<[f32; 4]>> {
     let steps = map.steps.iter().filter(|step| {
         !(step.input == step.output && matches!(
@@ -555,7 +568,21 @@ pub(crate) fn resize_mapped(
                 step.to_input(center)
             };
             if let Some(source) = source {
-                *pixel = sample_bilinear(&pixels, input_width, bounds, source);
+                *pixel = if area_reduction && final_step {
+                    // A reduction always appends a canvas-to-delivery scaling step.
+                    sample_area(
+                        &pixels,
+                        input_width,
+                        bounds,
+                        source,
+                        [
+                            f64::from(input_width) / f64::from(width),
+                            f64::from(input_height) / f64::from(height),
+                        ],
+                    )
+                } else {
+                    sample_bilinear(&pixels, input_width, bounds, source)
+                };
             }
         }
         if final_step {
@@ -574,6 +601,45 @@ pub(crate) fn resize_mapped(
         },
         region,
     )
+}
+
+/// Integrate a delivery pixel's footprint in linear light. Unit width extends
+/// shrinking-only box filtering to bilinear interpolation on any enlarged axis.
+fn sample_area(
+    pixels: &[[f32; 4]],
+    width: u32,
+    bounds: PixelBounds,
+    [x, y]: [f64; 2],
+    footprint: [f64; 2],
+) -> [f32; 4] {
+    let [rx, ry] = footprint.map(|v| 0.5 * v.max(1.0));
+    let left = (x - rx).max(f64::from(bounds.left));
+    let right = (x + rx).min(f64::from(bounds.right));
+    let top = (y - ry).max(f64::from(bounds.top));
+    let bottom = (y + ry).min(f64::from(bounds.bottom));
+    let mut sums = [0.0; 4];
+    for row in top.floor() as u32..bottom.ceil() as u32 {
+        let dy = bottom.min(f64::from(row + 1)) - top.max(f64::from(row));
+        for col in left.floor() as u32..right.ceil() as u32 {
+            let dx = right.min(f64::from(col + 1)) - left.max(f64::from(col));
+            let sample = pixels[row as usize * width as usize + col as usize];
+            let visible = dx * dy * f64::from(sample[3]);
+            for c in 0..3 {
+                sums[c] += visible * f64::from(sample[c]);
+            }
+            sums[3] += visible;
+        }
+    }
+    if sums[3] <= 0.0 {
+        return [0.0; 4];
+    }
+    let area = (right - left) * (bottom - top);
+    [
+        (sums[0] / sums[3]) as f32,
+        (sums[1] / sums[3]) as f32,
+        (sums[2] / sums[3]) as f32,
+        (sums[3] / area).clamp(0.0, 1.0) as f32,
+    ]
 }
 
 pub(crate) fn sample_bilinear(

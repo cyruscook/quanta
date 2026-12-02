@@ -29,6 +29,7 @@ fn main() {
         "src",
         "../quanta-io/Cargo.toml",
         "../quanta-io/src",
+        "../quanta-io/profiles",
         "../quanta-core/Cargo.toml",
         "../quanta-core/src",
         "../quanta-core/calibrations",

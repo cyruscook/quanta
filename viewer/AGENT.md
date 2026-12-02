@@ -19,6 +19,8 @@ Use `describe` to inspect operations, models and browser limits. The port suppor
 
 ## Sources and delivery
 
+For a cutout revision, choose a Transparency background in the Viewer, including white, black or a custom color. The `render` command also accepts a `background` array of three sRGB byte values and composites the preview in linear light. Export PNG or TIFF with straight alpha to carry the cutout forward.
+
 Author from a local JPEG, still PNG, supported TIFF, or a supported CR2 or DNG original. Supply `interpretation` in `open` for untagged TIFF. Camera support includes full-size Bayer CR2 from the Canon EOS 7D and the verified Bayer and linear DNG modes. Develop Fujifilm X-Trans RAF originals in native Quanta and open their projects with stored native previews for browser review.
 
 Browser originals are limited to 128 MiB and 24 megapixels. Previews are limited to 4 megapixels and 4096 pixels per edge. Full-resolution export uses the revision’s output grid, up to 24 megapixels and 256 MiB encoded, subject to the working-memory budget. Export options are 8-bit sRGB JPEG, 8-bit or 16-bit sRGB PNG or TIFF, and 16-bit display-linear sRGB TIFF. Use native export for revisions outside these limits.

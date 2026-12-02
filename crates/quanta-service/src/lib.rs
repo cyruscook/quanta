@@ -297,14 +297,23 @@ impl Service {
 
     pub fn explain(&self, request: ExplainRequest) -> Result<ExplainResult> {
         let (store, manifest) = self.open_snapshot(&request.document)?;
-        self.evaluation(
+        self.evaluation_for(
             &store,
             &manifest,
             &[&request.revision],
             &request.settings,
             None,
+            if request.dehaze_node.is_some() {
+                evaluation::Work::InspectDehaze
+            } else {
+                evaluation::Work::Segment
+            },
         )?
-        .explain(&request.revision, &request.settings)
+        .explain(
+            &request.revision,
+            &request.settings,
+            request.dehaze_node.as_deref(),
+        )
     }
 
     pub fn snapshot(&self, request: DocumentSnapshotRequest) -> Result<DocumentSnapshotResult> {
@@ -432,6 +441,9 @@ impl Service {
             && request.settings.region.is_none()
             && request.settings.overlay.is_none()
             && request.settings.coverage.is_none()
+            && request.settings.proof.is_none()
+            && request.settings.gamut_mapping.is_none()
+            && request.settings.background.is_none()
             && request.settings.profile == OutputProfile::Srgb
         {
             artifacts::index_preview(

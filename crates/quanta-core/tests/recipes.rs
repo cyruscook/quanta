@@ -410,7 +410,13 @@ fn operation_discovery_declares_renderer_specific_signal_constraints() {
     assert_eq!(balance.input.intent, SignalIntent::Sensor);
     assert_eq!(balance.input, balance.output);
 
-    for kind in ["rgb_matrix", "hue_grade", "luminance_curve"] {
+    for kind in [
+        "rgb_matrix",
+        "hue_grade",
+        "luminance_curve",
+        "rgb_curves",
+        "selective_color",
+    ] {
         let schema = operation_schema(kind, 1).unwrap();
         assert!(schema.supports_mask);
         assert_eq!(schema.signal_contracts.len(), 3);
@@ -439,6 +445,55 @@ fn operation_discovery_declares_renderer_specific_signal_constraints() {
             .code,
         "renderer_unavailable"
     );
+}
+
+#[test]
+fn channel_curves_and_color_anchors_validate_and_canonicalize() {
+    let base = recipe(InputDomain::SceneLinear, 1);
+    let patch = |kind, params: Value| {
+        base.patch(&[edit(json!({
+            "action": "insert",
+            "node": {"id": "color", "type": kind, "version": 1, "params": params}
+        }))])
+    };
+    let curve = patch("rgb_curves", json!({"red": [[0,0], [0.5,0.75], [1,1]]})).unwrap();
+    assert_eq!(
+        curve.operations[0].params["green"],
+        json!([[0.0, 0.0], [1.0, 1.0]])
+    );
+    assert_eq!(
+        patch("rgb_curves", json!({"blue": [[0,0], [0,0.5], [1,1]]}))
+            .unwrap_err()
+            .field
+            .as_deref(),
+        Some("params.blue")
+    );
+
+    let fabric = json!({"source": [-0.0,0.125,0.5], "target": [0,0.25,0.75], "radius": 0.12});
+    let logo = json!({"source": [0.125,0.125,0.5], "target": [0.125,0.125,0.5], "radius": 0.08});
+    let anchors = |anchors| patch("selective_color", json!({"anchors": anchors}));
+    let candidate = anchors([&logo, &fabric]).unwrap();
+    assert_eq!(
+        candidate.digest(),
+        anchors([&fabric, &logo]).unwrap().digest()
+    );
+    assert_eq!(
+        candidate.operations[0].params["anchors"][0]["source"],
+        json!([0.0, 0.125, 0.5])
+    );
+    assert_eq!(candidate.operations[0].params["strength"], json!(1.0));
+    for values in [
+        json!([fabric, fabric]),
+        json!([{"source": [0,0,0], "target": [1,0,0], "radius": 0}]),
+        json!([{"source": [0,0,0], "target": [17,0,0], "radius": 0.1}]),
+        json!([{"source": [0,0], "target": [1,0,0], "radius": 0.1}]),
+        json!([{"source": [0,0,0], "target": [1,0,0], "radius": 0.1, "extra": true}]),
+        json!(vec![logo; 17]),
+    ] {
+        let error = patch("selective_color", json!({"anchors": values})).unwrap_err();
+        assert_eq!(error.field.as_deref(), Some("params.anchors"));
+        assert_eq!(error.node_id.as_deref(), Some("color"));
+    }
 }
 
 #[test]

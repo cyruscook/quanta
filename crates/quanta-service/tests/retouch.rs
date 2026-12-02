@@ -237,6 +237,126 @@ fn retouch_samples_the_named_branch_after_reopen_and_crops_exactly() {
 }
 
 #[test]
+fn frequency_heal_is_described_validated_and_replayed_with_a_pinned_donor() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("bands.png");
+    let document = temp.path().join("bands.quanta");
+    let samples: Vec<_> = (0..48 * 16)
+        .map(|index| {
+            if index % 48 < 24 {
+                [0.6, 0.3, 0.4, 1.0]
+            } else {
+                [0.2, 0.3, 0.4, 0.75]
+            }
+        })
+        .collect();
+    fs::write(
+        &source,
+        quanta_io::encode(48, 16, &samples, &Default::default()).unwrap(),
+    )
+    .unwrap();
+    let service = Service::new();
+    let command = |command, request| service.execute(command, request).unwrap();
+    let opened = command(
+        Command::Open,
+        json!({"document": document, "source": source}),
+    );
+    let baseline = &opened["head"];
+    let describe = command(
+        Command::Describe,
+        json!({"document": document, "operation": "heal", "version": 2}),
+    );
+    let schema = &describe["operation"];
+    assert_eq!(schema["stage"], "detail");
+    assert_eq!(schema["supports_mask"], true);
+    assert!(describe["operations"].as_array().unwrap().contains(schema));
+    let field = |name| {
+        schema["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|field| field["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(field("band")["values"], json!(["low", "high"]));
+    assert_eq!(field("sigma")["minimum"], 0.5);
+
+    let render = |revision: &Value| {
+        command(
+            Command::Render,
+            json!({"document": document, "revision": revision, "profile": "working"}),
+        )
+    };
+    let baseline_render = render(baseline);
+    let frame = &baseline_render["frame"]["id"];
+    let mask = command(
+        Command::Mask,
+        json!({"document": document, "frame": frame, "geometry": {"type": "rectangle", "x": 36, "y": 7, "width": 1, "height": 1}}),
+    );
+    let apply = |edit| json!({"document": document, "base_revision": baseline, "edits": [edit]});
+    let donor = command(
+        Command::Apply,
+        apply(
+            json!({"action": "insert", "node": {"id": "donor", "type": "exposure", "version": 1, "params": {"ev": -1}}}),
+        ),
+    );
+    let edit = |version, band, sigma| {
+        json!({"action": "insert", "node": {
+            "id": "bands", "type": "heal", "version": version, "mask": mask["mask"]["id"],
+            "params": {"frame": frame, "source": [3.75, 7.25], "target": [36.5, 7.5], "radius": 2,
+                "sample_revision": donor["revision"]["id"], "band": band, "sigma": sigma}
+        }})
+    };
+    for (version, band, sigma, field) in [
+        (2, "whole", 1.5, "params.band"),
+        (2, "low", 0.0, "params.sigma"),
+        (2, "low", 33.0, "params.sigma"),
+        (1, "low", 1.5, "params.band"),
+    ] {
+        let error = service
+            .execute(Command::Apply, apply(edit(version, band, sigma)))
+            .unwrap_err();
+        assert_eq!(error.field.as_deref(), Some(field));
+    }
+    let revision = command(Command::Apply, apply(edit(2, "low", 1.5)));
+    let revision = &revision["revision"]["id"];
+    let explain = command(
+        Command::Explain,
+        json!({"document": document, "revision": revision}),
+    );
+    let heal = explain["graph"]["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .find(|node| node["operation"] == "heal")
+        .unwrap();
+    assert_eq!(heal["kernel"], "nonlocal");
+    assert!(
+        heal["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|input| input["role"] == "sample_revision")
+    );
+    let read_pixel = |bytes: &[u8], x: usize| -> [f32; 4] {
+        std::array::from_fn(|channel| {
+            let offset = (7 * 48 + x) * 16 + channel * 4;
+            f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+        })
+    };
+    let before = pixels(&baseline_render);
+    let after = pixels(&render(revision));
+    let target = read_pixel(&after, 36);
+    let original = read_pixel(&before, 36);
+    let source = read_pixel(&before, 3);
+    for channel in 0..3 {
+        assert!((target[channel] - source[channel] * 0.5).abs() < 0.000_001);
+    }
+    assert_eq!(target[3], original[3]);
+    assert_eq!(read_pixel(&after, 37), read_pixel(&before, 37));
+}
+
+#[test]
 fn remove_loads_auxiliary_rasters_and_resolves_guides_on_insert() {
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("chart.png");

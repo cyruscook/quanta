@@ -88,6 +88,11 @@ export function PhotoReview({ panels, build, authoring }: Pick<ViewerView, "pane
       <div class="view-toolbar" id="view-toolbar">
         <button id="fullscreen-view" type="button" aria-haspopup="dialog">Fullscreen</button>
         <button id="clean-view" type="button">{panels.clean ? "Exit clean view" : <>Clean view <kbd aria-hidden="true">F</kbd></>}</button>
+        <label class="compact-control">Proof
+          <select id="print-proof" aria-label="Print proof">
+            <option value="">Off</option><option value="fogra39_coated">FOGRA39 coated</option>
+          </select>
+        </label>
         <label class="compact-control">Surround
           <select id="surround" aria-label="Surround">
             <option value="neutral">Neutral</option><option value="dark">Dark gray</option>
@@ -98,8 +103,10 @@ export function PhotoReview({ panels, build, authoring }: Pick<ViewerView, "pane
           <select id="alpha" aria-label="Transparency background">
             <option value="neutral">Neutral</option><option value="checkerboard">Checkerboard</option>
             <option value="white">White</option><option value="black">Black</option>
+            <option value="custom">Custom</option>
           </select>
         </label>
+        <input id="alpha-color" type="color" value="#777777" aria-label="Custom transparency background" hidden />
         <button id="show-selection" type="button" aria-haspopup="dialog" hidden={!authoring.editable}>Select subject…</button>
         <button id="show-grade" type="button" aria-haspopup="dialog" hidden={!authoring.canGrade}>Suggest grade…</button>
         <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>

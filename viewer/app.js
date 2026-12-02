@@ -56,6 +56,7 @@ export function startViewer(setView) {
     baseline: null,
     side: "b",
     sideBySide: false,
+    proof: undefined,
     fullscreenSide: null,
     fullscreenPreview: null,
     fullTree: false,
@@ -871,14 +872,15 @@ export function startViewer(setView) {
   function requestPair(force = false) {
     if (!state.selected) return;
     const { selected, baseline, side, longEdge } = state;
-    const preferNativePreview = Boolean(state.review);
-    const selectionKey = `${selected}/${baseline ?? ""}`;
+    const proof = state.proof;
+    const preferNativePreview = Boolean(state.review && !proof);
+    const selectionKey = `${selected}/${baseline ?? ""}/${proof ?? ""}`;
     const key = `${selectionKey}/${longEdge}/${preferNativePreview}`;
     if (state.pair?.key === key && !force) return;
-    const previous = state.pair;
-    previous?.controller.abort();
+    const previous = state.pair?.proof === proof ? state.pair : null;
+    state.pair?.controller.abort();
     const controller = new AbortController();
-    const pair = { key, selectionKey, controller, slots: {}, errors: {}, settled: false };
+    const pair = { key, selectionKey, proof, controller, slots: {}, errors: {}, settled: false };
     const previousSlots = previous?.refit ?? previous?.slots;
     const previousA = previousSlots?.a;
     const previousB = previousSlots?.b;
@@ -902,12 +904,12 @@ export function startViewer(setView) {
         return;
       }
       try {
-        const frame = await renderer.render(id, { long_edge: longEdge }, { signal: controller.signal, preferNativePreview });
+        const frame = await renderer.render(id, { long_edge: longEdge, proof }, { signal: controller.signal, preferNativePreview });
         if (controller.signal.aborted) return;
         const slot = previewSlot(id, longEdge, frame);
         pair.slots[side] = slot;
         const thumb = thumbSlots.get(id);
-        if (thumb?.active && !thumb.done) {
+        if (!proof && thumb?.active && !thumb.done) {
           try {
             thumbnailFromPreview(thumb, slot.canvas, frame);
             thumb.active.abort();
@@ -1347,7 +1349,7 @@ export function startViewer(setView) {
     const slot = previous?.id === id ? previous.slot : null;
     const request = { controller, id, longEdge, slot };
     state.fullscreenPreview = request;
-    renderer.render(id, { long_edge: longEdge }, { signal: controller.signal })
+    renderer.render(id, { long_edge: longEdge, proof: state.proof }, { signal: controller.signal })
       .then((frame) => {
         if (controller.signal.aborted) return;
         request.slot = previewSlot(id, longEdge, frame);
@@ -1420,20 +1422,28 @@ export function startViewer(setView) {
     try {
       const reason = browserExportIssue(project, id);
       if (reason) throw new Error(reason);
-      const { bytes, receipt } = await renderer.exportImage(id, {
-        profile: "srgb", encoding: { format: "png", bit_depth: 8, alpha_handling: "straight", compression: "fast" },
-      }, { signal: inspection.controller.signal });
-      if (pixelInspection !== inspection) return;
-      inspection.url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
-      const image = new Image();
-      image.alt = `Full-resolution preview of revision ${prefix(id)}`;
-      image.draggable = false;
-      image.src = inspection.url;
-      await image.decode();
-      if (pixelInspection !== inspection) return;
-      const { width, height } = receipt.frame;
-      image.width = width;
-      image.height = height;
+      const signal = inspection.controller.signal;
+      let image;
+      if (state.proof) {
+        const frame = await renderer.render(id, { proof: state.proof }, { signal });
+        if (pixelInspection !== inspection) return;
+        image = make("canvas");
+        image.setAttribute("aria-label", "Full-resolution FOGRA39 coated proof");
+        drawFrame(image, frame);
+      } else {
+        const { bytes } = await renderer.exportImage(id, {
+          profile: "srgb", encoding: { format: "png", bit_depth: 8, alpha_handling: "straight", compression: "fast" },
+        }, { signal });
+        if (pixelInspection !== inspection) return;
+        inspection.url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+        image = new Image();
+        image.alt = `Full-resolution preview of revision ${prefix(id)}`;
+        image.draggable = false;
+        image.src = inspection.url;
+        await image.decode();
+        if (pixelInspection !== inspection) return;
+      }
+      const { width, height } = image;
       pixelArea.replaceChildren(image);
       stopPhotoDrag(fullscreenPane.photo);
       show("fullscreen-area", false);
@@ -1536,8 +1546,11 @@ export function startViewer(setView) {
     const compression = byId("export-compression");
     const jpeg = format === "jpeg";
     const tiff = format === "tiff";
-    if (!tiff) profile.value = "srgb";
-    profile.disabled = !tiff;
+    profile.querySelector('[value="linear_srgb"]').disabled = !tiff;
+    if (!tiff && profile.value === "linear_srgb") profile.value = "srgb";
+    const metadata = byId("export-metadata");
+    metadata.disabled = profile.value === "display_p3";
+    if (metadata.disabled) metadata.value = "color_only";
     if (profile.value === "linear_srgb") depth.value = "16";
     if (jpeg) depth.value = "8";
     depth.disabled = jpeg || profile.value === "linear_srgb";
@@ -1643,6 +1656,7 @@ export function startViewer(setView) {
     const format = byId("export-format").value;
     return {
       profile: byId("export-profile").value,
+      ...(byId("export-gamut").value && { gamut_mapping: byId("export-gamut").value }),
       encoding: {
         format,
         bit_depth: Number(byId("export-depth").value),
@@ -1706,10 +1720,10 @@ export function startViewer(setView) {
     const session = exportSession;
     if (!session || session.controller || !Object.hasOwn(availableRevisions(), session.revision)
         || !byId("export-form").reportValidity()) return;
-    const { profile, encoding } = exportOptions();
+    const { encoding, ...color } = exportOptions();
     const request = {
       document: session.project.name, revision: session.revision,
-      profile, ...encoding, destination: exportFilename(session, encoding.format),
+      ...color, ...encoding, destination: exportFilename(session, encoding.format),
     };
     const message = "Use Quanta to export this revision at full resolution. Resolve the project and destination paths on this system.\n\n"
       + JSON.stringify(request, null, 2);
@@ -2055,11 +2069,24 @@ export function startViewer(setView) {
     byId("viewport").dataset.surround = currentTarget.value;
     byId("fullscreen-viewport").dataset.surround = currentTarget.value;
   });
-  byId("alpha").addEventListener("change", ({ currentTarget }) => {
-    for (const element of [photo, comparisonPanes.a.photo, comparisonPanes.b.photo, fullscreenPane.photo]) {
-      element.dataset.alpha = currentTarget.value;
-    }
+  byId("print-proof").addEventListener("change", ({currentTarget}) => {
+    state.proof = currentTarget.value || undefined;
+    clearPair();
+    closePixelInspection();
+    requestPair();
   });
+  const alphaMode = byId("alpha");
+  const alphaColor = byId("alpha-color");
+  const updateAlphaBackground = () => {
+    alphaColor.hidden = alphaMode.value !== "custom";
+    for (const element of [photo, comparisonPanes.a.photo, comparisonPanes.b.photo, fullscreenPane.photo]) {
+      element.dataset.alpha = alphaMode.value;
+      element.style.setProperty("--custom-alpha-background", alphaColor.value);
+    }
+  };
+  alphaMode.addEventListener("change", updateAlphaBackground);
+  alphaColor.addEventListener("input", updateAlphaBackground);
+  updateAlphaBackground();
   byId("clean-view").addEventListener("click", toggleClean);
   byId("fullscreen-view").addEventListener("click", openFullscreen);
   byId("show-remove").addEventListener("click", () => {

@@ -264,7 +264,7 @@
     node("export-create").onclick = () => run(async () => {
       exportStatus("Rendering the full-resolution export…");
       const format = node("export-format").value;
-      delivery = await bridge.project("export", {id:project.id, revision:exportRevision, format});
+      delivery = await bridge.project("export", {id:project.id, revision:exportRevision, format, profile:node("export-profile").value});
       node("delivery").hidden = false;
       node("delivery-open").hidden = !host.canOpenFile;
       node("delivery-download").hidden = delivery.size > 256 * 1024 * 1024;

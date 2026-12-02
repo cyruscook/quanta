@@ -102,8 +102,14 @@ pub enum PhotographicIntent {
     PaleSkyDeeperFoliage,
     CorrectLocalColorCast,
     DodgeAndBurn,
+    ReduceAtmosphericHaze,
     RefineDetail,
+    ReduceColorFringes,
+    ReduceFabricMoire,
+    MatchFilmGrain,
     AdaptivePhotographicGrade,
+    ExtractSubject,
+    MatchDeliveryColor,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
@@ -173,6 +179,8 @@ pub struct RenderRequest {
 pub struct ExplainRequest {
     pub document: PathBuf,
     pub revision: String,
+    /// Inspect the effective atmospheric light at this dehaze node ID, developing its upstream pixels as needed.
+    pub dehaze_node: Option<String>,
     #[serde(flatten)]
     pub settings: RenderSpec,
 }
