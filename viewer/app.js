@@ -84,6 +84,7 @@ let folderExport;
 let modelPacksAvailable = false;
 let installedGrade = false;
 let gradeDownload;
+let installedPortrait = false;
 const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
 Object.defineProperty(window, "quanta", { value: Object.freeze({ connect: author.connect,
   project: () => !state.reviewLink && !state.reviewLinkError ? storage.project?.manifest.project_id ?? null : null,
@@ -1636,7 +1637,7 @@ function browserExportIssue(project, revision) {
   if (!["1.0.0", "2.0.0"].includes(version)) return `This revision requires Quanta renderer ${version} for export.`;
   const { format } = manifest.source.metadata ?? {};
   const photoDecoder = /^image-.*\/(zune-jpeg|png)-/.test(decoder) || decoder.startsWith("tiff-");
-  const rawDecoder = decoder.startsWith("rawler-") && ["cr2", "dng"].includes(format);
+  const rawDecoder = decoder.startsWith("rawler-") && ["cr2", "dng", "raf"].includes(format);
   if (!photoDecoder && !rawDecoder) return "Export for this source format requires the Quanta CLI.";
   if (width * height > 24_000_000) return "The original exceeds the browser's 24 megapixel source limit.";
   if (source.error) return source.error.message;
@@ -1876,6 +1877,15 @@ function updateSelection(session) {
   byId("selection-preview").disabled = session.busy || !session.points.some(({ include }) => include);
   byId("selection-undo").disabled = session.busy || !session.points.length;
   byId("selection-apply").disabled = session.busy || !session.mask;
+  byId("selection-model").disabled = session.busy;
+  byId("selection-region").disabled = session.busy;
+  const portrait = session.model === "mediapipe-portrait";
+  show("selection-model-label", installedPortrait);
+  show("selection-region-label", portrait);
+  show("selection-mode-label", !portrait);
+  write("selection-instructions", portrait
+    ? "Click the face you want to edit. Use the arrow keys and Space to place the point with the keyboard."
+    : "Click to place an include or exclude point. Use the arrow keys and Space to place points with the keyboard.");
   paintSelection(session);
 }
 
@@ -1900,11 +1910,13 @@ byId("show-selection").addEventListener("click", () => {
   if (selectionDialog.open || !state.selected || state.project?.mode !== "managed") return;
   const session = {
     key: state.project.key, document: state.project.manifest.project_id, revision: state.selected,
-    points: [], controller: new AbortController(),
+    points: [], model: "cpu-point-v2", controller: new AbortController(),
   };
   selectionSession = session;
   selectionCanvas.hidden = true;
   byId("selection-mode").value = "include";
+  byId("selection-model").value = session.model;
+  byId("selection-region").value = "face-skin";
   write("selection-status", "Preparing the photograph…");
   selectionDialog.showModal();
   void selectionAction(session, async (options) => {
@@ -1931,13 +1943,19 @@ selectionDialog.addEventListener("close", () => {
 function pointsChanged(session) {
   session.maskImage = undefined;
   session.mask = undefined;
+  session.namedMasks = undefined;
+  session.detectedPerson = undefined;
   write("selection-status", `${session.points.length} selection ${session.points.length === 1 ? "point" : "points"}`);
   updateSelection(session);
 }
 
 function addSelectionPoint(session) {
-  if (session.points.length >= 64) return;
-  session.points.push({ point: session.cursor.slice(), include: byId("selection-mode").value === "include" });
+  if (session.model === "mediapipe-portrait") {
+    session.points = [{ point: session.cursor.slice(), include: true }];
+  } else {
+    if (session.points.length >= 64) return;
+    session.points.push({ point: session.cursor.slice(), include: byId("selection-mode").value === "include" });
+  }
   pointsChanged(session);
 }
 
@@ -1970,22 +1988,53 @@ byId("selection-undo").addEventListener("click", () => {
   session.points.pop();
   pointsChanged(session);
 });
+byId("selection-model").addEventListener("change", () => {
+  const session = selectionSession;
+  if (!session) return;
+  session.model = byId("selection-model").value;
+  session.points = [];
+  pointsChanged(session);
+});
+byId("selection-region").addEventListener("change", () => {
+  const session = selectionSession;
+  if (!session) return;
+  session.mask = undefined;
+  session.maskImage = undefined;
+  updateSelection(session);
+});
+
 byId("selection-preview").addEventListener("click", () => {
   const session = selectionSession;
   void selectionAction(session, async (options) => {
     write("selection-status", "Computing selection…");
-    const { result } = await author.run("segment", {
-      document: session.document, revision: session.revision, frame: session.frame,
-      model: "cpu-point-v2", idempotency_key: crypto.randomUUID(),
-      positive_points: session.points.filter(({ include }) => include).map(({ point }) => point),
-      negative_points: session.points.filter(({ include }) => !include).map(({ point }) => point),
-    }, options);
-    const [mask] = result.mask_ids;
+    let mask;
+    if (!session.namedMasks) {
+      const { result } = await author.run("segment", {
+        document: session.document, revision: session.revision, frame: session.frame,
+        model: session.model, idempotency_key: crypto.randomUUID(),
+        positive_points: session.points.filter(({ include }) => include).map(({ point }) => point),
+        negative_points: session.points.filter(({ include }) => !include).map(({ point }) => point),
+      }, options);
+      session.namedMasks = result.metadata.named_masks;
+      session.detectedPerson = result.metadata.person_detected;
+      [mask] = result.mask_ids;
+    }
+    if (session.model === "mediapipe-portrait") {
+      if (session.detectedPerson === false) {
+        write("selection-status", "No person was detected.");
+        return;
+      }
+      mask = session.namedMasks?.[byId("selection-region").value];
+      if (!mask) {
+        write("selection-status", "Choose a point inside a detected face to preview this region.");
+        return;
+      }
+    }
     const image = await renderer.render(session.revision, { ...session.settings, overlay: mask }, options);
     if (selectionSession !== session) return;
     session.maskImage = image;
     session.mask = mask;
-    write("selection-status", "Mask ready. Add or undo points to refine it.");
+    write("selection-status", session.namedMasks ? "Portrait region ready." : "Mask ready. Add or undo points to refine it.");
   });
 });
 byId("selection-form").addEventListener("submit", (event) => {
@@ -2062,6 +2111,7 @@ async function refreshModelStatus() {
     if (gradeDownload) byId(id).href = gradeDownload;
     else byId(id).removeAttribute("href");
   }
+  installedPortrait = status.some((pack) => pack.id === "mediapipe-portrait" && pack.status === "installed");
   renderTop();
 }
 

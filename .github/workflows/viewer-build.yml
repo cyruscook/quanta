@@ -1,0 +1,45 @@
+name: Build the candidate viewer
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned WebAssembly tools
+        run: |
+          rustup target add wasm32-unknown-unknown
+          name=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$name.tar.gz" \
+            --output "$name.tar.gz"
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $name.tar.gz" | sha256sum -c
+          tar -xzf "$name.tar.gz" "$name/wasm-bindgen"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - name: Stage pinned browser inference runtime
+        run: |
+          scripts/stage-model-runtime web "$RUNNER_TEMP/ort-web"
+          echo "QUANTA_ORT_DIST=$RUNNER_TEMP/ort-web" >> "$GITHUB_ENV"
+      - name: Build tagged web application
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            export QUANTA_VIEWER_TAG="$GITHUB_REF_NAME"
+          fi
+          scripts/build-viewer
+      - name: Upload the candidate viewer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hosted-qualification-viewer
+          path: dist/viewer
+          if-no-files-found: error

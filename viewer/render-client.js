@@ -178,11 +178,17 @@ export class RenderClient {
       const bytes = await project.reader.readBlob(digest);
       gradeLuts[digest] = base64(bytes);
     }
+    const repairPatches = {};
+    for (const digest of Object.keys(publication?.repairPatches ?? {})) {
+      signal?.throwIfAborted();
+      const bytes = await project.reader.readBlob(digest);
+      repairPatches[digest] = base64(bytes);
+    }
     const payload = {
       command,
       requestJson: JSON.stringify(request),
       root: publication?.root ?? '',
-      objects: JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts }),
+      objects: JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts, repair_patches: repairPatches }),
       projectId,
       sourceBytes,
     };

@@ -141,6 +141,10 @@ impl RasterSource for VerifiedRasters<'_> {
             .map(|bytes| RasterCoverage::Bytes(bytes))
     }
 
+    fn repair_patch(&self, digest: &str) -> Option<&[u8]> {
+        self.manifest.repair_patch(digest)
+    }
+
     fn adaptive_grade_lut(&self, digest: &str) -> Option<&[u8]> {
         self.manifest.grade_lut(digest)
     }

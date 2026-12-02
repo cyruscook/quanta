@@ -34,8 +34,9 @@ def fetch(root, record, asset):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path)
+    parser.add_argument("--manifest", type=Path, default=HERE / "corpus.json")
     args = parser.parse_args()
-    manifest = json.loads((HERE / "corpus.json").read_text())
+    manifest = json.loads(args.manifest.read_text())
     jobs = [
         (args.cache, record, asset)
         for record in manifest["originals"]

@@ -24,6 +24,7 @@ use crate::{
 };
 
 const MAX_BINARY_CATALOG_BYTES: usize = 80 * 1024 * 1024;
+const MAX_REPAIR_CATALOG_BYTES: usize = (32 * 1024 * 1024_usize).div_ceil(3) * 4 + 1024 * 1024;
 
 #[derive(Serialize)]
 pub(super) struct Publication {
@@ -32,12 +33,16 @@ pub(super) struct Publication {
     blobs: BTreeMap<String, u64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     grade_luts: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    repair_patches: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
 struct ProjectObjects {
     metadata: BTreeMap<String, String>,
     grade_luts: BTreeMap<String, String>,
+    #[serde(default)]
+    repair_patches: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -47,6 +52,8 @@ struct Reply {
     publication: Option<Publication>,
     #[serde(skip_serializing_if = "Option::is_none")]
     coverage_digest: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    raster_files: BTreeMap<String, usize>,
 }
 
 #[wasm_bindgen]
@@ -89,10 +96,35 @@ pub(super) fn encode_reply(
         Some((digest, bytes)) => (Some(digest), bytes),
         None => (None, Vec::new()),
     };
+    reply_with_rasters(result, publication, coverage_digest, BTreeMap::new(), bytes)
+}
+
+pub(super) fn encode_rasters_reply(
+    result: impl Serialize,
+    publication: Option<Publication>,
+    rasters: BTreeMap<String, Vec<u8>>,
+) -> QResult<BrowserReply> {
+    let mut bytes = Vec::with_capacity(rasters.values().map(Vec::len).sum());
+    let mut files = BTreeMap::new();
+    for (digest, mut coverage) in rasters {
+        files.insert(digest, coverage.len());
+        bytes.append(&mut coverage);
+    }
+    reply_with_rasters(result, publication, None, files, bytes)
+}
+
+fn reply_with_rasters(
+    result: impl Serialize,
+    publication: Option<Publication>,
+    coverage_digest: Option<String>,
+    raster_files: BTreeMap<String, usize>,
+    bytes: Vec<u8>,
+) -> QResult<BrowserReply> {
     let json = serde_json::to_string(&Reply {
         result: serde_json::to_value(result).map_err(metadata_error)?,
         publication,
         coverage_digest,
+        raster_files,
     })
     .map_err(metadata_error)?;
     if json.len() > 2 * MAX_MANIFEST_BYTES {
@@ -131,7 +163,7 @@ fn metadata_error(error: impl ToString) -> Error {
 }
 
 pub(super) fn publication(manifest: &Manifest, generation: u64) -> QResult<Publication> {
-    publication_with_grade(manifest, generation, None)
+    publication_with_patches(manifest, generation, &[])
 }
 
 fn publication_with_grade(
@@ -139,12 +171,31 @@ fn publication_with_grade(
     generation: u64,
     grade: Option<&str>,
 ) -> QResult<Publication> {
+    publication_with_artifacts(manifest, generation, grade, &[])
+}
+
+pub(super) fn publication_with_patches(
+    manifest: &Manifest,
+    generation: u64,
+    patch_digests: &[String],
+) -> QResult<Publication> {
+    publication_with_artifacts(manifest, generation, None, patch_digests)
+}
+
+fn publication_with_artifacts(
+    manifest: &Manifest,
+    generation: u64,
+    grade: Option<&str>,
+    patch_digests: &[String],
+) -> QResult<Publication> {
     let generation = generation
         .checked_add(1)
         .filter(|&generation| generation <= (1_u64 << 53) - 1)
         .ok_or_else(|| metadata_error("The generation exceeds the browser limit"))?;
     let prepared = prepare_publication(manifest, generation)?;
-    let is_metadata = |digest: &String| manifest.grade_lut(digest).is_none();
+    let is_metadata = |digest: &String| {
+        manifest.grade_lut(digest).is_none() && manifest.repair_patch(digest).is_none()
+    };
     if prepared
         .objects
         .iter()
@@ -174,16 +225,29 @@ fn publication_with_grade(
         .transpose()?
         .into_iter()
         .collect();
+    let repair_patches = patch_digests
+        .iter()
+        .map(|digest| {
+            let bytes = manifest
+                .repair_patch(digest)
+                .ok_or_else(|| metadata_error("Missing staged repair patch"))?;
+            Ok((digest.clone(), STANDARD.encode(bytes)))
+        })
+        .collect::<QResult<_>>()?;
     Ok(Publication {
         root,
         objects,
         blobs: prepared.blobs,
         grade_luts,
+        repair_patches,
     })
 }
 
 pub(super) fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)> {
-    if root.len() > 4096 || objects.len() > 2 * MAX_MANIFEST_BYTES + MAX_BINARY_CATALOG_BYTES {
+    if root.len() > 4096
+        || objects.len()
+            > 2 * MAX_MANIFEST_BYTES + MAX_BINARY_CATALOG_BYTES + MAX_REPAIR_CATALOG_BYTES
+    {
         return Err(memory_limit(
             "The project exceeds the browser metadata limit",
         ));
@@ -191,6 +255,12 @@ pub(super) fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)
     let objects: ProjectObjects = serde_json::from_str(objects).map_err(metadata_error)?;
     if objects.metadata.values().map(String::len).sum::<usize>() > MAX_MANIFEST_BYTES
         || objects.grade_luts.values().map(String::len).sum::<usize>() > MAX_BINARY_CATALOG_BYTES
+        || objects
+            .repair_patches
+            .values()
+            .map(String::len)
+            .sum::<usize>()
+            > MAX_REPAIR_CATALOG_BYTES
     {
         return Err(memory_limit(
             "The project exceeds the browser metadata limit",
@@ -200,6 +270,14 @@ pub(super) fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)
         if let Some(raw) = objects.grade_luts.get(id) {
             if raw.len() != ADAPTIVE_GRADE_LUT_BYTES.div_ceil(3) * 4 {
                 return Err(metadata_error("A portable grade LUT has an invalid length"));
+            }
+            return STANDARD.decode(raw).map_err(metadata_error);
+        }
+        if let Some(raw) = objects.repair_patches.get(id) {
+            if raw.len() != (limit as usize).div_ceil(3) * 4 {
+                return Err(metadata_error(
+                    "A portable repair patch has an invalid length",
+                ));
             }
             return STANDARD.decode(raw).map_err(metadata_error);
         }

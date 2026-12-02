@@ -6,15 +6,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use quanta_core::{Error, Result, digest_json};
+use quanta_core::{Error, Frame, Mask, Result, digest_json};
 use quanta_ml::{
-    CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2, Inference, MODEL_ID, Model, SegmentPrompt,
-    Worker, WorkerPool, segment_rgb8,
+    CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2, MODEL_ID, Model, SegmentPrompt, Worker,
+    WorkerPool,
+    portrait::{PORTRAIT_MODEL_ID, portrait_model},
+    portrait_native::PortraitInstallation,
+    segment_rgb8,
 };
 use quanta_render::RenderSpec;
 use quanta_store::{InferenceRecord, Store};
+use serde_json::Value;
 
-use crate::{SegmentRequest, SegmentResult, Service};
+use crate::{
+    SegmentRequest, SegmentResult, Service,
+    grade::{GradePackAvailability, GradePackStatus},
+};
 
 impl Service {
     pub fn segment(&self, request: SegmentRequest) -> Result<SegmentResult> {
@@ -51,6 +58,9 @@ impl Service {
         manifest.revision(&prompt.revision)?;
         let frame = manifest.frame(&prompt.frame)?;
         prompt.validate_points(frame)?;
+        if prompt.model == PORTRAIT_MODEL_ID {
+            prompt.validate_portrait(frame)?;
+        }
         let settings: RenderSpec = manifest
             .frame_settings
             .get(&prompt.frame)
@@ -74,13 +84,18 @@ impl Service {
                 segment_rgb8(&rendered.pixels),
             )
         };
-        let inference =
-            predictor.segment(&self.inference, frame.width, frame.height, &rgb8, &prompt)?;
-        let (mask, metadata) = prompt.materialize(frame, &input_pixel_digest, &rgb8, &inference)?;
-        store.put_blob(&inference.coverage)?;
+        let (masks, metadata) =
+            predictor.segment(&self.inference, frame, &input_pixel_digest, &rgb8, &prompt)?;
+        let mut mask_ids = Vec::with_capacity(masks.len());
+        for (mask, coverage) in &masks {
+            store.put_blob(coverage)?;
+            if !mask_ids.contains(&mask.id) {
+                mask_ids.push(mask.id.clone());
+            }
+        }
         let record = InferenceRecord {
             request_digest: request_digest.clone(),
-            mask_ids: vec![mask.id.clone()],
+            mask_ids,
             metadata,
         };
         store.transact(|current| {
@@ -99,16 +114,18 @@ impl Service {
                 return Err(unreplayable_frame(&prompt.frame));
             }
             let result = inference_result(&store, &prompt, &request_digest, &record)?;
-            if let Some(existing) = current.masks.get(&mask.id)
-                && existing != &mask
-            {
-                return Err(Error::new(
-                    "invalid_mask",
-                    "Raster identity conflicts with an existing mask",
-                )
-                .detail("mask_id", mask.id.as_str()));
+            for (mask, _) in masks {
+                if let Some(existing) = current.masks.get(&mask.id)
+                    && existing != &mask
+                {
+                    return Err(Error::new(
+                        "invalid_mask",
+                        "Raster identity conflicts with an existing mask",
+                    )
+                    .detail("mask_id", mask.id.as_str()));
+                }
+                current.masks.entry(mask.id.clone()).or_insert(mask);
             }
-            current.masks.entry(mask.id.clone()).or_insert(mask);
             current
                 .inferences
                 .insert(prompt.idempotency_key.clone(), record);
@@ -251,23 +268,54 @@ fn unreplayable_frame(frame: &str) -> Error {
     .detail("frame", frame)
 }
 
-pub(crate) fn discover_models() -> (Vec<Model>, Option<Error>) {
+pub(crate) fn discover_models() -> (Vec<Model>, Option<Error>, GradePackAvailability) {
+    let pack = quanta_ml::portrait::portrait_pack_manifest();
+    let (status, reason) = if inference_disabled() {
+        (
+            GradePackStatus::Missing,
+            Some("Inference is disabled".to_owned()),
+        )
+    } else if let Some(installation) = PortraitInstallation::from_env() {
+        match installation.verify() {
+            Ok(()) => (GradePackStatus::Installed, None),
+            Err(error) if error.code == "model_pack_incompatible" => {
+                (GradePackStatus::Incompatible, Some(error.message))
+            }
+            Err(error) => (GradePackStatus::Missing, Some(error.message)),
+        }
+    } else {
+        (
+            GradePackStatus::Downloadable,
+            Some("Install the portrait pack and local ONNX Runtime CPU library".to_owned()),
+        )
+    };
+    let portrait = GradePackAvailability {
+        id: pack.id.clone(),
+        revision: pack.revision.clone(),
+        status,
+        bytes: pack.assets.iter().map(|asset| asset.bytes).sum(),
+        reason,
+    };
     if inference_disabled() {
-        return (Vec::new(), None);
+        return (Vec::new(), None, portrait);
     }
     let mut models = vec![CpuPoint::model(), CpuPointV2::model()];
+    if matches!(portrait.status, GradePackStatus::Installed) {
+        models.push(portrait_model());
+    }
     match Worker::from_env() {
         Ok(Some(worker)) => {
             models.push(worker.model().clone());
-            (models, None)
+            (models, None, portrait)
         }
-        Ok(None) => (models, None),
-        Err(error) => (models, Some(error)),
+        Ok(None) => (models, None, portrait),
+        Err(error) => (models, Some(error), portrait),
     }
 }
 
 enum Predictor {
     Cpu,
+    Portrait(PortraitInstallation),
     Sam(Worker),
 }
 
@@ -281,6 +329,17 @@ impl Predictor {
         }
         match model {
             CPU_MODEL_ID | CPU_V2_MODEL_ID => Ok(Self::Cpu),
+            PORTRAIT_MODEL_ID => PortraitInstallation::from_env()
+                .map(Self::Portrait)
+                .ok_or_else(|| {
+                    Error::new(
+                        "model_unavailable",
+                        "The requested portrait pack is not installed",
+                    )
+                    .field("model")
+                    .detail("model", model)
+                    .retryable(true)
+                }),
             MODEL_ID => Worker::from_env()?.map(Self::Sam).ok_or_else(|| {
                 Error::new(
                     "model_unavailable",
@@ -299,25 +358,42 @@ impl Predictor {
     }
 
     fn segment(
-        &self,
+        self,
         pool: &WorkerPool,
-        width: u32,
-        height: u32,
+        frame: &Frame,
+        pixel_digest: &str,
         rgb8: &[u8],
         prompt: &SegmentPrompt,
-    ) -> Result<Inference> {
-        match self {
-            Self::Cpu => prompt.infer_cpu(width, height, rgb8),
+    ) -> Result<(Vec<(Mask, Vec<u8>)>, Value)> {
+        let inference = match self {
+            Self::Cpu => prompt.infer_cpu(frame.width, frame.height, rgb8)?,
+            Self::Portrait(installation) => {
+                let inference = installation.open()?.infer(
+                    frame.width,
+                    frame.height,
+                    rgb8,
+                    prompt.positive_points[0],
+                )?;
+                return prompt.materialize_portrait(
+                    frame,
+                    pixel_digest,
+                    rgb8,
+                    inference,
+                    "onnxruntime-cpu",
+                );
+            }
             Self::Sam(worker) => pool.segment(
-                worker,
-                width,
-                height,
+                &worker,
+                frame.width,
+                frame.height,
                 rgb8,
                 &prompt.positive_points,
                 &prompt.negative_points,
                 prompt.seed,
-            ),
-        }
+            )?,
+        };
+        let (mask, metadata) = prompt.materialize(frame, pixel_digest, rgb8, &inference)?;
+        Ok((vec![(mask, inference.coverage)], metadata))
     }
 }
 

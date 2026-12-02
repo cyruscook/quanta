@@ -15,6 +15,7 @@ pub mod grade;
 mod grade_native;
 #[cfg(feature = "native")]
 mod neutral_patch;
+pub mod repair_candidate;
 mod requests;
 mod results;
 mod retouch;
@@ -26,6 +27,9 @@ mod review_wait;
 mod schedule;
 #[cfg(feature = "native")]
 mod segment;
+pub mod style;
+#[cfg(feature = "native")]
+mod style_native;
 #[cfg(feature = "native")]
 mod trace;
 
@@ -65,6 +69,7 @@ use portable::{
 pub struct Service {
     engine: Arc<evaluation::Engine>,
     inference: Arc<quanta_ml::WorkerPool>,
+    style_embeddings: Arc<style_native::EmbeddingCache>,
     cancellation: schedule::Cancellation,
     linked_source: Option<PathBuf>,
 }
@@ -79,6 +84,7 @@ impl Service {
         Self {
             engine: Arc::new(evaluation::Engine::new(false)),
             inference: Arc::default(),
+            style_embeddings: Arc::default(),
             linked_source: None,
             cancellation: schedule::Cancellation::default(),
         }
@@ -149,6 +155,7 @@ impl Service {
             Command::Mask => to_json(self.mask(parse(body)?)?),
             Command::Segment => to_json(self.segment(parse(body)?)?),
             Command::Grade => to_json(self.grade(parse(body)?)?),
+            Command::Style => to_json(self.style(parse(body)?)?),
             Command::Render => to_json(self.render(parse(body)?)?),
             Command::Measure => to_json(self.measure(parse(body)?)?),
             Command::NeutralPatch => to_json(self.neutral_patch(parse(body)?)?),
@@ -265,8 +272,8 @@ impl Service {
             }
             Err(error) => return Err(error),
         };
-        let (models, model_discovery_error) = segment::discover_models();
-        portable::describe(
+        let (models, model_discovery_error, portrait) = segment::discover_models();
+        let mut described = portable::describe(
             manifest,
             DescribeRequest {
                 document: store.root().to_path_buf(),
@@ -277,7 +284,9 @@ impl Service {
             models,
             model_discovery_error,
             quanta_io::codec_support(),
-        )
+        )?;
+        described.model_packs = vec![grade_native::grade_availability(), portrait];
+        Ok(described)
     }
 
     pub fn verify(&self, request: VerifyRequest) -> Result<VerifyResult> {
@@ -318,7 +327,7 @@ impl Service {
 
     pub fn describe(&self, request: DescribeRequest) -> Result<DescribeResult> {
         let (store, manifest) = Store::open_snapshot(&request.document)?;
-        let (models, model_discovery_error) = segment::discover_models();
+        let (models, model_discovery_error, portrait) = segment::discover_models();
         let mut described = portable::describe(
             manifest,
             DescribeRequest {
@@ -329,7 +338,11 @@ impl Service {
             model_discovery_error,
             quanta_io::codec_support(),
         )?;
-        described.model_packs = vec![grade_native::grade_availability()];
+        described.model_packs = vec![
+            grade_native::grade_availability(),
+            portrait,
+            style_native::style_availability(),
+        ];
         Ok(described)
     }
 

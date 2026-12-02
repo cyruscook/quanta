@@ -23,6 +23,7 @@ pub enum Command {
     Mask,
     Segment,
     Grade,
+    Style,
     Render,
     Measure,
     NeutralPatch,
@@ -41,7 +42,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Open,
         Self::Describe,
         Self::Discover,
@@ -49,6 +50,7 @@ impl Command {
         Self::Mask,
         Self::Segment,
         Self::Grade,
+        Self::Style,
         Self::Render,
         Self::Measure,
         Self::NeutralPatch,
@@ -75,6 +77,7 @@ impl Command {
             Self::Mask => "mask",
             Self::Segment => "segment",
             Self::Grade => "grade",
+            Self::Style => "style",
             Self::Render => "render",
             Self::Measure => "measure",
             Self::NeutralPatch => "neutral-patch",
@@ -115,6 +118,9 @@ impl Command {
             Self::Segment => "Run an installed segmentation model with explicit prompts.",
             Self::Grade => {
                 "Predict a color grade from a developed thumbnail and retain its LUT in an unsaved candidate."
+            }
+            Self::Style => {
+                "Stylize a developed photo using a reference image and retain native-scale pixels in a candidate."
             }
             Self::Render => "Render a named revision and return pixels as a preview artifact.",
             Self::Measure => "Measure capture, working, or output samples of a named revision.",
@@ -248,6 +254,7 @@ impl Command {
             Self::Mask => serialized_schema::<MaskResult>(),
             Self::Segment => serialized_schema::<SegmentResult>(),
             Self::Grade => serialized_schema::<crate::grade::GradeResult>(),
+            Self::Style => serialized_schema::<crate::style::StyleResult>(),
             Self::Render => serialized_schema::<RenderResult>(),
             Self::Measure => serialized_schema::<MeasureResult>(),
             Self::NeutralPatch => serialized_schema::<NeutralPatchResult>(),
@@ -273,6 +280,7 @@ impl Command {
             Self::Mask => schemars::schema_for!(MaskRequest),
             Self::Segment => schemars::schema_for!(SegmentRequest),
             Self::Grade => schemars::schema_for!(crate::grade::GradeRequest),
+            Self::Style => schemars::schema_for!(crate::style::StyleRequest),
             Self::Render => schemars::schema_for!(RenderRequest),
             Self::Measure => schemars::schema_for!(MeasureRequest),
             Self::NeutralPatch => schemars::schema_for!(NeutralPatchRequest),

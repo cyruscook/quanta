@@ -1,12 +1,18 @@
+#[cfg(target_arch = "wasm32")]
+#[rustfmt::skip]
+mod markesteijn_wasm;
+
+#[cfg(target_arch = "wasm32")]
+use markesteijn_wasm::XTransMarkesteijnDemosaic;
+#[cfg(not(target_arch = "wasm32"))]
+use rawler::imgop::sensor::xtrans::markesteijn::XTransMarkesteijnDemosaic;
+
 use quanta_core::QResult;
 use quanta_io::RawPlane;
 use rawler::{
     CFA,
     cfa::PlaneColor,
-    imgop::{
-        Dim2, Point, Rect,
-        sensor::{Demosaic, xtrans::markesteijn::XTransMarkesteijnDemosaic},
-    },
+    imgop::{Dim2, Point, Rect, sensor::Demosaic},
     pixarray::PixF32,
 };
 
@@ -24,7 +30,11 @@ pub(crate) fn scratch_bytes(width: u32, height: u32) -> u64 {
     let stripe = width * rows * (4 + 4 + 8 + 12);
     // Each worker can hold eight directions of RGB, Lab, gradients and voting maps.
     let tiles = width.div_ceil(30) * rows.div_ceil(30);
+    #[cfg(target_arch = "wasm32")]
+    let workers = 1;
+    #[cfg(not(target_arch = "wasm32"))]
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+    #[cfg(not(target_arch = "wasm32"))]
     let workers = std::env::var("RAYON_NUM_THREADS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())

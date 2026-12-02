@@ -44,17 +44,81 @@ pub fn composite_patch(
             if amount == 0.0 || pixel[3] == 0.0 {
                 continue;
             }
-            for (destination, &candidate) in pixel[..3].iter_mut().zip(rgb) {
-                *destination = if amount == 1.0 {
-                    candidate
-                } else {
-                    let original = f64::from(*destination);
-                    (original + (f64::from(candidate) - original) * amount) as f32
-                };
+            blend(pixel, *rgb, amount);
+        }
+    }
+    Ok(())
+}
+
+fn blend(pixel: &mut [f32; 4], rgb: [f32; 3], amount: f64) {
+    for (destination, candidate) in pixel[..3].iter_mut().zip(rgb) {
+        *destination = if amount == 1.0 {
+            candidate
+        } else {
+            let original = f64::from(*destination);
+            (original + (f64::from(candidate) - original) * amount) as f32
+        };
+    }
+}
+
+pub(crate) fn apply_retained(
+    patch: &quanta_core::RepairPatch<'_>,
+    frame: &mut [[f32; 4]],
+    width: u32,
+    height: u32,
+    strength: f32,
+) -> QResult<()> {
+    apply_retained_with_mask(patch, frame, width, height, strength, |_| 1.0)
+}
+
+pub(crate) fn apply_retained_with_mask(
+    patch: &quanta_core::RepairPatch<'_>,
+    frame: &mut [[f32; 4]],
+    width: u32,
+    height: u32,
+    strength: f32,
+    mask: impl Fn(usize) -> f32,
+) -> QResult<()> {
+    let region = patch.region;
+    if !region.fits(width, height) || frame.len() != pixel_count(width, height)? {
+        return Err(invalid("Repair patch exceeds the working source grid"));
+    }
+    let mut samples = patch.pixels();
+    for y in region.y..region.y + region.height {
+        let start = (y * width + region.x) as usize;
+        for (x, pixel) in frame[start..start + region.width as usize]
+            .iter_mut()
+            .enumerate()
+        {
+            let (rgb, coverage) = samples.next().expect("verified patch dimensions");
+            let amount = f64::from(coverage) * f64::from(strength) * f64::from(mask(start + x));
+            if amount != 0.0 && pixel[3] != 0.0 {
+                blend(pixel, rgb, amount);
             }
         }
     }
     Ok(())
+}
+
+pub(crate) fn load<'a>(
+    resources: &'a crate::MaskResources<'_>,
+    digest: &str,
+    node: &quanta_core::Node,
+) -> QResult<quanta_core::RepairPatch<'a>> {
+    let bytes = resources.rasters.repair_patch(digest).ok_or_else(|| {
+        Error::new("artifact_unavailable", "Retained repair patch is missing")
+            .detail("digest", digest)
+    })?;
+    if quanta_core::sha256(bytes) != digest {
+        return Err(Error::new(
+            "blob_digest_mismatch",
+            "Retained repair patch digest differs",
+        )
+        .field("params.patch")
+        .node(&node.id)
+        .detail("digest", digest));
+    }
+    quanta_core::RepairPatch::parse(bytes)
 }
 
 /// A fixed square of developed pixels centered on the target. Outside-frame

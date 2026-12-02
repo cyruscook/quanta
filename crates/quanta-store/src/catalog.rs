@@ -16,7 +16,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::{MAX_ROOT_BYTES, Manifest, Source, grade, invalid_manifest, is_digest, review};
+use crate::{
+    MAX_ROOT_BYTES, Manifest, Source, grade, invalid_manifest, is_digest, repair_patch, review,
+};
 #[cfg(feature = "native")]
 use crate::{Store, files};
 
@@ -111,6 +113,8 @@ struct Catalog {
     labels: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     grade_luts_v1: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    repair_patches_v1: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     review_index: BTreeMap<String, String>,
 }
@@ -295,6 +299,34 @@ pub(crate) fn read(
         budget.verified.insert(digest.clone());
         grade_luts.insert(digest, bytes.into());
     }
+    if catalog.repair_patches_v1.len() > repair_patch::MAX_PATCH_COUNT {
+        return Err(repair_patch::limit_exceeded());
+    }
+    let mut repair_patches = repair_patch::Patches::new();
+    let mut remaining = repair_patch::MAX_PATCH_STORAGE;
+    for (digest, length) in catalog.repair_patches_v1 {
+        if !is_digest(&digest)
+            || !(quanta_core::REPAIR_PATCH_HEADER as u64
+                ..=quanta_core::MAX_REPAIR_PATCH_BYTES as u64)
+                .contains(&length)
+        {
+            return Err(invalid_manifest("Invalid repair patch descriptor", path));
+        }
+        remaining = remaining
+            .checked_sub(length)
+            .ok_or_else(repair_patch::limit_exceeded)?;
+        budget.charge(length, path)?;
+        let bytes = read_object_bytes(&digest, length)?;
+        if bytes.len() as u64 != length || sha256(&bytes) != digest {
+            return Err(invalid_manifest(
+                "Repair patch object differs from its descriptor",
+                path,
+            ));
+        }
+        quanta_core::RepairPatch::parse(&bytes)?;
+        budget.verified.insert(digest.clone());
+        repair_patches.insert(digest, bytes.into());
+    }
     let manifest = Manifest {
         version: CAS_MANIFEST_VERSION,
         project_id: root.project_id,
@@ -307,6 +339,7 @@ pub(crate) fn read(
         frame_settings,
         inferences,
         grade_luts,
+        repair_patches,
         reviews,
     };
     validate(&manifest, path)?;
@@ -358,6 +391,11 @@ pub(crate) fn write(
         idempotency_index: BTreeMap::new(),
         labels: BTreeMap::new(),
         grade_luts_v1: manifest.grade_luts.keys().cloned().collect(),
+        repair_patches_v1: manifest
+            .repair_patches
+            .iter()
+            .map(|(digest, bytes)| (digest.clone(), bytes.len() as u64))
+            .collect(),
         review_index: BTreeMap::new(),
     };
     for (id, revision) in &manifest.revisions {
@@ -441,6 +479,9 @@ pub(crate) fn write(
         catalog.review_index.insert(id.clone(), digest);
     }
     for (digest, bytes) in &manifest.grade_luts {
+        budget.write(digest, bytes, path, write_object)?;
+    }
+    for (digest, bytes) in &manifest.repair_patches {
         budget.write(digest, bytes, path, write_object)?;
     }
     let root = Root {
@@ -579,6 +620,16 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
     if manifest.grade_luts.len() > grade::MAX_GRADE_LUTS {
         return Err(grade::limit_exceeded());
     }
+    if manifest.repair_patches.len() > repair_patch::MAX_PATCH_COUNT
+        || manifest
+            .repair_patches
+            .values()
+            .map(|bytes| bytes.len() as u64)
+            .sum::<u64>()
+            > repair_patch::MAX_PATCH_STORAGE
+    {
+        return Err(repair_patch::limit_exceeded());
+    }
     let source = &manifest.source.identity;
     let interpretation = &source.interpretation;
     if interpretation.width == 0
@@ -614,6 +665,22 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
             return Err(invalid("Invalid revision identity or source"));
         }
         for node in &revision.recipe.operations {
+            if let Some(digest) = quanta_core::repair_patch_digest(node) {
+                manifest.validate_repair_patch(&revision.recipe, node, digest)?;
+                if !revision.recipe.dependencies.contains(digest) {
+                    return Err(invalid("Repair recipe is missing its patch dependency"));
+                }
+            }
+            if node.kind == "reference_style" {
+                manifest.validate_style_patches(&revision.recipe, node)?;
+                if !quanta_core::style_patch_digests(node)
+                    .all(|digest| revision.recipe.dependencies.contains(digest))
+                {
+                    return Err(invalid(
+                        "Style recipe is missing a retained patch dependency",
+                    ));
+                }
+            }
             if let Some(digest) = quanta_core::adaptive_grade_lut(node) {
                 if manifest.grade_lut(digest).is_none() {
                     return Err(grade::lut_missing(digest).node(&node.id));

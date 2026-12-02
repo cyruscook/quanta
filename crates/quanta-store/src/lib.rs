@@ -27,6 +27,7 @@ mod catalog;
 mod files;
 mod grade;
 pub mod portable;
+mod repair_patch;
 mod review;
 #[cfg(feature = "native")]
 mod snapshot;
@@ -60,6 +61,8 @@ pub struct Manifest {
     pub inferences: BTreeMap<String, InferenceRecord>,
     #[serde(skip)]
     pub(crate) grade_luts: grade::Luts,
+    #[serde(skip)]
+    pub(crate) repair_patches: repair_patch::Patches,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reviews: BTreeMap<String, Review>,
 }
@@ -114,6 +117,7 @@ impl Manifest {
             frame_settings: BTreeMap::new(),
             inferences: BTreeMap::new(),
             grade_luts: Default::default(),
+            repair_patches: Default::default(),
             reviews: BTreeMap::new(),
         })
     }
@@ -217,6 +221,16 @@ impl Manifest {
             }
             dependencies.pins.insert(digest.into());
         }
+        if let Some(digest) = quanta_core::repair_patch_digest(node) {
+            self.validate_repair_patch(recipe, node, digest)?;
+            dependencies.pins.insert(digest.into());
+        }
+        if node.kind == "reference_style" {
+            self.validate_style_patches(recipe, node)?;
+            dependencies
+                .pins
+                .extend(quanta_core::style_patch_digests(node).map(str::to_owned));
+        }
         for (field, mask) in operation_mask_references(node) {
             self.add_mask_dependencies(recipe, mask, &mut dependencies)
                 .map_err(|error| error.field(field).node(&node.id))?;
@@ -230,6 +244,40 @@ impl Manifest {
             dependencies.revisions.insert(id.into());
         }
         Ok(dependencies)
+    }
+
+    fn validate_style_patches(&self, recipe: &Recipe, node: &Node) -> Result<()> {
+        quanta_core::validate_style_patches(recipe, node, |digest| {
+            let bytes = self.repair_patch(digest).ok_or_else(|| {
+                repair_patch::patch_missing(digest)
+                    .field("params.patches")
+                    .node(&node.id)
+            })?;
+            quanta_core::RepairPatch::parse(bytes)
+        })
+    }
+
+    fn validate_repair_patch(&self, recipe: &Recipe, node: &Node, digest: &str) -> Result<()> {
+        let bytes = self
+            .repair_patch(digest)
+            .ok_or_else(|| repair_patch::patch_missing(digest).node(&node.id))?;
+        let patch = quanta_core::RepairPatch::parse(bytes)?;
+        let source = &recipe.source.interpretation;
+        if !patch.region.fits(source.width, source.height) {
+            return Err(
+                Error::new("invalid_artifact", "Repair patch exceeds the source grid")
+                    .node(&node.id),
+            );
+        }
+        if patch.input_key != quanta_core::repair_input_key(recipe, Some(&node.id))? {
+            return Err(Error::new(
+                "stale_repair_patch",
+                "Upstream pixels changed; regenerate this repair candidate",
+            )
+            .field("params.patch")
+            .node(&node.id));
+        }
+        Ok(())
     }
 
     fn retained_dependency(&self, recipe: &Recipe, id: &str, field: &str) -> Result<&Revision> {

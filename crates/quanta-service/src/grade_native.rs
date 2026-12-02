@@ -23,17 +23,17 @@ fn pack_manifest() -> &'static ModelPackManifest {
     &PACK
 }
 
-struct Installation {
-    pack_directory: PathBuf,
-    runtime: PathBuf,
+pub(crate) struct Installation {
+    pub(crate) pack_directory: PathBuf,
+    pub(crate) runtime: PathBuf,
 }
 
 impl Installation {
-    fn resolve() -> Result<Self> {
+    pub(crate) fn resolve(pack: &ModelPackManifest) -> Result<Self> {
         let unavailable = |message| {
             Error::new("model_unavailable", message)
                 .field("model")
-                .detail("model", grade::PACK_ID)
+                .detail("model", pack.id.as_str())
                 .retryable(true)
         };
         if inference_disabled() {
@@ -51,7 +51,7 @@ impl Installation {
                 unavailable("Set QUANTA_ONNXRUNTIME_LIBRARY to the local ONNX Runtime library")
             })?;
         Ok(Self {
-            pack_directory: directory.join(grade::PACK_ID).join(grade::PACK_REVISION),
+            pack_directory: directory.join(&pack.id).join(&pack.revision),
             runtime,
         })
     }
@@ -74,8 +74,11 @@ impl Installation {
 }
 
 pub(crate) fn grade_availability() -> GradePackAvailability {
-    let pack = pack_manifest();
-    let availability = Installation::resolve()
+    pack_availability(pack_manifest())
+}
+
+pub(crate) fn pack_availability(pack: &ModelPackManifest) -> GradePackAvailability {
+    let availability = Installation::resolve(pack)
         .and_then(|installation| load_pack_files(pack, &installation.pack_directory));
     let (status, reason) = match availability {
         Ok(_) => (GradePackStatus::Installed, None),
@@ -101,7 +104,7 @@ impl Service {
             return Ok(cached);
         }
         grade::validate_request(&manifest, &request)?;
-        let installation = Installation::resolve()?;
+        let installation = Installation::resolve(pack_manifest())?;
         let spec = grade::thumbnail_spec();
         let rendered = {
             let evaluation = self.evaluation_for(

@@ -6,7 +6,8 @@ rust-version.workspace = true
 
 [features]
 default = ["native"]
-native = ["quanta-io/native", "dep:rawler"]
+camera = ["quanta-io/camera", "dep:rawler"]
+native = ["quanta-io/native", "camera"]
 
 [dependencies]
 quanta-core = { path = "../quanta-core" }

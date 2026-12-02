@@ -17,10 +17,11 @@ mod remove;
 mod repair;
 pub mod restoration;
 mod selection;
+mod style_tiles;
 mod styled_rgb;
 mod tone_equalizer;
 mod view;
-#[cfg(feature = "native")]
+#[cfg(feature = "camera")]
 mod xtrans;
 
 use std::{
@@ -62,12 +63,14 @@ pub use raw_highlight::scratch_bytes as raw_highlight_scratch_bytes;
 pub use relative_depth::{DepthRange, RelativeDepth};
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 pub use repair::REPAIR_SCRATCH_BYTES_PER_PIXEL;
+pub use restoration::{DenoiseTile, RepairWindow, artifact_bytes, composite_patch, denoise_tiles};
 pub use selection::SELECTION_SCRATCH_BYTES_PER_PIXEL;
+pub use style_tiles::{STYLE_TILE_EDGE, STYLE_TILE_STRIDE, StyleTiles};
 pub use styled_rgb::StyledRgb;
 pub use tone_equalizer::TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL;
 pub use view::FilmicRgbSettings;
 
-#[cfg(feature = "native")]
+#[cfg(feature = "camera")]
 pub fn xtrans_scratch_bytes(width: u32, height: u32) -> u64 {
     xtrans::scratch_bytes(width, height)
 }
@@ -1071,6 +1074,28 @@ impl<'a> Pipeline<'a> {
                 evaluator.coverage(mask, pixel_center(index, width))
             })
         };
+        if let Some(digest) = quanta_core::repair_patch_digest(node) {
+            let patch = restoration::load(&self.resources, digest, node)?;
+            return restoration::apply_retained(
+                &patch,
+                pixels,
+                width,
+                height,
+                number(node, "strength")? as f32,
+            )
+            .map_err(|error| error.node(&node.id));
+        }
+        if node.kind == "reference_style" {
+            let strength = number(node, "strength")? as f32;
+            for digest in quanta_core::style_patch_digests(node) {
+                let patch = restoration::load(&self.resources, digest, node)?;
+                restoration::apply_retained_with_mask(
+                    &patch, pixels, width, height, strength, coverage,
+                )
+                .map_err(|error| error.node(&node.id))?;
+            }
+            return Ok(());
+        }
         if let Some(digest) = quanta_core::adaptive_grade_lut(node) {
             let bytes = adaptive_lut::load(&self.resources, digest, node)?;
             let lut = AdaptiveLut::from_bytes(quanta_core::ADAPTIVE_GRADE_LUT_DIMENSION, bytes)?;

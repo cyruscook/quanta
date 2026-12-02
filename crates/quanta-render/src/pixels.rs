@@ -357,9 +357,9 @@ fn raw_working_pixels(plane: &RawPlane, recipe: &Recipe) -> QResult<Vec<[f32; 4]
             .node(&node.id));
         }
         (RawLayout::XTrans(pattern), None) => {
-            #[cfg(feature = "native")]
+            #[cfg(feature = "camera")]
             crate::xtrans::develop(plane, pattern, &mut output, camera_to_output)?;
-            #[cfg(not(feature = "native"))]
+            #[cfg(not(feature = "camera"))]
             {
                 let _ = pattern;
                 return Err(invalid_source(

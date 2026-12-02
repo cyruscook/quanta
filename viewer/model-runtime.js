@@ -5,6 +5,7 @@ let runtimePromise;
 let session;
 let activeKey;
 let idleTimer;
+let inferenceQueue = Promise.resolve();
 
 function absolute(path) {
   return new URL(`./models/${path}`, import.meta.url).href;
@@ -33,7 +34,13 @@ async function releaseSession() {
   if (stale) await stale.release();
 }
 
-export async function inferGraph({ model, graph, feeds, outputs }) {
+export function inferGraph(request) {
+  const result = inferenceQueue.then(() => runGraph(request));
+  inferenceQueue = result.catch(() => {});
+  return result;
+}
+
+async function runGraph({ model, graph, feeds, outputs }) {
   const key = `${model}/${graph}`;
   clearTimeout(idleTimer);
   try {

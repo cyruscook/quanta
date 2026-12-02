@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "id": "quanta-ffdnet-color",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "deepinv/FFDNet ffdnet_color.pth",
+    "revision": "bdea5b3a7f232f80a9292fda4009693edf30e27a",
+    "license": "MIT",
+    "license_url": "https://huggingface.co/deepinv/FFDNet/blob/bdea5b3a7f232f80a9292fda4009693edf30e27a/LICENSE.txt"
+  },
+  "assets": [
+    {
+      "name": "ffdnet.onnx",
+      "kind": "onnx",
+      "bytes": 3410479,
+      "sha256": "5ca116bff02f57a029861e70b5bf766088e3af4b5fd69f91abe24606c74c542f",
+      "url": null
+    }
+  ],
+  "input": {
+    "name": "phases_and_noise",
+    "dtype": "float32",
+    "layout": "NCHW",
+    "shape": [
+      1,
+      13,
+      "height",
+      "width"
+    ]
+  },
+  "output": {
+    "name": "denoised_phases",
+    "dtype": "float32",
+    "layout": "NCHW",
+    "shape": [
+      1,
+      12,
+      "height",
+      "width"
+    ]
+  },
+  "preprocessing": {
+    "frame": "Native-scale developed oriented SDR sRGB",
+    "range": [
+      0,
+      1
+    ],
+    "sigma": "One noise estimate in 8-bit sRGB code values divided by 255",
+    "phases": "Channels ordered R then G then B, each in row-major 2x2 phase order",
+    "edge": "Repeat the last row or column when the grid is odd. The graph uses zero convolution padding at the true image edge.",
+    "tile": "Even aligned 256-pixel cores and 24-pixel input halos. Remove the halos from each output before assembly.",
+    "blend": "Convert denoised RGB to linear sRGB, then blend strength there. Preserve upstream alpha."
+  },
+  "runtime": {
+    "native": "ONNX Runtime CPU",
+    "browser": "ONNX Runtime Web WASM",
+    "threads": 1,
+    "opset": 17,
+    "operators": [
+      "Conv",
+      "Relu"
+    ],
+    "conversion": {
+      "sha256": "c831d4ca905638a2e3fd3a829a8df636def340052bdd542cb503c76d5df37a16",
+      "source_url": "https://huggingface.co/deepinv/FFDNet/resolve/bdea5b3a7f232f80a9292fda4009693edf30e27a/ffdnet_color.pth"
+    },
+    "working_set_basis": "Unqualified conservative tile estimate. Full-frame source and authoritative replay artifacts are counted separately."
+  },
+  "limits": {
+    "max_input_width": 304,
+    "max_input_height": 304,
+    "working_set_bytes": 134217728
+  }
+}

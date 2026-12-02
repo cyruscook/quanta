@@ -182,6 +182,14 @@ pub fn decode_limited(
     decode_raster(bytes, plane, interpretation, max_pixels)
 }
 
+/// A verified RAF active-area crop may leave sensor margins in the decoder buffer.
+#[cfg(feature = "camera")]
+pub fn cropped_raf_sensor_pixel_limit(active_pixel_limit: u64) -> u64 {
+    active_pixel_limit
+        .saturating_add(1_000_000)
+        .min(MAX_IMAGE_PIXELS)
+}
+
 /// Decode JPEG or PNG using the native source interpretation and a caller-supplied pixel limit.
 /// The limit is checked against the encoded dimensions before allocating decoded pixels.
 pub fn decode_raster(

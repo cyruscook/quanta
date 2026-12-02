@@ -37,7 +37,7 @@
 
   <input id="snapshot-input" type="file" webkitdirectory multiple hidden>
   <input id="linked-source-input" type="file" hidden>
-  <input id="new-project-input" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,image/jpeg,image/png,image/tiff" hidden>
+  <input id="new-project-input" type="file" accept=".jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,.raf,image/jpeg,image/png,image/tiff" hidden>
   <input id="archive-input" type="file" accept=".zip,application/zip" hidden>
   <input id="model-input" type="file" multiple accept=".json,.onnx" hidden>
 
@@ -360,7 +360,21 @@
       <form method="dialog"><button type="submit">Close</button></form>
     </header>
     <div class="remove-tools">
-      <label>Click mode <select id="selection-mode">
+      <label id="selection-model-label" hidden>Selection model <select id="selection-model">
+        <option value="cpu-point-v2">Point selection</option>
+        <option value="mediapipe-portrait">Portrait regions</option>
+      </select></label>
+      <label id="selection-region-label" hidden>Region <select id="selection-region">
+        <option value="face-skin">Face skin</option>
+        <option value="person">Person</option>
+        <option value="hair">Hair</option>
+        <option value="body-skin">Body skin</option>
+        <option value="clothing">Clothing</option>
+        <option value="left-eye">Left eye</option>
+        <option value="right-eye">Right eye</option>
+        <option value="lips">Lips</option>
+      </select></label>
+      <label id="selection-mode-label">Click mode <select id="selection-mode">
         <option value="include">Include</option>
         <option value="exclude">Exclude</option>
       </select></label>

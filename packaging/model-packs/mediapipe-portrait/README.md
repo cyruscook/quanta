@@ -78,7 +78,23 @@ agreed with native within **1.51e-5** absolute error. The browser measurement
 covered graph execution, with face association and coverage assembly measured
 in the native probe.
 
-The review outputs are development samples. Release qualification still needs
-production command and worker integration, annotated portraits across the
-specified lighting, pose and occlusion conditions, full-resolution halo review,
-and repeatable measurements on the required consumer hardware.
+The product path uses `segment` with model `mediapipe-portrait` and a single
+display-frame point. The receipt names the available masks and explicitly
+associates the selected face. A frame supports up to 4 Mi pixels and 4096
+pixels per edge. The pack reports a person when a face is detected or at
+least 2% of the segmentation grid supports a person class at 0.55 confidence
+or higher. The latter check suppresses weak segmentation responses from
+isolated objects on no-person frames.
+
+On the pinned two-face image, the native CLI selected the left face and
+stdio MCP selected the right with the same frame. Applying the retained
+left-face raster, saving, reopening and exporting with inference disabled
+changed **25,041** pixels. Every RGB pixel in the second person's half,
+the high-confidence clothing region, and the zero-coverage region was
+preserved. `verify` confirmed all 12 distinct mask objects reachable across
+the two receipts.
+
+Release qualification still needs broader independent portrait labels across
+the specified lighting, pose and occlusion conditions and measurements on the
+required consumer hardware. The existing person fixture misses its original
+point-selection threshold. [Native product probe](qualify-native.py)

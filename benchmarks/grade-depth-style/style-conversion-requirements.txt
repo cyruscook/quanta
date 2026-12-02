@@ -1,0 +1,7 @@
+# Use a separate Python 3.12 environment for conversion.
+tensorflow-cpu==2.19.1
+tf2onnx==1.16.1
+onnx==1.17.0
+numpy==1.26.4
+ml-dtypes==0.5.1
+protobuf==3.20.3

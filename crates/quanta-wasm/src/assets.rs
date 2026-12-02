@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quanta_core::{
     ADAPTIVE_GRADE_LUT_BYTES, Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe,
-    ResolvedPlan, Revision, adaptive_grade_lut, operation_masks, retouch_sample_revision,
+    ResolvedPlan, Revision, adaptive_grade_lut, operation_masks, repair_patch_digest,
+    retouch_sample_revision,
 };
 use quanta_render::{
     REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, REPAIR_SCRATCH_BYTES_PER_PIXEL,
@@ -25,6 +26,8 @@ pub(super) struct Manifest {
     pub revisions: BTreeMap<String, Revision>,
     #[serde(default)]
     pub masks: BTreeMap<String, Mask>,
+    #[serde(default)]
+    repair_patches_v1: BTreeMap<String, u64>,
     #[serde(default)]
     frames: BTreeMap<String, Frame>,
 }
@@ -68,6 +71,7 @@ pub(super) struct Dependencies<'a> {
     fingerprint: String,
     profile_digests: Vec<&'a str>,
     resident_source_bytes: u64,
+    development_scratch_bytes: u64,
     pub recipes: BTreeMap<String, Recipe>,
     pub rasters: BTreeMap<String, u64>,
     mask_pins: BTreeMap<String, MaskPins>,
@@ -93,12 +97,14 @@ impl<'a> Dependencies<'a> {
         manifest: &'a Manifest,
         profile_digests: Vec<&'a str>,
         resident_source_bytes: u64,
+        development_scratch_bytes: u64,
     ) -> Self {
         Self {
             manifest,
             fingerprint: manifest.source.identity.fingerprint(),
             profile_digests,
             resident_source_bytes,
+            development_scratch_bytes,
             recipes: BTreeMap::new(),
             rasters: BTreeMap::new(),
             mask_pins: BTreeMap::new(),
@@ -132,6 +138,28 @@ impl<'a> Dependencies<'a> {
             require_pin(recipe, id, profile)?;
         }
         for node in &recipe.operations {
+            if let Some(digest) = repair_patch_digest(node) {
+                let length = self
+                    .manifest
+                    .repair_patches_v1
+                    .get(digest)
+                    .copied()
+                    .filter(|length| {
+                        (quanta_core::REPAIR_PATCH_HEADER as u64
+                            ..=quanta_core::MAX_REPAIR_PATCH_BYTES as u64)
+                            .contains(length)
+                    })
+                    .ok_or_else(|| {
+                        Error::new(
+                            "artifact_unavailable",
+                            "Retained repair patch descriptor is missing",
+                        )
+                        .node(&node.id)
+                        .field("params.patch")
+                    })?;
+                require_pin(recipe, id, digest).map_err(|error| error.node(&node.id))?;
+                self.rasters.insert(digest.to_owned(), length);
+            }
             if let Some(digest) = adaptive_grade_lut(node) {
                 if !valid_digest(digest) {
                     return Err(Error::new("invalid_digest", "Invalid grade LUT digest")
@@ -351,7 +379,7 @@ impl<'a> Dependencies<'a> {
                 + selection_scratch
         };
         let output_peak = (source_pixels * 16 + output_pixels * 16).max(output_pixels * 48);
-        let render_peak = geometry_peak.max(develop_peak);
+        let render_peak = geometry_peak.max(develop_peak + self.development_scratch_bytes);
         let estimate = resident + render_peak.max(output_peak) + display_bytes;
         // The larger download budget is for the 8-bit JPEG/PNG delivery buffers.
         // Replay scratch and output sharpening stay on the preview budget.

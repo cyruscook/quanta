@@ -210,6 +210,12 @@ async function browserCommand({ command, requestJson, root, objects, projectId, 
     const output = new DataView(bytes.buffer);
     lut.data.forEach((value, index) => output.setFloat32(index * 4, value, true));
     reply = bindings.publishBrowserGrade(requestJson, root, objects, observation, bytes, 'onnxruntime-web-wasm-1.23.2');
+  } else if (command === 'segment' && JSON.parse(requestJson).model === 'mediapipe-portrait') {
+    renderer.setDisplayResidentBytes(displayResidentBytes);
+    const { portraitCommand } = await import('./portrait.js');
+    const result = await portraitCommand(renderer, requestJson, root, objects);
+    if (result.previous) return { result: result.previous };
+    reply = result.reply;
   } else if (command === 'render' || command === 'segment') {
     renderer.setDisplayResidentBytes(displayResidentBytes);
     reply = renderer.browserRenderCommand(command, requestJson, root, objects);
@@ -218,7 +224,7 @@ async function browserCommand({ command, requestJson, root, objects, projectId, 
   }
   try {
     const result = JSON.parse(reply.metadata);
-    if (result.coverage_digest) result.bytes = reply.takeBytes();
+    if (result.coverage_digest || result.raster_files) result.bytes = reply.takeBytes();
     if (result.result.pixels) result.pixelBytes = reply.takePixels();
     if (result.result.preview) result.previewBytes = reply.takePreview();
     return result;

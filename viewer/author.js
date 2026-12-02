@@ -5,6 +5,7 @@ import { modelPackStatus } from './model-packs.js';
 const COMMAND_VERSION = 3;
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_PENDING = 16;
+const SHA256 = /^[0-9a-f]{64}$/;
 const commands = new Set(['open', 'describe', 'discover', 'render', 'segment', 'grade', 'apply', 'save', 'export', 'backup']);
 const exportFields = new Set([
   'document', 'revision', 'destination', 'profile', 'quality', 'format', 'bit_depth', 'jpeg_quality',
@@ -138,12 +139,20 @@ export function createAuthoring({ storage, renderer, enabled }) {
     }
     const options = { project: command === 'discover' && request.document == null ? null : project, signal };
     for (let attempt = 0; ; attempt++) {
-      const { result, publication, coverage_digest: digest, bytes, pixelBytes, previewBytes } =
+      const { result, publication, coverage_digest: digest, raster_files: rasters, bytes, pixelBytes, previewBytes } =
         await renderer.browserCommand(command, request, options);
       try {
         if (publication) {
-          await storage.commitManaged(project.name, publication, { project: options.project, signal,
-            coverage: digest == null ? null : { digest, bytes } });
+          let offset = 0;
+          const coverage = digest == null ? Object.entries(rasters ?? {}).map(([id, length]) => {
+            requireCommand(SHA256.test(id) && Number.isSafeInteger(length) && length > 0
+              && bytes && offset + length <= bytes.byteLength, 'invalid_mask_data', 'The prepared mask coverage is invalid.');
+            const item = { digest: id, bytes: bytes.subarray(offset, offset + length) };
+            offset += length;
+            return item;
+          }) : [{ digest, bytes }];
+          requireCommand(!rasters || offset === bytes?.byteLength, 'invalid_mask_data', 'The prepared mask coverage is truncated.');
+          await storage.commitManaged(project.name, publication, { project: options.project, signal, coverage });
         }
         if (command === 'describe') await reportModelPacks(result);
         const artifacts = {};

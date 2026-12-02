@@ -1,0 +1,53 @@
+{
+  "jetty_scratch": {
+    "orientation_mean": {
+      "mae": 4.7558,
+      "gradient_rms_ratio": 0.7849,
+      "method": "orientation_mean"
+    }
+  },
+  "rock_scratch": {
+    "orientation_mean": {
+      "mae": 23.6506,
+      "gradient_rms_ratio": 0.7163,
+      "method": "orientation_mean"
+    },
+    "context_144": {
+      "mae": 31.3377,
+      "gradient_rms_ratio": 0.6269,
+      "method": "context_144"
+    },
+    "context_160": {
+      "mae": 30.4006,
+      "gradient_rms_ratio": 0.5847,
+      "method": "context_160"
+    },
+    "context_192": {
+      "mae": 30.5614,
+      "gradient_rms_ratio": 0.7084,
+      "method": "context_192"
+    }
+  },
+  "knit_scratch": {
+    "orientation_mean": {
+      "mae": 8.9648,
+      "gradient_rms_ratio": 0.798,
+      "method": "orientation_mean"
+    },
+    "context_144": {
+      "mae": 29.9931,
+      "gradient_rms_ratio": 1.0098,
+      "method": "context_144"
+    },
+    "context_160": {
+      "mae": 27.2749,
+      "gradient_rms_ratio": 1.0141,
+      "method": "context_160"
+    },
+    "context_192": {
+      "mae": 22.9579,
+      "gradient_rms_ratio": 1.0788,
+      "method": "context_192"
+    }
+  }
+}

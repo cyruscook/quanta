@@ -17,6 +17,10 @@ pub struct MaskResources<'a> {
 pub trait RasterSource: Sync {
     fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>>;
 
+    fn repair_patch(&self, _digest: &str) -> Option<&[u8]> {
+        None
+    }
+
     fn adaptive_grade_lut(&self, _digest: &str) -> Option<&[u8]> {
         None
     }

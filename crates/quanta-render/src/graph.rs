@@ -162,6 +162,23 @@ impl<'a> Compiler<'a> {
                 inputs.push(input(&field, &mask));
                 immutable_pins.remove(id);
             }
+            if let Some(digest) = quanta_core::repair_patch_digest(node) {
+                let patch = crate::restoration::load(&self.resources, digest, node)?;
+                if patch.input_key != quanta_core::repair_input_key(&plan.recipe, Some(&node.id))? {
+                    return Err(Error::new(
+                        "stale_repair_patch",
+                        "Upstream pixels changed; regenerate this repair candidate",
+                    )
+                    .field("params.patch")
+                    .node(&node.id));
+                }
+            }
+            if node.kind == "reference_style" {
+                quanta_core::validate_style_patches(&plan.recipe, node, |digest| {
+                    crate::restoration::load(&self.resources, digest, node)
+                        .map_err(|error| error.field("params.patches"))
+                })?;
+            }
             if let Some(digest) = quanta_core::adaptive_grade_lut(node) {
                 let bytes = crate::adaptive_lut::load(&self.resources, digest, node)?;
                 quanta_core::validate_adaptive_grade_lut(bytes)?;
@@ -193,7 +210,7 @@ impl<'a> Compiler<'a> {
                 parameters.remove(field);
             }
             let kernel = match (*stage, node.kind.as_str()) {
-                (_, "remove") => KernelClass::Nonlocal,
+                (_, "remove" | "generative_repair" | "reference_style") => KernelClass::Nonlocal,
                 (Stage::Detail, _) | (_, "tone_equalizer") => KernelClass::Neighborhood,
                 _ => KernelClass::Pointwise,
             };

@@ -12,6 +12,8 @@ const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_ASSET_BYTES = 24_000_000;
 const GRADE_LUT_BYTES = 33 * 33 * 33 * 3 * 4;
+const MAX_REPAIR_PATCH_BYTES = 80 + 512 * 512 * 16;
+const MAX_REPAIR_PATCH_STORAGE = 32 * 1024 * 1024;
 const MAX_PREVIEW_RECEIPT_BYTES = 4096;
 const MAX_PREVIEW_EDGE = 4096;
 const MAX_PREVIEW_PIXELS = 4_000_000;
@@ -339,13 +341,19 @@ async function portableManifest(files, root) {
   const gradeLuts = catalog.grade_luts_v1 ?? [];
   requireManifest(Array.isArray(gradeLuts) && gradeLuts.length <= 128 && gradeLuts.every(digest)
     && new Set(gradeLuts).size === gradeLuts.length, 'Invalid grade LUT index.');
-  const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings, reviews };
+  const repairPatches = catalog.repair_patches_v1 ?? {};
+  requireManifest(object(repairPatches) && Object.keys(repairPatches).length <= 4096
+    && Object.entries(repairPatches).every(([id, bytes]) => digest(id)
+    && Number.isSafeInteger(bytes) && bytes >= 80 && bytes <= MAX_REPAIR_PATCH_BYTES)
+    && Object.values(repairPatches).reduce((sum, bytes) => sum + bytes, 0) <= MAX_REPAIR_PATCH_STORAGE,
+  'Invalid retained repair patch index.');
+  const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings, reviews, repair_patches_v1: repairPatches };
   const manifest = validateManifest({ ...fields, revisions });
   const manifestText = `${JSON.stringify(fields).slice(0, -1)},"revisions":{${revisionText.join(',')}}}`;
   if (new TextEncoder().encode(manifestText).byteLength > MAX_MANIFEST_BYTES) {
     fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');
   }
-  return { manifest, manifestText, storage, objects, gradeLuts };
+  return { manifest, manifestText, storage, objects, gradeLuts, repairPatches };
 }
 
 async function readSourceFile(file, expected) {
@@ -654,6 +662,14 @@ async function snapshotEntries(files, record, source) {
     await verifyFile(file, id, 'blob_digest_mismatch', `Grade LUT ${id} is damaged.`);
     entries.set(path, file);
   }
+  for (const [id, length] of Object.entries(record.repairPatches)) {
+    const path = objectPath(id);
+    const file = await files.get(path);
+    if (!file) fail('blob_missing', `Repair patch ${id} is missing.`);
+    if (file.size !== length) fail('invalid_artifact', 'The repair patch has an invalid byte count.');
+    await verifyFile(file, id, 'blob_digest_mismatch', `Repair patch ${id} is damaged.`);
+    entries.set(path, file);
+  }
   return entries;
 }
 
@@ -839,7 +855,7 @@ export class ProjectStorage {
           key: same ? previous.key : `project-${++nextProjectKey}`,
           mode: files.mode,
           name: files.name,
-          publication: { root: raw, objects: record.objects, gradeLuts: record.gradeLuts },
+          publication: { root: raw, objects: record.objects, gradeLuts: record.gradeLuts, repairPatches: record.repairPatches },
           manifest,
           manifestText,
           readerScope: files === this.#files ? previous?.readerScope : Symbol(),
@@ -953,7 +969,7 @@ export class ProjectStorage {
     if (project && (this.#project?.key !== project.key || project.mode !== 'managed')) {
       fail('document_changed', 'The editable project is no longer open.');
     }
-    const { root, objects, grade_luts: gradeLuts = {} } = publication;
+    const { root, objects, grade_luts: gradeLuts = {}, repair_patches: repairPatches = {} } = publication;
     const current = project ? JSON.parse(project.publication.root) : null;
     const parsed = parseJson(root, 'invalid_manifest', 'The project manifest');
     requireManifest(parsed.generation === (current?.generation ?? 0) + 1
@@ -970,11 +986,11 @@ export class ProjectStorage {
       await readSourceFile(source, sourceId);
       staged.set(objectPath(sourceId), source);
     } else if (!current) fail('source_unavailable', 'The new project must include the original photograph.');
-    if (coverage) {
-      const raster = Object.values(record.manifest.masks).find(({ kind }) => kind.type === 'raster' && kind.digest === coverage.digest);
-      requireManifest(raster && coverage.bytes.byteLength === raster.kind.width * raster.kind.height, 'Invalid staged coverage.');
-      if (await sha256(coverage.bytes) !== coverage.digest) fail('blob_digest_mismatch', 'The new raster coverage is damaged.');
-      staged.set(objectPath(coverage.digest), new Blob([coverage.bytes]));
+    for (const item of Array.isArray(coverage) ? coverage : coverage ? [coverage] : []) {
+      const raster = Object.values(record.manifest.masks).find(({ kind }) => kind.type === 'raster' && kind.digest === item.digest);
+      requireManifest(raster && item.bytes.byteLength === raster.kind.width * raster.kind.height, 'Invalid staged coverage.');
+      if (await sha256(item.bytes) !== item.digest) fail('blob_digest_mismatch', 'The new raster coverage is damaged.');
+      staged.set(objectPath(item.digest), new Blob([item.bytes]));
     }
     for (const id of record.gradeLuts) {
       if (project?.publication.gradeLuts.includes(id)) continue;
@@ -983,6 +999,15 @@ export class ProjectStorage {
         'The staged grade LUT is missing or truncated.');
       const bytes = Uint8Array.fromBase64?.(encoded) ?? Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
       requireManifest(bytes.byteLength === GRADE_LUT_BYTES && await sha256(bytes) === id, 'The staged grade LUT is damaged.');
+      staged.set(objectPath(id), new Blob([bytes]));
+    }
+    for (const [id, length] of Object.entries(record.repairPatches)) {
+      if (project?.publication.repairPatches?.[id] === length) continue;
+      const encoded = repairPatches[id];
+      requireManifest(typeof encoded === 'string' && encoded.length === Math.ceil(length / 3) * 4,
+        'The staged repair patch is missing or truncated.');
+      const bytes = Uint8Array.fromBase64?.(encoded) ?? Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
+      requireManifest(bytes.byteLength === length && await sha256(bytes) === id, 'The staged repair patch is damaged.');
       staged.set(objectPath(id), new Blob([bytes]));
     }
     // Immutable objects from the pinned publication already survived a verified read.

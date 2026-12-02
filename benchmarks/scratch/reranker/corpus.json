@@ -1,0 +1,315 @@
+{
+  "version": 1,
+  "sources": {
+    "FILM-R": {
+      "version": 2,
+      "doi": "https://doi.org/10.6084/m9.figshare.21803304.v2",
+      "license": "CC BY 4.0",
+      "attribution": "Daniela Ivanova; scans contributed by d@analog.cafe."
+    },
+    "FILM-AA": {
+      "version": 1,
+      "doi": "https://doi.org/10.6084/m9.figshare.21803292.v1",
+      "license": "CC BY 4.0",
+      "attribution": "Daniela Ivanova."
+    }
+  },
+  "originals": [
+    {
+      "id": "gold200_135_1",
+      "split": "training",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "gold200_135_1.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688066",
+        "sha256": "b26b830a077b2100f8a6f97307ed536425eae74c39c2466593116a43a8971e93"
+      },
+      "restored": {
+        "name": "gold200_135_1_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38866980",
+        "sha256": "9885a07615797181cb41a8e3bf367aa7d9e276e920d88749029756df7f8a6ca8"
+      }
+    },
+    {
+      "id": "gold200_135_2",
+      "split": "training",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "gold200_135_2.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688069",
+        "sha256": "ed9e7df41cd98b80d938a49a1649b6f670bfe9c0f3877a446abc584a68d800ff"
+      },
+      "restored": {
+        "name": "gold200_135_2_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38866983",
+        "sha256": "885a677a7861e596f0d0a12867cd9ca094a372099b842323b62571149c43d28d"
+      }
+    },
+    {
+      "id": "cinestill800t_half_1",
+      "split": "training",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "cinestill800t_half_1.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38687997",
+        "sha256": "fecc002a554496139bd938ec2b1ae333ddf428f7e308fb578ddf4aa9399cfa3b"
+      },
+      "restored": {
+        "name": "cinestill800t_half_1_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38866920",
+        "sha256": "d24c7515efabf8c08c2766840e17b9c19802c80815e5cc03a6182ed6b28e0d52"
+      }
+    },
+    {
+      "id": "superia400_135_1",
+      "split": "training",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "superia400_135_1.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688102",
+        "sha256": "086e8472643b929321dc8e39d03728fc5bce2be5b41925672c103a190d55efb3"
+      },
+      "restored": {
+        "name": "superia400_135_1_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38867016",
+        "sha256": "6268316572cefbbabafb9819f294d123475e7f2f98425fd4003931354f3b4cb0"
+      }
+    },
+    {
+      "id": "provia100_135_1",
+      "split": "development",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "provia100_135_1.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688090",
+        "sha256": "221c052e5414d1f98f1136cf0ab766288b51f7f1afbb4078a85efcc8f84e6a6c"
+      },
+      "restored": {
+        "name": "provia100_135_1_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38867004",
+        "sha256": "14fe4e97413ff138c269f941cf5afd1d5e397d1e86d968181879b0c812f29d30"
+      }
+    },
+    {
+      "id": "provia100_135_2",
+      "split": "development",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "provia100_135_2.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688093",
+        "sha256": "de25a4766cf23fff52354d1dd92fa362d034e87f81c37139c93d860311a22242"
+      },
+      "restored": {
+        "name": "provia100_135_2_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38867007",
+        "sha256": "a5453c05da936cef0434f2ba61bff0d0098baa98f3e5821a892e9145ee1384e3"
+      }
+    },
+    {
+      "id": "ektar100_135_1",
+      "split": "development",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "ektar100_135_1.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688063",
+        "sha256": "aff7a3f49488c19ac796897ff8d897be99a1d7559045b1c8891218f532f5e2d7"
+      },
+      "restored": {
+        "name": "ektar100_135_1_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38866977",
+        "sha256": "d55463b2359bfb5d8a079daf7b5171d723bf4f5946be4f4a7041489b6b4f48dd"
+      }
+    },
+    {
+      "id": "ektachrome100_135_2",
+      "split": "fresh_paired_test",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "ektachrome100_135_2.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688057",
+        "sha256": "cae7da3c552944ff5c995188cd56770242247bcecd4ee999f910835f7415e21f"
+      },
+      "restored": {
+        "name": "ektachrome100_135_2_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38866971",
+        "sha256": "b6eb848eea90a0a9b9e71058a3fbc275e2a92f522a8c688534d48788489efb80"
+      }
+    },
+    {
+      "id": "portra400_135_2",
+      "split": "fresh_paired_test",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "portra400_135_2.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688081",
+        "sha256": "3e1b05d9b6d2aec3051ecb08c7484a1e5545d991b9f80cb3c0215a91c8127635"
+      },
+      "restored": {
+        "name": "portra400_135_2_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38866995",
+        "sha256": "6477007a566549df52074f1bf8b88018a7a92f8620c44d133541c1f56a94b259"
+      }
+    },
+    {
+      "id": "velvia50_half_2",
+      "split": "fresh_paired_test",
+      "corpus": "FILM-R",
+      "damaged": {
+        "name": "velvia50_half_2.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38688114",
+        "sha256": "e633a569e9982d8026faee61fce0e52470c2a955029bfaac4a894788ea3a1b70"
+      },
+      "restored": {
+        "name": "velvia50_half_2_restored.jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38867028",
+        "sha256": "324584e09b8d413d920fc9300deed01b05fb9d4d00daab404219e5931d29dace"
+      }
+    },
+    {
+      "id": "film-aa-02",
+      "split": "training",
+      "corpus": "FILM-AA",
+      "damaged": {
+        "name": "Scan (2).jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38687889",
+        "sha256": "c167c550fa4fafea4b10f1b870d6956ece2e7d92d8e9b32f89140864b92cfad1"
+      },
+      "labels": {
+        "name": "Scan (2).json",
+        "download_url": "https://ndownloader.figshare.com/files/38687940",
+        "sha256": "0c4537920431a8bf36e484cc2aaa7d6a89ae9378de1c17865b0d49a271da3dd1"
+      }
+    },
+    {
+      "id": "film-aa-03",
+      "split": "training",
+      "corpus": "FILM-AA",
+      "damaged": {
+        "name": "Scan (3).jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38687886",
+        "sha256": "73a156eea39f1d7d09cdeb232f613f645d938f8a2ce8f72b3b4d47a4cda9d547"
+      },
+      "labels": {
+        "name": "Scan (3).json",
+        "download_url": "https://ndownloader.figshare.com/files/38687937",
+        "sha256": "4ecdfc7483b4f1892ae660ac0ddbfe7799620989523f951d207e66c491b5e72c"
+      }
+    },
+    {
+      "id": "film-aa-05",
+      "split": "training",
+      "corpus": "FILM-AA",
+      "damaged": {
+        "name": "Scan (5).jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38687880",
+        "sha256": "f7682f486e6418c98f911d55237c40c3e388442975a7094dbb0899d3edc5b9bf"
+      },
+      "labels": {
+        "name": "Scan (5).json",
+        "download_url": "https://ndownloader.figshare.com/files/38687931",
+        "sha256": "ff5c8272d11f25889b066692c46470641fe7947389fd5363499ea3f9e51ba0b4"
+      }
+    },
+    {
+      "id": "film-aa-06",
+      "split": "development",
+      "corpus": "FILM-AA",
+      "damaged": {
+        "name": "Scan (6).jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38687877",
+        "sha256": "483ac8cd8b689d43a1aef3e42817c2d6b865de4bb9a164142ed667bf16dc9ec0"
+      },
+      "labels": {
+        "name": "Scan (6).json",
+        "download_url": "https://ndownloader.figshare.com/files/38687925",
+        "sha256": "af38864b2ebc9907accf63fb5bd18c1f8b6f2a3f5b51f4269e8df0bb24a15c0c"
+      }
+    },
+    {
+      "id": "film-aa-08",
+      "split": "development",
+      "corpus": "FILM-AA",
+      "damaged": {
+        "name": "Scan (8).jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38687871",
+        "sha256": "157d36b4eb8cf047004e84e6aa13e91ed81d83d5f668098c7d02375fbede1435"
+      },
+      "labels": {
+        "name": "Scan (8).json",
+        "download_url": "https://ndownloader.figshare.com/files/38687922",
+        "sha256": "5f4a15783c2a3cef169cb6c649bfc901897943374bf918f6e1a9ba67c2cc070c"
+      },
+      "annotation_grid": [
+        3296,
+        2256
+      ]
+    },
+    {
+      "id": "film-aa-10",
+      "split": "fresh_annotated_test",
+      "corpus": "FILM-AA",
+      "damaged": {
+        "name": "Scan (10).jpg",
+        "download_url": "https://ndownloader.figshare.com/files/38687892",
+        "sha256": "92186390e55a1c0405afb4025ddd1e4b7fac598effdf9490d15f5e7572ff8201"
+      },
+      "labels": {
+        "name": "Scan (10).json",
+        "download_url": "https://ndownloader.figshare.com/files/38687943",
+        "sha256": "eb35e055a9e7d522235312449e76c1ab2607853d71a11ac3b94f45958b3aea1e"
+      },
+      "annotation_grid": [
+        3328,
+        2224
+      ]
+    },
+    {
+      "id": "train-wires",
+      "split": "training",
+      "corpus": "Commons",
+      "license": "CC0-1.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Transmission_tower_of_a_high-voltage_overhead_powerlines_File_002.jpg",
+      "clean": {
+        "name": "Transmission_tower_of_a_high-voltage_overhead_powerlines_File_002.jpg",
+        "download_url": "https://upload.wikimedia.org/wikipedia/commons/6/69/Transmission_tower_of_a_high-voltage_overhead_powerlines_File_002.jpg",
+        "sha256": "2cbbcd91829fc1a6c53f0a217127bc1e01f1e67f9be3b16da28e6cec69dd0b25"
+      }
+    },
+    {
+      "id": "train-waves",
+      "split": "training",
+      "corpus": "Commons",
+      "license": "CC0-1.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Riding_the_crest_of_a_wave_%28Unsplash%29.jpg",
+      "clean": {
+        "name": "Riding_the_crest_of_a_wave_(Unsplash).jpg",
+        "download_url": "https://upload.wikimedia.org/wikipedia/commons/c/c6/Riding_the_crest_of_a_wave_%28Unsplash%29.jpg",
+        "sha256": "a023f5066ba0c77033a3f00e1567460512c8529a919b519d019a3d46caaa7f40"
+      }
+    },
+    {
+      "id": "train-eyelashes",
+      "split": "training",
+      "corpus": "Commons",
+      "license": "CC0-1.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Close_up_shot_of_the_human_eye%2C_9_August_2024.jpg",
+      "clean": {
+        "name": "Close_up_shot_of_the_human_eye,_9_August_2024.jpg",
+        "download_url": "https://upload.wikimedia.org/wikipedia/commons/9/97/Close_up_shot_of_the_human_eye%2C_9_August_2024.jpg",
+        "sha256": "9e310ecd30a4ca7d18310944b2c36ae61d51ac77b04c7ec198cca10381fb7856"
+      }
+    },
+    {
+      "id": "train-fabric",
+      "split": "training",
+      "corpus": "Commons",
+      "license": "CC0-1.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Tunic%2C_plain_weave_cotton_-_Peruvian_fabric_in_the_American_Museum_of_Natural_History_-_DSC06137.JPG",
+      "clean": {
+        "name": "Tunic,_plain_weave_cotton_-_Peruvian_fabric_in_the_American_Museum_of_Natural_History_-_DSC06137.JPG",
+        "download_url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Tunic%2C_plain_weave_cotton_-_Peruvian_fabric_in_the_American_Museum_of_Natural_History_-_DSC06137.JPG",
+        "sha256": "63af3a850ae4acb181a33ef4a598a384d48ca188c7b726aec6780e3443c615ff"
+      }
+    }
+  ]
+}

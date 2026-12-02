@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "id": "quanta-magenta-style-onnx",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "Google Magenta arbitrary-image-stylization-v1 256 fp16 prediction and transfer revision 1",
+    "revision": "7bb89121bc0375c048e8c186d0a0805595c67c3c",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/tensorflow/examples/blob/7bb89121bc0375c048e8c186d0a0805595c67c3c/LICENSE"
+  },
+  "assets": [
+    {
+      "name": "style-prediction.onnx",
+      "kind": "onnx",
+      "sha256": "fcc88385629992526c0e2c5271699a7d28905988678ee85f6c6f10cae76c7916",
+      "bytes": 9377047,
+      "url": null
+    },
+    {
+      "name": "style-transfer.onnx",
+      "kind": "onnx",
+      "sha256": "8adb27bfb5ce5cedde7bac8ea65bd187aa2ad4671b14515ce6c0f26bd43aba68",
+      "bytes": 747456,
+      "url": null
+    }
+  ],
+  "input": {
+    "reference": {
+      "name": "style_image",
+      "shape": [
+        1,
+        256,
+        256,
+        3
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "content": {
+      "name": "content_image",
+      "shape": [
+        1,
+        384,
+        384,
+        3
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "embedding": {
+      "name": "mobilenet_conv/Conv/BiasAdd",
+      "shape": [
+        1,
+        1,
+        1,
+        100
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    }
+  },
+  "output": {
+    "embedding": {
+      "name": "mobilenet_conv/Conv/BiasAdd",
+      "shape": [
+        1,
+        1,
+        1,
+        100
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "stylized": {
+      "name": "transformer/expand/conv3/conv/Sigmoid",
+      "shape": [
+        1,
+        384,
+        384,
+        3
+      ],
+      "dtype": "float32",
+      "layout": "NHWC"
+    },
+    "materialized": "Native-scale linear sRGB float32 RGB with unit coverage, retained as verified source-bound repair-patch tiles"
+  },
+  "preprocessing": {
+    "frame": "Developed oriented SDR sRGB RGB8",
+    "preview_resize": "Stretch full extent with Pillow 13.0.0 bilinear",
+    "normalize": "Divide by 255",
+    "dense_tiles": "384px square, stride 256px, reflect source edge padding, normalized raised-cosine overlap",
+    "embedding_cache_key": "Reference image and model-pack digests",
+    "reference_resize": "Quanta oriented render at 256 \u00d7 256, nonlinear sRGB, fully transparent samples map to black.",
+    "content": "Full developed display orientation at native scale. Reflected padding feeds each tile. Materialization maps output back to the original grid."
+  },
+  "runtime": {
+    "native": "ONNX Runtime CPU 1.23.2",
+    "browser": "ONNX Runtime Web WASM 1.23.2",
+    "threads": 1,
+    "opset": 17,
+    "working_set_basis": "unqualified estimate",
+    "operators": [
+      "Add",
+      "Clip",
+      "Conv",
+      "Identity",
+      "Mul",
+      "Pad",
+      "Reciprocal",
+      "ReduceMean",
+      "Relu",
+      "Resize",
+      "Sigmoid",
+      "Sqrt",
+      "Sub",
+      "Transpose"
+    ],
+    "conversion": "TensorFlow CPU 2.19.1; tf2onnx 1.16.1; onnx 1.17.0; Python hash seed 0; constant folding and canonical graph naming"
+  },
+  "limits": {
+    "max_input_width": 1024,
+    "max_input_height": 1024,
+    "working_set_bytes": 268435456
+  }
+}

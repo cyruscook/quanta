@@ -9,7 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["camera"]
-camera = ["quanta-io/camera"]
+camera = ["quanta-io/camera", "quanta-render/camera"]
 
 [dependencies]
 base64 = "0.22"

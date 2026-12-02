@@ -190,7 +190,10 @@ async function run(browser, name) {
     for (const [method, destination, body] of network) {
       assert.equal(method, 'GET');
       assert.equal(body, null);
-      assert.ok(destination.startsWith(url) || destination.startsWith('blob:') || destination.startsWith('data:'));
+      // Edge can open its own downloads UI after a successful export.
+      const internalDownload = name === 'edge' && new URL(destination).protocol === 'edge:';
+      assert.ok(internalDownload || destination.startsWith(url) || destination.startsWith('blob:')
+        || destination.startsWith('data:'), `Unexpected ${name} request to ${destination}`);
     }
     console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, reverse edit and offline export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
   } finally {

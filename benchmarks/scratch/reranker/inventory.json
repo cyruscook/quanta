@@ -1,0 +1,15 @@
+{
+  "id": "scratch-unet-reranker",
+  "revision": "prototype-2",
+  "status": "benchmark-candidate",
+  "base_graph_sha256": "b17dc00f4e8760b2b66b0098f82b96bb98c253094dbccd1b9df698ffd0eacad8",
+  "training_corpus": "corpus.json",
+  "training_recipe": "run.py",
+  "filter": {
+    "path": "filter.json",
+    "bytes": 284146,
+    "sha256": "dc081b9422248d8895c4e4c1c76c300ee9e5f5ace05940873b82e31f1d1084ed",
+    "trees": 85,
+    "acceptance_threshold": 0.9
+  }
+}

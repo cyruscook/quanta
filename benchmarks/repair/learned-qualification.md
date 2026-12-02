@@ -53,3 +53,23 @@ The scratch detector’s explicitly selected proposals 2405 and 684 also ran thr
 ## Smaller repair candidate
 
 An exploratory QOperator conversion with per-channel INT8 weights and generated calibration contexts reduced the graph to 7,029,435 bytes, SHA-256 `59a41564e1e93d0050c55be8c7cd17c28ddb7f44a74a0484298fea0465ea12b8`. The warm single-thread Chromium result took 3.45 seconds initially and 2.74 seconds in its isolated follow-up. Native and browser model outputs matched exactly on the jetty fixture. The variant improved the measured rock repair to 25.66 MAE, but worsened jetty to 6.01 and knit to 11.92, both above the frozen quality thresholds. Reproduce with `scipy==1.17.1` and the calibration script. [Calibration script](quantize_migan.py) · [Native timing](results/quant-native.json) · [First Chromium timing](results/quant-web.json) · [Isolated rerun](results/quant-web-repeat.json) · [Quality measurements](results/quant-quality.json)
+
+## Context and rotation comparison
+
+Averaging four orientation-corrected runs brought knit MAE to 8.96, above the frozen 7.91 limit. It reduced rock MAE to 23.65 while retaining just 71.6% of clean gradient RMS. Using narrower 144-, 160- and 192-pixel contexts with bilinear RGB resampling and nearest-neighbor coverage raised knit MAE to 29.99, 27.27 and 22.96 respectively. Each narrowed context also fell below the rock gradient gate. The native-scale 256 result remains the stronger single-pass candidate. [Comparison](results/context-comparison.json) · [Reproduction script](compare_context.py)
+
+## Retained patch replay
+
+The versioned project catalog can retain lossless working-linear RGB and coverage in a source-grid rectangle. The patch binds the source interpretation and ordered upstream working operations. Removing or altering an upstream operation invalidates the patch and asks for regeneration. Changing the patch strength and applying later geometry preserve the binding. The project limits patch payloads to 32 MiB and verifies the patch digest before rendering. Accepted candidate metadata and bytes publish together at the project root.
+
+The retained-operation path is exercised with an independent patch vector on an oriented JPEG. The model runs above remain experiments. Public learned candidate generation requires a qualified model and verified install contract.
+
+The replay smoke test uses the CLI and MCP binaries and a built viewer. It generates a temporary self-contained project from the Rust test, opens it in a fresh browser, edits strength offline, checks stale-input rejection, compares a PNG export, and reopens the downloaded archive natively.
+
+```sh
+fixture=$(mktemp -d)/repair-fixture.quanta
+QUANTA_TEST_REPAIR_PROJECT="$fixture" cargo test --locked -p quanta-service --test portable retained_repair
+cargo build --locked -p quanta-cli -p quanta-mcp
+scripts/build-viewer
+node tests/viewer/retained-repair.mjs dist/viewer target/debug/quanta "$fixture"
+```

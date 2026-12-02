@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
@@ -13,6 +13,8 @@ const [viewerDirectory, cliPath] = process.argv.slice(2);
 assert.ok(viewerDirectory && cliPath, 'Pass the packaged viewer directory and the native CLI');
 const site = resolve(viewerDirectory);
 const binary = resolve(cliPath);
+const build = JSON.parse(await readFile(join(site, 'version.json')));
+if (process.env.GITHUB_SHA) assert.equal(build.commit, process.env.GITHUB_SHA);
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const fixtures = join(repository, 'tests/fixtures');
 const raw = JSON.parse(await readFile(join(fixtures, 'raw/manifest.json')));
@@ -29,7 +31,7 @@ const sources = [
 ];
 const cache = process.env.QUANTA_RAW_CACHE;
 if (cache) {
-  for (const item of raw.cases.filter(item => item.cache_only && item.expected && /\.(cr2|dng)$/iu.test(item.file))) {
+  for (const item of raw.cases.filter(item => item.cache_only && item.expected && /\.(cr2|dng|raf)$/iu.test(item.file))) {
     const source = join(resolve(cache), item.file);
     try {
       await access(source);
@@ -72,13 +74,13 @@ function applyInput(document, base_revision) {
   };
 }
 
-async function run(page, command, request) {
+async function requestEnvelope(page, command, request) {
   const result = await page.evaluate(({ command, request }) => new Promise((finish, reject) => {
     const port = window.quanta.connect();
     const timer = setTimeout(() => {
       port.close();
       reject(new Error(`Browser ${command} timed out`));
-    }, 120_000);
+    }, command === 'export' ? 250_000 : 120_000);
     port.onmessage = ({ data }) => {
       if (data.type === 'progress') return;
       clearTimeout(timer);
@@ -91,25 +93,31 @@ async function run(page, command, request) {
     const files = command === 'open' ? { source: document.querySelector('#camera-test-source').files[0] } : {};
     port.postMessage({ version: 3, id: 'camera', command, request, files });
   }), { command, request });
-  assert.equal(result.type, 'result', `Browser ${command}: ${JSON.stringify(result.error)}`);
-  return result.result;
+  return result;
+}
+
+async function run(page, command, request) {
+  const reply = await requestEnvelope(page, command, request);
+  assert.equal(reply.type, 'result', `Browser ${command}: ${JSON.stringify(reply.error)}`);
+  return reply.result;
 }
 
 try {
   for (const engine of engines) {
-    assert.ok(['chromium', 'firefox'].includes(engine), `Unsupported camera test engine: ${engine}`);
+    assert.ok(['chromium', 'chrome', 'firefox'].includes(engine), `Unsupported camera test engine: ${engine}`);
     const executablePath = process.env.QUANTA_CHROMIUM_EXECUTABLE;
     const browser = engine === 'firefox' ? await firefox.launch()
-      : await chromium.launch(executablePath ? { executablePath } : undefined);
+      : await chromium.launch(executablePath ? { executablePath }
+        : engine === 'chrome' ? { channel: 'chrome' } : undefined);
     try {
       for (const item of cases) {
         const { file, source, interpretation, expected } = item;
         assert.equal(digest(await readFile(source)), item.sha256, file);
+        const { size: sourceBytes } = await stat(source);
         const directory = join(temporary, engine, file);
         await mkdir(directory, { recursive: true });
         const nativeDocument = join(directory, 'native.quanta');
         const options = interpretation ? { interpretation } : {};
-        const native = cli(binary, 'open', { document: nativeDocument, source, ...options });
         const context = await browser.newContext();
         try {
           const page = await context.newPage();
@@ -123,13 +131,35 @@ try {
             document.body.append(input);
           });
           await page.locator('#camera-test-source').setInputFiles(source);
-          const opened = await run(page, 'open', { document: file, source: basename(source), ...options });
+          const request = { document: file, source: basename(source), ...options };
+          const rawPixels = expected?.dimensions?.reduce((area, edge) => area * edge, 1);
+          const [left, top, right, bottom] = expected?.active_area ?? [];
+          const activePixels = (right - left) * (bottom - top);
+          if (rawPixels > 25_000_000 || activePixels > 24_000_000) {
+            const denied = await requestEnvelope(page, 'open', request);
+            assert.equal(denied.type, 'error', file);
+            assert.equal(denied.error.code, 'unsupported_dimensions', file);
+            assert.equal(await page.evaluate(() => window.quanta.project()), null, file);
+            const result = { build, engine, browserVersion: browser.version(), file, sourceBytes,
+              outcome: 'rejected at the camera pixel limit', rawPixels, activePixels };
+            report.push(result);
+            console.log(JSON.stringify(result));
+            continue;
+          }
+
+          const importStarted = performance.now();
+          const opened = await run(page, 'open', request);
+          const importMs = performance.now() - importStarted;
+          const native = cli(binary, 'open', { document: nativeDocument, source, ...options });
           assert.deepEqual(opened.source, native.source, file);
           assert.equal(opened.head, native.head, file);
           if (expected) assert.equal(opened.source.metadata.raw.mode, expected.mode, file);
 
           const settings = { long_edge: 320, targets: ['receipt'] };
+          const renderStarted = performance.now();
           const frame = await run(page, 'render', { document: opened.document, revision: opened.head, ...settings });
+          const previewMs = performance.now() - renderStarted;
+          assert.equal(frame.frame.width > 0 && frame.frame.height > 0, true, file);
           const nativeFrame = cli(binary, 'render', { document: nativeDocument, revision: native.head, ...settings });
           assert.deepEqual(frame.frame, nativeFrame.frame, file);
           assert.equal(frame.pixel_digest, nativeFrame.pixel_digest, file);
@@ -138,10 +168,12 @@ try {
           assert.equal(candidate.revision.id, nativeCandidate.revision.id, file);
           await run(page, 'save', { document: opened.document, revision: candidate.revision.id, expected_head: opened.head });
 
+          const exportStarted = performance.now();
           const browserOutput = await run(page, 'export', {
             document: opened.document, revision: candidate.revision.id,
             destination: 'developed.tiff', format: 'tiff', bit_depth: 16,
           });
+          const exportMs = performance.now() - exportStarted;
           const nativeOutputPath = join(directory, 'native.tiff');
           const nativeOutput = cli(binary, 'export', {
             document: nativeDocument, revision: nativeCandidate.revision.id,
@@ -168,9 +200,10 @@ try {
             });
             assert.equal(replay.digest, browserOutput.digest, file);
           }
-          const result = { engine, browserVersion: browser.version(), file, source: opened.source.identity.digest,
+          const result = { build, engine, browserVersion: browser.version(), file, sourceBytes, source: opened.source.identity.digest,
             revision: candidate.revision.id, frame: frame.frame.id, pixels: frame.pixel_digest,
-            width: browserOutput.width, height: browserOutput.height, digest: browserOutput.digest };
+            width: browserOutput.width, height: browserOutput.height, digest: browserOutput.digest,
+            timingsMs: { importMs, previewMs, exportMs } };
           report.push(result);
           console.log(JSON.stringify(result));
         } finally {

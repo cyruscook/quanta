@@ -63,23 +63,23 @@ pub(crate) fn decode(
 
 fn decode_inner(bytes: &[u8], requested: Option<&str>, max_pixels: u64) -> QResult<DecodedImage> {
     if bytes.starts_with(raf::SIGNATURE) {
-        #[cfg(target_arch = "wasm32")]
-        return Err(unsupported(
-            "X-Trans RAF development is unavailable in this browser build",
-        ));
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            reject_raw_override(requested)?;
-            let recording = raf::preflight(bytes)?;
-            crate::check_raster_dimensions(
-                recording.dimensions[0],
-                recording.dimensions[1],
-                max_pixels,
-            )?;
-            let source = RawSource::new_from_slice(bytes);
-            let raw = rawler::decode(&source, &RawDecodeParams::default()).map_err(decode_error)?;
-            return adapt(raw, Mode::Raf(recording), recording.orientation, None);
-        }
+        reject_raw_override(requested)?;
+        let recording = raf::preflight(bytes)?;
+        let sensor_limit = match recording.crop {
+            Some([left, top, right, bottom]) => {
+                crate::check_raster_dimensions(right - left, bottom - top, max_pixels)?;
+                crate::cropped_raf_sensor_pixel_limit(max_pixels)
+            }
+            None => max_pixels,
+        };
+        crate::check_raster_dimensions(
+            recording.dimensions[0],
+            recording.dimensions[1],
+            sensor_limit,
+        )?;
+        let source = RawSource::new_from_slice(bytes);
+        let raw = rawler::decode(&source, &RawDecodeParams::default()).map_err(decode_error)?;
+        return adapt(raw, Mode::Raf(recording), recording.orientation, None);
     }
     let big_endian = bytes.starts_with(b"MM");
     let endian = if big_endian {

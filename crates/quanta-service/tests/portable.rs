@@ -301,3 +301,168 @@ fn adaptive_grade_snapshot_replays_without_a_model_and_rejects_changed_lut() {
         .unwrap_err();
     assert_eq!(error.code, "blob_digest_mismatch");
 }
+
+#[test]
+fn retained_repair_replays_on_the_oriented_grid_and_rejects_stale_inputs() {
+    use quanta_core::{Frame, Rect, RepairPatch, repair_input_key};
+    use quanta_render::{OutputProfile, RenderSpec};
+    use quanta_service::repair_candidate::{RepairProvenance, RepairRequest, publish};
+
+    let service = Service::one_shot();
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().join("prepared.quanta");
+    let original = temp.path().join("original.jpg");
+    fs::write(&original, SOURCE).unwrap();
+    let opened = call(
+        &service,
+        Command::Open,
+        json!({"document": project, "source": original}),
+    );
+    let head = opened["head"].as_str().unwrap();
+    let render = |document: &Path, revision: &str| {
+        call(
+            &service,
+            Command::Render,
+            json!({"document": document, "revision": revision,
+            "profile": "working", "targets": ["pixels"]}),
+        )
+    };
+    let baseline = render(&project, head);
+    let frame: Frame = serde_json::from_value(baseline["frame"].clone()).unwrap();
+    let [a, b, c, d, e, f] = frame.source_to_frame.unwrap();
+    let region = Rect {
+        x: 2,
+        y: 4,
+        width: 2,
+        height: 1,
+    };
+    let projection = |x: u32, y: u32| {
+        let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+        (
+            (a * x + b * y + c).floor() as u32,
+            (d * x + e * y + f).floor() as u32,
+        )
+    };
+    let (first_x, first_y) = projection(region.x, region.y);
+    let mask = call(
+        &service,
+        Command::Mask,
+        json!({"document": project, "frame":frame.id, "geometry": {
+            "type":"rectangle", "x":first_x,"y":first_y,"width":1,"height":1
+        }}),
+    );
+    let (mut manifest, generation) = read_project(&project);
+    let input = repair_input_key(&manifest.revision(head).unwrap().recipe, None).unwrap();
+    let patch = RepairPatch::encode(
+        region,
+        &input,
+        [([1.0, 0.125, 0.5], 1.0), ([1.0, 0.0, 1.0], 0.0)],
+    )
+    .unwrap();
+    let request = RepairRequest {
+        revision: head.to_owned(),
+        mask: mask["mask"]["id"].as_str().unwrap().into(),
+        id: "retained".into(),
+        strength: 1.0,
+        idempotency_key: Some("test-repair".into()),
+    };
+    let provenance = RepairProvenance {
+        model: "independent-vector".into(),
+        graph_sha256: "a".repeat(64),
+        runtime: "fixture".into(),
+        preprocessing: "source-grid-v1".into(),
+        model_input_sha256: "b".repeat(64),
+    };
+    let spec = RenderSpec {
+        profile: OutputProfile::Working,
+        ..RenderSpec::default()
+    };
+    let candidate = publish(
+        &mut manifest,
+        &request,
+        &frame,
+        &spec,
+        patch.clone(),
+        provenance.clone(),
+    )
+    .unwrap();
+    assert_eq!(manifest.head, head);
+    assert_eq!(
+        publish(
+            &mut manifest,
+            &request,
+            &frame,
+            &spec,
+            Vec::new(),
+            provenance
+        )
+        .unwrap()
+        .revision
+        .id,
+        candidate.revision.id
+    );
+    let publication = prepare_publication(&manifest, generation + 1).unwrap();
+    assert_eq!(publication.objects[&candidate.receipt.patch_sha256], patch);
+    stage_metadata(&project, &publication);
+    fs::write(project.join("manifest.json"), &publication.root).unwrap();
+    let candidate_id = candidate.revision.id.as_str();
+    call(
+        &service,
+        Command::Save,
+        json!({"document": project, "expected_head": head, "revision": candidate_id}),
+    );
+    let backup = temp.path().join("backup.quanta");
+    call(
+        &service,
+        Command::Backup,
+        json!({"document": project, "destination": backup}),
+    );
+    assert_eq!(
+        fs::read(object_path(&backup, &candidate.receipt.patch_sha256)).unwrap(),
+        patch
+    );
+    let replay = render(&backup, candidate_id);
+    let old_pixels = fs::read(baseline["pixels"]["path"].as_str().unwrap()).unwrap();
+    let new_pixels = fs::read(replay["pixels"]["path"].as_str().unwrap()).unwrap();
+    let center = (first_y * frame.width + first_x) as usize * 16;
+    assert_eq!(&new_pixels[..center], &old_pixels[..center]);
+    assert_eq!(&new_pixels[center + 12..], &old_pixels[center + 12..]);
+    assert_eq!(
+        &new_pixels[center..center + 12],
+        &[1.0_f32, 0.125, 0.5]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect::<Vec<_>>()
+    );
+    let stale = service.execute(Command::Apply, json!({"document": backup, "base_revision": candidate_id, "edits": [
+        { "action":"insert", "node": {"id":"earlier", "type":"exposure", "version":1, "params":{"ev":1} } }
+    ]})).unwrap_err();
+    assert_eq!(stale.code, "stale_repair_patch");
+    let zero = call(
+        &service,
+        Command::Apply,
+        json!({"document":backup,"base_revision":candidate_id,"edits":[
+            {"action":"set", "node_id":"retained", "params":{"strength":0.0}}
+        ]}),
+    );
+    assert_eq!(
+        render(&backup, zero["revision"]["id"].as_str().unwrap())["pixel_digest"],
+        baseline["pixel_digest"]
+    );
+    if let Some(destination) = std::env::var_os("QUANTA_TEST_REPAIR_PROJECT") {
+        call(
+            &service,
+            Command::Backup,
+            json!({"document": project, "destination": PathBuf::from(destination)}),
+        );
+    }
+    let patch_path = object_path(&backup, &candidate.receipt.patch_sha256);
+    let mut corrupt = patch;
+    corrupt[0] ^= 1;
+    fs::write(patch_path, corrupt).unwrap();
+    assert!(
+        service
+            .execute(Command::Verify, json!({"document": backup}))
+            .is_err()
+    );
+}

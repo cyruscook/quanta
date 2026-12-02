@@ -8,6 +8,8 @@ mod operation;
 mod operations_geometry;
 mod plan;
 mod recipe;
+mod repair_patch;
+mod style_patch;
 
 pub use adaptive_grade::{
     ADAPTIVE_GRADE_LUT_BYTES, ADAPTIVE_GRADE_LUT_DIMENSION, adaptive_grade_lut,
@@ -32,6 +34,14 @@ pub use plan::{
 pub use recipe::{
     Alpha, Baseline, Edit, InputDomain, Interpretation, Node, Parameters, RENDERER_VERSION, Recipe,
     Revision, Source, SourceIdentity, Transfer,
+};
+
+pub use repair_patch::{
+    MAX_REPAIR_PATCH_BYTES, REPAIR_PATCH_HEADER, RepairPatch, repair_input_key, repair_patch_digest,
+};
+pub use style_patch::{
+    MAX_STYLE_EDGE, STYLE_PATCH_EDGE, style_patch_digests, style_patch_regions,
+    validate_style_patches,
 };
 
 use serde::Serialize;

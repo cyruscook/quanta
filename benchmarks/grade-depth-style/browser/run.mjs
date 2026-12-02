@@ -18,6 +18,7 @@ const packs = {
     depth: "quanta-midas-v21-small",
     "depth-anything": "quanta-depth-anything-v2-small-uint8",
     style: "quanta-magenta-style",
+    "style-onnx": "quanta-magenta-style-onnx",
 };
 assert(selected === "all" || Object.hasOwn(packs, selected), "Unknown probe feature");
 const wanted = selected === "all" ? ["grade", "depth", "style"] : [selected];

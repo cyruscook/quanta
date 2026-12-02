@@ -2,6 +2,7 @@
 
 mod assets;
 mod author;
+mod portrait;
 
 use std::{collections::BTreeMap, io::Cursor};
 
@@ -49,6 +50,13 @@ impl RasterSource for ActiveRasters<'_> {
         self.cache
             .get(digest)
             .map(|raster| RasterCoverage::Bytes(&raster.bytes))
+    }
+
+    fn repair_patch(&self, digest: &str) -> Option<&[u8]> {
+        self.active.get(digest)?;
+        self.cache
+            .get(digest)
+            .map(|artifact| artifact.bytes.as_slice())
     }
 
     fn adaptive_grade_lut(&self, digest: &str) -> Option<&[u8]> {
@@ -203,9 +211,13 @@ pub fn renderer_version() -> String {
 #[wasm_bindgen(js_name = rendererCapabilities)]
 pub fn renderer_capabilities() -> String {
     #[cfg(feature = "camera")]
-    let source_formats = ["jpeg", "png", "tiff", "dng", "cr2"].as_slice();
+    let source_formats = ["jpeg", "png", "tiff", "dng", "cr2", "raf"].as_slice();
     #[cfg(not(feature = "camera"))]
     let source_formats = ["jpeg", "png", "tiff"].as_slice();
+    #[cfg(feature = "camera")]
+    let max_raf_sensor_pixels = Some(quanta_io::cropped_raf_sensor_pixel_limit(MAX_SOURCE_PIXELS));
+    #[cfg(not(feature = "camera"))]
+    let max_raf_sensor_pixels: Option<u64> = None;
     serde_json::json!({
         "renderer_versions": [RENDERER_VERSION],
         "execution_class": "wasm32-browser",
@@ -214,6 +226,7 @@ pub fn renderer_capabilities() -> String {
         "export_formats": ["jpeg", "png", "tiff"],
         "max_source_pixels": MAX_SOURCE_PIXELS,
         "max_source_bytes": MAX_SOURCE_BYTES,
+        "max_raf_sensor_pixels": max_raf_sensor_pixels,
         "max_preview_pixels": MAX_OUTPUT_PIXELS,
         "max_preview_dimension": MAX_OUTPUT_DIMENSION,
         "max_export_pixels": MAX_EXPORT_PIXELS
@@ -452,10 +465,23 @@ impl ViewerRenderer {
             DecodedPixels::Raster(samples) => samples.capacity() as u64 * 16,
             DecodedPixels::Raw(plane) => plane.samples.capacity() as u64 * 2,
         };
+        #[cfg(feature = "camera")]
+        let development_scratch_bytes = match &self.decoded.pixels {
+            DecodedPixels::Raw(plane)
+                if matches!(plane.layout, quanta_io::RawLayout::XTrans(_)) =>
+            {
+                let [left, top, right, bottom] = plane.active_area;
+                quanta_render::xtrans_scratch_bytes(right - left, bottom - top)
+            }
+            _ => 0,
+        };
+        #[cfg(not(feature = "camera"))]
+        let development_scratch_bytes = 0;
         let mut dependencies = Dependencies::new(
             manifest,
             self.decoded.info.profile_digests().collect(),
             resident_source_bytes,
+            development_scratch_bytes,
         );
         dependencies.add_revision(&revision, 0)?;
         if let Some(mask) = settings.overlay.as_ref().or(settings.coverage.as_ref()) {
@@ -790,7 +816,7 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        let dependencies = Dependencies::new(&manifest, vec![], 16 * MAX_EXPORT_PIXELS);
+        let dependencies = Dependencies::new(&manifest, vec![], 16 * MAX_EXPORT_PIXELS, 0);
         let plan = base.recipe.resolve_plan().unwrap();
         assert!(
             dependencies

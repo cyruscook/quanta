@@ -9,6 +9,7 @@ use crate::{
     Transfer, adaptive_grade_lut,
     operations_geometry::{GEOMETRY_OPERATIONS, geometry_schema},
     recipe::{renderer_available, unavailable_renderer},
+    repair_patch_digest,
 };
 
 #[path = "operations_adjustments.rs"]
@@ -48,6 +49,7 @@ pub enum ParameterType {
     Point,
     Polylines,
     DonorRegions,
+    ArtifactDigests,
     Curve,
     RgbMatrix,
     RgbGains,
@@ -107,6 +109,7 @@ const OPERATIONS: &[&str] = &[
     "white_balance",
     "exposure",
     "adaptive_grade",
+    "reference_style",
     "filmic_rgb",
     "sharpen",
 ];
@@ -205,6 +208,8 @@ pub fn operation_schema_for_renderer(
         | "lens_chromatic_aberration"
         | "exposure"
         | "adaptive_grade"
+        | "reference_style"
+        | "generative_repair"
         | "black_white_points"
         | "tone_curve"
         | "tone_equalizer"
@@ -358,6 +363,46 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
                 number("strength", "blend fraction", 0.0, 1.0, Some(json!(0.65))),
             ],
         ),
+        "reference_style" => (
+            "Blend retained native-scale reference stylization into the matching developed source grid.",
+            Stage::Detail,
+            true,
+            "point sample from source-bound, non-overlapping retained style patches",
+            vec![
+                ParameterSchema {
+                    name: "patches".into(),
+                    kind: ParameterType::ArtifactDigests,
+                    units: "SHA-256 digests of retained style patches, left to right then top to bottom".into(),
+                    required: true,
+                    minimum: None,
+                    maximum: None,
+                    multiple_of: None,
+                    values: Vec::new(),
+                    default: None,
+                },
+                number("strength", "blend fraction", 0.0, 1.0, Some(json!(0.7))),
+            ],
+        ),
+        "generative_repair" => (
+            "Apply a retained, frame-bound repair patch with editable strength.",
+            Stage::Detail,
+            false,
+            "retained rectangle on the full-resolution source grid",
+            vec![
+                ParameterSchema {
+                    name: "patch".into(),
+                    kind: ParameterType::Text,
+                    units: "SHA-256 digest of the retained repair patch".into(),
+                    required: true,
+                    minimum: None,
+                    maximum: None,
+                    multiple_of: None,
+                    values: Vec::new(),
+                    default: None,
+                },
+                number("strength", "blend fraction", 0.0, 1.0, Some(json!(1.0))),
+            ],
+        ),
         "filmic_rgb" => (
             "Map scene-linear RGB to SDR with a smooth toe and shoulder, preserving middle gray and fitting colors into the display gamut.",
             Stage::View,
@@ -409,7 +454,7 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
     let domains = match kind {
         "demosaic" | "white_balance" => vec![InputDomain::Raw],
         "filmic_rgb" => vec![InputDomain::SceneLinear, InputDomain::Raw],
-        "adaptive_grade" => vec![InputDomain::DisplayReferred],
+        "adaptive_grade" | "reference_style" => vec![InputDomain::DisplayReferred],
         _ => DOMAINS.into(),
     };
     Ok(OperationSchema {
@@ -559,6 +604,18 @@ pub(crate) fn normalize(
             "Expected a lowercase SHA-256 LUT digest",
         ));
     }
+    if let Some(patch) = repair_patch_digest(node)
+        && (patch.len() != 64
+            || !patch
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    {
+        return Err(parameter_error(
+            &node.id,
+            "patch",
+            "Expected a lowercase SHA-256 repair patch digest",
+        ));
+    }
     validate_adjustment(node)?;
     Ok((schema.stage, *signal_contract))
 }
@@ -593,6 +650,9 @@ fn normalize_value(
         }
         ParameterType::Polylines => return normalize_remove_guides(value),
         ParameterType::DonorRegions => return adjustments::normalize_remove_donor_regions(value),
+        ParameterType::ArtifactDigests => {
+            return crate::style_patch::normalize_patch_digests(value);
+        }
         ParameterType::Curve => return adjustments::normalize_curve(value),
         ParameterType::RgbMatrix => return adjustments::normalize_rgb_matrix(value),
         ParameterType::RgbGains => unreachable!("RGB gains canonicalize to a matrix"),

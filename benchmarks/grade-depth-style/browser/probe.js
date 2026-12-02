@@ -71,6 +71,21 @@ window.loadModels = async (feature, assets) => {
         })));
         loaded.style = {predictor, transfer, content, styles};
     }
+    if (feature === "style-onnx") {
+        const [prediction, transformation] = await Promise.all([
+            modelBytes("style-prediction.onnx"), modelBytes("style-transfer.onnx"),
+        ]);
+        const then = performance.now();
+        const predictor = await ort.InferenceSession.create(prediction, {executionProviders: ["wasm"]});
+        const transfer = await ort.InferenceSession.create(transformation, {executionProviders: ["wasm"]});
+        load.styleOnnx = {coldMs: performance.now() - then, graphBytes: prediction.byteLength + transformation.byteLength};
+        const content = await floats("style-content.input");
+        const styles = await Promise.all([0, 1].map(async index => ({
+            input: await floats(`style-${index}.input`),
+            expected: await floats(`style-${index}.onnx-native`),
+        })));
+        loaded.styleOnnx = {predictor, transfer, content, styles};
+    }
     return {...load, rejectedCorruption};
 };
 
@@ -129,6 +144,24 @@ window.runModels = async thresholds => {
         }
         contentTensor.dispose();
         results.style = {rows, pass: rows.every(row =>
+            row.max <= thresholds.style.native_wasm_rgb_max_absolute_error &&
+            row.mean <= thresholds.style.native_wasm_rgb_mean_absolute_error)};
+    }
+    if (loaded.styleOnnx) {
+        const {predictor, transfer, content, styles} = loaded.styleOnnx;
+        const rows = [];
+        const contentTensor = new ort.Tensor("float32", content, [1, 384, 384, 3]);
+        for (const {input, expected} of styles) {
+            const styleTensor = new ort.Tensor("float32", input, [1, 256, 256, 3]);
+            const then = performance.now();
+            const embedding = await predictor.run({style_image: styleTensor});
+            const encoded = embedding["mobilenet_conv/Conv/BiasAdd"];
+            const styled = await transfer.run({content_image: contentTensor, "mobilenet_conv/Conv/BiasAdd": encoded});
+            rows.push({ms: performance.now() - then, ...compare(styled[transfer.outputNames[0]].data, expected)});
+        }
+        await predictor.release();
+        await transfer.release();
+        results.styleOnnx = {rows, pass: rows.every(row =>
             row.max <= thresholds.style.native_wasm_rgb_max_absolute_error &&
             row.mean <= thresholds.style.native_wasm_rgb_mean_absolute_error)};
     }

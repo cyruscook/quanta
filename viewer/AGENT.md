@@ -28,3 +28,12 @@ Use `grade` to suggest a color grade for a display-referred source. The request 
 The installed app shell caches the verified single-thread CPU runtime. Model files stay local and can be installed from disk while offline.
 
 Where the browser supports writable directory access, **Export to folder** asks you to choose a parent directory. Quanta writes and verifies the project objects before writing `manifest.json`. Select the same folder to resume an interrupted export. An existing project remains intact. Use **Export project** to download a ZIP on browsers without the directory picker.
+
+Install the MediaPipe portrait pack to use `segment` with model
+`mediapipe-portrait`. Pass one display-frame point in `positive_points` and
+leave `negative_points` empty. The receipt's `named_masks` maps the person,
+hair, body-skin, and clothing region names to raster mask IDs. A point inside
+a detected face also yields face-skin, left-eye, right-eye, and lips. The
+receipt records the detected faces with frame bounds and a selected face ID.
+Use one of those mask IDs in `apply`, then compare and save the revision as
+usual. The portable project retains the accepted coverage.

@@ -64,3 +64,16 @@ EdgeSAM-3× is under a noncommercial license from its authors and was excluded
 from the general release candidate pool.
 [EfficientSAM-Ti source](https://huggingface.co/opencv/image_segmentation_efficientsam/tree/1e791988b34b2098736003057da0f3e6bc826259) ·
 [EdgeSAM license](https://github.com/chongzhou96/EdgeSAM/blob/master/LICENSE)
+
+A lower-resolution DINOv2-small UINT8 experiment computed a `16 × 16` patch
+embedding from the developed frame. It compared cosine similarity with the
+click embeddings, refined the resulting field with a guided RGB filter, and
+retained foreground connected to a positive click. On Linux CPU, the encoder
+took **291–510 ms** on the sampled fixtures and corrected prompts took
+**16–45 ms**. The lunar bootprint scored **0.708** IoU on one click and
+**0.817** after corrections. Corrected IoU fell to **0.003** on Saturn's vortex
+and **0.033** on the Mars parachute, so the candidate missed the small-object
+and low-contrast gates. The downloaded graph's SHA-256 was
+`6d10d812e13012b8a0c9f29c04db0b06d6704270649cea734443ed0a9c764312`.
+[Original Apache-2.0 model](https://huggingface.co/facebook/dinov2-small/tree/ed25f3a31f01632728cabb09d1542f84ab7b0056) ·
+[ONNX graph](https://huggingface.co/Xenova/dinov2-small/blob/c2bb04a51fab207c420665f1946016107bffc701/onnx/model_uint8.onnx)

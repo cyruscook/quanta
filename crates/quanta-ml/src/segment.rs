@@ -1,8 +1,14 @@
+use std::collections::BTreeMap;
+
 use quanta_core::{Error, Frame, Mask, MaskKind, Result, digest_json, sha256};
 use quanta_render::{OutputProfile, RenderSpec, create_mask, point_to_source};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::portrait::{
+    PORTRAIT_MODEL_ID, PortraitInference, portrait_model, portrait_pack_manifest,
+    validate_portrait_frame,
+};
 use crate::{CPU_MODEL_ID, CPU_V2_MODEL_ID, CpuPoint, CpuPointV2, Inference, MODEL_ID};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -119,7 +125,7 @@ impl SegmentPrompt {
                 &self.negative_points,
                 self.seed,
             ),
-            MODEL_ID => Err(Error::new(
+            MODEL_ID | PORTRAIT_MODEL_ID => Err(Error::new(
                 "model_unavailable",
                 "The requested segmentation model is not installed",
             )
@@ -134,6 +140,69 @@ impl SegmentPrompt {
         }
     }
 
+    pub fn validate_portrait(&self, frame: &Frame) -> Result<()> {
+        validate_portrait_frame(frame.width, frame.height)?;
+        if self.positive_points.len() != 1 {
+            return Err(Error::new(
+                "invalid_request",
+                "Portrait selection requires one face point",
+            )
+            .field("positive_points"));
+        }
+        if !self.negative_points.is_empty() {
+            return Err(Error::new(
+                "invalid_request",
+                "Portrait selection uses a single face point",
+            )
+            .field("negative_points"));
+        }
+        Ok(())
+    }
+
+    pub fn materialize_portrait(
+        &self,
+        frame: &Frame,
+        input_pixel_digest: &str,
+        rgb8: &[u8],
+        inference: PortraitInference,
+        provider: &str,
+    ) -> Result<(Vec<(Mask, Vec<u8>)>, Value)> {
+        self.validate_portrait(frame)?;
+        let mut masks = Vec::with_capacity(inference.masks.len());
+        let mut names = BTreeMap::new();
+        let mut rasters = BTreeMap::new();
+        for coverage in inference.masks {
+            let (mask, digest) = raster_mask(frame, &coverage.bytes)?;
+            names.insert(coverage.name, mask.id.clone());
+            rasters.insert(coverage.name, digest);
+            masks.push((mask, coverage.bytes));
+        }
+        let pack = portrait_pack_manifest();
+        let metadata = json!({
+            "model": portrait_model(),
+            "model_pack_digest": pack.digest(),
+            "graph_digests": pack.assets.iter().map(|asset| (&asset.name, &asset.sha256)).collect::<BTreeMap<_, _>>(),
+            "runtime": {"provider": provider, "version": "1.23.2", "threads": 1},
+            "source_revision": self.revision,
+            "source_frame": self.frame,
+            "input_pixel_digest": input_pixel_digest,
+            "input_rgb8_digest": sha256(rgb8),
+            "input_preprocessing_version": 1,
+            "idempotency_key": self.idempotency_key,
+            "request_digest": self.digest(),
+            "raster_format": "coverage-u8",
+            "named_masks": names,
+            "raster_digests": rasters,
+            "faces": inference.faces,
+            "person_detected": inference.person_detected,
+            "selected_face": inference.selected_face,
+            "prompt": {"positive_points": self.positive_points, "negative_points": self.negative_points},
+            "seed": self.seed,
+            "mapping": frame_mapping(frame),
+        });
+        Ok((masks, metadata))
+    }
+
     pub fn materialize(
         &self,
         frame: &Frame,
@@ -141,23 +210,7 @@ impl SegmentPrompt {
         rgb8: &[u8],
         inference: &Inference,
     ) -> Result<(Mask, Value)> {
-        if (frame.width as usize).checked_mul(frame.height as usize)
-            != Some(inference.coverage.len())
-        {
-            return Err(Error::new(
-                "inference_failed",
-                "Invalid segmentation coverage buffer length",
-            ));
-        }
-        let raster_digest = sha256(&inference.coverage);
-        let mask = create_mask(
-            frame,
-            MaskKind::Raster {
-                digest: raster_digest.clone(),
-                width: frame.width,
-                height: frame.height,
-            },
-        )?;
+        let (mask, raster_digest) = raster_mask(frame, &inference.coverage)?;
         let metadata = json!({
             "model": inference.model,
             "idempotency_key": self.idempotency_key,
@@ -183,13 +236,36 @@ impl SegmentPrompt {
                 "worker": inference.preprocessing,
             },
             "seed": self.seed,
-            "mapping": if let Some(map) = &frame.geometry {
-                json!({"geometry": map, "raster_width": frame.width, "raster_height": frame.height})
-            } else {
-                json!({"source_to_frame": frame.source_to_frame, "raster_width": frame.width, "raster_height": frame.height})
-            },
+            "mapping": frame_mapping(frame),
         });
         Ok((mask, metadata))
+    }
+}
+
+fn raster_mask(frame: &Frame, coverage: &[u8]) -> Result<(Mask, String)> {
+    if (frame.width as usize).checked_mul(frame.height as usize) != Some(coverage.len()) {
+        return Err(Error::new(
+            "inference_failed",
+            "Invalid segmentation coverage buffer length",
+        ));
+    }
+    let digest = sha256(coverage);
+    let mask = create_mask(
+        frame,
+        MaskKind::Raster {
+            digest: digest.clone(),
+            width: frame.width,
+            height: frame.height,
+        },
+    )?;
+    Ok((mask, digest))
+}
+
+fn frame_mapping(frame: &Frame) -> Value {
+    if let Some(map) = &frame.geometry {
+        json!({"geometry": map, "raster_width": frame.width, "raster_height": frame.height})
+    } else {
+        json!({"source_to_frame": frame.source_to_frame, "raster_width": frame.width, "raster_height": frame.height})
     }
 }
 
