@@ -1,4 +1,8 @@
-# Quanta
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./viewer/site/assets/Quanta-Wordmark-Dark.svg">
+  <img src="./viewer/site/assets/Quanta-Wordmark.svg" alt="Quanta logo">
+</picture>
+
 
 An agent-first photo editor. Quanta is NOT designed to be used by humans - but rather it enables agents to edit photos under a user's directive with tight feedback loops.
 
