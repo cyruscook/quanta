@@ -1,0 +1,68 @@
+[
+  {
+    "id": "gold200_135_1",
+    "pixels": 6305792,
+    "labeled_regions": 743,
+    "positive_pixels": 12087
+  },
+  {
+    "id": "gold200_135_2",
+    "pixels": 6305792,
+    "labeled_regions": 605,
+    "positive_pixels": 11401
+  },
+  {
+    "id": "cinestill800t_half_1",
+    "pixels": 5787648,
+    "labeled_regions": 563,
+    "positive_pixels": 25407
+  },
+  {
+    "id": "superia400_135_1",
+    "pixels": 6302713,
+    "labeled_regions": 1250,
+    "positive_pixels": 20360
+  },
+  {
+    "id": "film-aa-02",
+    "pixels": 16971840,
+    "labeled_regions": 1818,
+    "positive_pixels": 419843
+  },
+  {
+    "id": "film-aa-03",
+    "pixels": 16789824,
+    "labeled_regions": 1554,
+    "positive_pixels": 234571
+  },
+  {
+    "id": "film-aa-05",
+    "pixels": 16789824,
+    "labeled_regions": 1382,
+    "positive_pixels": 197959
+  },
+  {
+    "id": "train-wires",
+    "pixels": 5038848,
+    "labeled_regions": 0,
+    "positive_pixels": 0
+  },
+  {
+    "id": "train-waves",
+    "pixels": 5804084,
+    "labeled_regions": 0,
+    "positive_pixels": 0
+  },
+  {
+    "id": "train-eyelashes",
+    "pixels": 1856547,
+    "labeled_regions": 0,
+    "positive_pixels": 0
+  },
+  {
+    "id": "train-fabric",
+    "pixels": 13996800,
+    "labeled_regions": 0,
+    "positive_pixels": 0
+  }
+]

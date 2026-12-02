@@ -1,0 +1,335 @@
+{
+  "schema_version": 1,
+  "allocation": "Independent Open Images validation originals and masks. Each original appears once, and none is used to build or tune the postprocessing.",
+  "frame": "Decode original without rotation. Scale long edge to 320 with Pillow 12.0.0 Lanczos and round half up. Resize label with nearest-neighbor.",
+  "first_prompt": "First positive point and no negative points.",
+  "corrected_prompt": "All registered positive and negative points.",
+  "gates": {
+    "maximum_iou_loss_from_cpu_v2_each_frame": 0.02,
+    "minimum_iou_gain_on_an_uncertain_frame": 0.05,
+    "target_first_mask_ms": 2000,
+    "target_corrected_mask_ms": 250
+  },
+  "cases": [
+    {
+      "id": "low-contrast-1",
+      "category": "low-contrast",
+      "subject": "Squirrel",
+      "width": 320,
+      "height": 203,
+      "input": "low-contrast-1.png",
+      "input_sha256": "fedfcfaa8fb34dc9bdf12c131b22fdebf4f9da0228a989919f82771da550e7f8",
+      "reference": "low-contrast-1-mask.png",
+      "reference_sha256": "5e2c25b04334a1275eb5f0de97f3e53557078cc42361df5b9184af8c1ce93e32",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/0d6e80678b23b16b.jpg",
+      "source_sha256": "a765044fc94d2a9dfa2841a15ed072c2715d658414f4af306949449e875318e9",
+      "source_credit": "Ag\u00eancia Bras\u00edlia",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/agenciabrasilia/16743451449",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "0d6e80678b23b16b_m071qp_c1c00f41.png",
+      "upstream_mask_sha256": "09bb11dc91701d70bf23baa731c30ef3fd23a93b91dc90ea9dd02bdf020d0b03",
+      "boundary_luma_range_in_5x5": 0.24705880880355835,
+      "positive_points": [
+        [
+          135.5,
+          90.5
+        ],
+        [
+          106.5,
+          91.5
+        ]
+      ],
+      "negative_points": [
+        [
+          94.5,
+          60.5
+        ],
+        [
+          242.5,
+          118.5
+        ]
+      ]
+    },
+    {
+      "id": "low-contrast-2",
+      "category": "low-contrast",
+      "subject": "Frog",
+      "width": 320,
+      "height": 237,
+      "input": "low-contrast-2.png",
+      "input_sha256": "fbd4b1af0b91f3ca498d42384226ee50edfbe49293d6b01d7827327363465933",
+      "reference": "low-contrast-2-mask.png",
+      "reference_sha256": "edd0e31060faa2a7f257222524bf355f7041b4cfb28ecd574d4abc71465f64f0",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/02682a455ece74dd.jpg",
+      "source_sha256": "9008a0976026bd4d3b28909a8f9db54883cd7a8a48790e6d90b48c5d32465dd0",
+      "source_credit": "Saroj Kumar Mishra",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/sarojmishra/5994557818",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "02682a455ece74dd_m09ld4_7d26450a.png",
+      "upstream_mask_sha256": "0e3e98e4de4f72e4b8ed129de63ba86a4c78918d54fb9e336582f7fff4fe54c3",
+      "boundary_luma_range_in_5x5": 0.30588236451148987,
+      "positive_points": [
+        [
+          224.5,
+          140.5
+        ],
+        [
+          247.5,
+          146.5
+        ]
+      ],
+      "negative_points": [
+        [
+          241.5,
+          184.5
+        ],
+        [
+          185.5,
+          173.5
+        ]
+      ]
+    },
+    {
+      "id": "small-subject-1",
+      "category": "small-subject",
+      "subject": "Car",
+      "width": 320,
+      "height": 180,
+      "input": "small-subject-1.png",
+      "input_sha256": "10947d20e2d034759b2e9177008df54e100351e089f2890ecd7804d41bc8ea02",
+      "reference": "small-subject-1-mask.png",
+      "reference_sha256": "320eecc18617b9f0561c4f91ae9a6d7471e18fb155454fa64e7e2fcf8b4441b3",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/02fcf5654c103ede.jpg",
+      "source_sha256": "90d0f540cf2f40c7ce1e40f12a26ecbca433b7bd0026f5ebede780ca46cae81f",
+      "source_credit": "dave_7",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/daveseven/14224613082",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "02fcf5654c103ede_m0k4j_fd775fe4.png",
+      "upstream_mask_sha256": "5b81a9c66e7e8a4acf7e9a6971b0bf2e9c7618bed35ab501d1b9608908c440d9",
+      "boundary_luma_range_in_5x5": 0.5960783958435059,
+      "positive_points": [
+        [
+          144.5,
+          15.5
+        ],
+        [
+          130.5,
+          15.5
+        ]
+      ],
+      "negative_points": [
+        [
+          160.5,
+          7.5
+        ],
+        [
+          119.5,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "small-subject-2",
+      "category": "small-subject",
+      "subject": "Car",
+      "width": 320,
+      "height": 240,
+      "input": "small-subject-2.png",
+      "input_sha256": "741cfa2bd98f7515431f94948458676b384fd22cbc492eb1759be036f7ed805b",
+      "reference": "small-subject-2-mask.png",
+      "reference_sha256": "21663b60fd447a1b600b2811f256e50bfdc339ce4c2ca87de06d720831010206",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/03df40e50dfc9098.jpg",
+      "source_sha256": "f6c01ce49d9e6b48af35f995dad7ee422e4a66123bdda8198398a48c0d77c14d",
+      "source_credit": "Larry Ziffle",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/larry-ziffle/6159883251",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "03df40e50dfc9098_m0k4j_896d86ba.png",
+      "upstream_mask_sha256": "d0ee55cef15c7e7893ab505a9c704eb683b5c5ba394207d229561048b708c421",
+      "boundary_luma_range_in_5x5": 0.6745097637176514,
+      "positive_points": [
+        [
+          0.5,
+          73.5
+        ],
+        [
+          17.5,
+          66.5
+        ]
+      ],
+      "negative_points": [
+        [
+          11.5,
+          86.5
+        ],
+        [
+          41.5,
+          73.5
+        ]
+      ]
+    },
+    {
+      "id": "repeated-texture-1",
+      "category": "repeated-texture",
+      "subject": "Giraffe",
+      "width": 320,
+      "height": 240,
+      "input": "repeated-texture-1.png",
+      "input_sha256": "0b7d71318fa605594ea5ae5ba4b587262be12fbc7ace5182f5de6d9ea736ea46",
+      "reference": "repeated-texture-1-mask.png",
+      "reference_sha256": "8ad089814aa4d7ebb30cfb43c811af1daebed0aef19d62166ff15d4bed9502c9",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/06f6ec0edb1818e2.jpg",
+      "source_sha256": "a83037a35ed88211805293d3ed012d22e17ef5360aa5bb88dd1308c5b6c082e1",
+      "source_credit": "Amy",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/amylovesyah/5094162735",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "06f6ec0edb1818e2_m03bk1_da870326.png",
+      "upstream_mask_sha256": "a66db550020cd3509f06fc436bb04172eae9f65327c2292aa9658cd438401a0f",
+      "boundary_luma_range_in_5x5": 0.4627451002597809,
+      "positive_points": [
+        [
+          139.5,
+          0.5
+        ],
+        [
+          165.5,
+          27.5
+        ]
+      ],
+      "negative_points": [
+        [
+          141.5,
+          75.5
+        ],
+        [
+          189.5,
+          71.5
+        ]
+      ]
+    },
+    {
+      "id": "repeated-texture-2",
+      "category": "repeated-texture",
+      "subject": "Zebra",
+      "width": 320,
+      "height": 213,
+      "input": "repeated-texture-2.png",
+      "input_sha256": "326a531329f517efc9140b780b084f09eb2d6732475bb3c2560033027244d298",
+      "reference": "repeated-texture-2-mask.png",
+      "reference_sha256": "507731bba235a8ebb9a94c93f03b32c9eecb9b2746096d5aab92fafa7b5a6c33",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/07a58a64d83c0d1f.jpg",
+      "source_sha256": "e1497e5ee5adeee093b4f10476c9a737104ce3d2ef8122d20a7c3ce391a01b5a",
+      "source_credit": "Kevin Walsh",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/86624586@N00/109684404",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "07a58a64d83c0d1f_m0898b_87343a9f.png",
+      "upstream_mask_sha256": "09322c70b68f53937ad331eda55cd2775943b67dc1718b063643bce0b4a2fa6c",
+      "boundary_luma_range_in_5x5": 0.5529412031173706,
+      "positive_points": [
+        [
+          135.5,
+          87.5
+        ],
+        [
+          112.5,
+          71.5
+        ]
+      ],
+      "negative_points": [
+        [
+          85.5,
+          99.5
+        ],
+        [
+          242.5,
+          118.5
+        ]
+      ]
+    },
+    {
+      "id": "occlusion-1",
+      "category": "occlusion",
+      "subject": "Bicycle wheel",
+      "width": 320,
+      "height": 213,
+      "input": "occlusion-1.png",
+      "input_sha256": "49a05c4ead471b704d276170bf76788a32ad29ffd03f23a35a3e3e3f382973a9",
+      "reference": "occlusion-1-mask.png",
+      "reference_sha256": "4bcbfa6ebf755bb0b79256b326c9669b4100ca7c0c20e45331e655db38f6763c",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/00e9084d1bc8e0ea.jpg",
+      "source_sha256": "7f9027ac3310baa8c05f553178a116eb6192518836d70f35472819a7ea2b2416",
+      "source_credit": "influenZia marketing",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/influenzia/5599702283",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "00e9084d1bc8e0ea_m01bqk0_00d00d11.png",
+      "upstream_mask_sha256": "a23557f315bb5306d5a1606c355e3f820b96b35a9e1f0b9744a031648f0bf3a9",
+      "boundary_luma_range_in_5x5": 0.541176438331604,
+      "positive_points": [
+        [
+          75.5,
+          140.5
+        ],
+        [
+          50.5,
+          85.5
+        ]
+      ],
+      "negative_points": [
+        [
+          105.5,
+          141.5
+        ],
+        [
+          89.5,
+          162.5
+        ]
+      ]
+    },
+    {
+      "id": "occlusion-2",
+      "category": "occlusion",
+      "subject": "Dog",
+      "width": 320,
+      "height": 200,
+      "input": "occlusion-2.png",
+      "input_sha256": "ae961dcd0aa435667d06ea5c0e7ef7a3d354eeb14b6c401c062fd3eb1b9e4d3c",
+      "reference": "occlusion-2-mask.png",
+      "reference_sha256": "65d071901a0c746c7c247ab3c58f37618dd20dd1e23c464bf4fc519e748a8816",
+      "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/08e585eb51cb8be0.jpg",
+      "source_sha256": "68203f912cc586e5b7ee932b038fda0d61de264af698af232a94dae1c05141eb",
+      "source_credit": "pike JO",
+      "source_license": "https://creativecommons.org/licenses/by/2.0/",
+      "source_landing": "https://www.flickr.com/photos/53847710@N04/4978643505",
+      "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-0.zip",
+      "label_member": "08e585eb51cb8be0_m0bt9lr_88d2c92d.png",
+      "upstream_mask_sha256": "400690dcca3d2f6acc0e4f0260c3ab5341e56f97e2a71c2f8adbd953a5aa0e6d",
+      "boundary_luma_range_in_5x5": 0.24705883860588074,
+      "positive_points": [
+        [
+          222.5,
+          121.5
+        ],
+        [
+          208.5,
+          141.5
+        ]
+      ],
+      "negative_points": [
+        [
+          156.5,
+          121.5
+        ],
+        [
+          142.5,
+          185.5
+        ]
+      ]
+    }
+  ]
+}

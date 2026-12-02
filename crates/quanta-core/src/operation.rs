@@ -109,7 +109,9 @@ const OPERATIONS: &[&str] = &[
     "white_balance",
     "exposure",
     "adaptive_grade",
+    "generative_repair",
     "reference_style",
+    "learned_denoise",
     "filmic_rgb",
     "sharpen",
 ];
@@ -209,6 +211,7 @@ pub fn operation_schema_for_renderer(
         | "exposure"
         | "adaptive_grade"
         | "reference_style"
+        | "learned_denoise"
         | "generative_repair"
         | "black_white_points"
         | "tone_curve"
@@ -383,6 +386,26 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
                 number("strength", "blend fraction", 0.0, 1.0, Some(json!(0.7))),
             ],
         ),
+        "learned_denoise" => (
+            "Blend retained native-scale FFDNet denoising into its matching developed source grid.",
+            Stage::Detail,
+            true,
+            "point sample from source-bound, non-overlapping retained denoising tiles",
+            vec![
+                ParameterSchema {
+                    name: "patches".into(),
+                    kind: ParameterType::ArtifactDigests,
+                    units: "SHA-256 digests of retained denoising tiles in row-major order".into(),
+                    required: true,
+                    minimum: None,
+                    maximum: None,
+                    multiple_of: None,
+                    values: Vec::new(),
+                    default: None,
+                },
+                number("strength", "blend fraction", 0.0, 1.0, Some(json!(0.125))),
+            ],
+        ),
         "generative_repair" => (
             "Apply a retained, frame-bound repair patch with editable strength.",
             Stage::Detail,
@@ -454,7 +477,9 @@ fn schema_definition(kind: &str, version: u32) -> Result<OperationSchema> {
     let domains = match kind {
         "demosaic" | "white_balance" => vec![InputDomain::Raw],
         "filmic_rgb" => vec![InputDomain::SceneLinear, InputDomain::Raw],
-        "adaptive_grade" | "reference_style" => vec![InputDomain::DisplayReferred],
+        "adaptive_grade" | "reference_style" | "learned_denoise" => {
+            vec![InputDomain::DisplayReferred]
+        }
         _ => DOMAINS.into(),
     };
     Ok(OperationSchema {

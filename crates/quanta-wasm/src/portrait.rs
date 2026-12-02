@@ -5,7 +5,8 @@ use quanta_ml::{
     SegmentPrompt,
     portrait::{
         PORTRAIT_MODEL_ID, PortraitCrop, PortraitInputs, PortraitLandmarks, portrait_coverage,
-        portrait_crops, portrait_inputs, portrait_pack_manifest,
+        portrait_crops, portrait_detail_input, portrait_has_support, portrait_inputs,
+        portrait_pack_manifest,
     },
     segment_rgb8,
 };
@@ -52,6 +53,14 @@ impl BrowserPortraitInput {
             .unwrap_or_default()
     }
 
+    #[wasm_bindgen(js_name = takePerson)]
+    pub fn take_person(&mut self) -> Vec<f32> {
+        self.pending
+            .as_mut()
+            .map(|pending| std::mem::take(&mut pending.inputs.person))
+            .unwrap_or_default()
+    }
+
     #[wasm_bindgen(js_name = takeDetector)]
     pub fn take_detector(&mut self) -> Vec<f32> {
         self.pending
@@ -60,11 +69,30 @@ impl BrowserPortraitInput {
             .unwrap_or_default()
     }
 
+    #[wasm_bindgen(js_name = detailDetector)]
+    pub fn detail_detector(&self, logits: Vec<f32>) -> Result<Vec<f32>, JsError> {
+        let pending = self
+            .pending
+            .as_ref()
+            .ok_or_else(|| js_error(invalid_session()))?;
+        if !pending.crops.is_empty() || !portrait_has_support(&logits).map_err(js_error)? {
+            return Ok(Vec::new());
+        }
+        portrait_detail_input(
+            pending.frame.width,
+            pending.frame.height,
+            &pending.rgb8,
+            pending.prompt.positive_points[0],
+        )
+        .map_err(js_error)
+    }
+
     #[wasm_bindgen(js_name = prepareCrops)]
     pub fn prepare_crops(
         &mut self,
         regressors: Vec<f32>,
         scores: Vec<f32>,
+        detail: bool,
     ) -> Result<usize, JsError> {
         let pending = self
             .pending
@@ -76,6 +104,7 @@ impl BrowserPortraitInput {
             &pending.rgb8,
             &regressors,
             &scores,
+            detail.then_some(pending.prompt.positive_points[0]),
         )
         .map_err(js_error)?;
         pending.landmarks.clear();
@@ -124,12 +153,15 @@ impl BrowserPortraitInput {
         root: &str,
         objects: &str,
         logits: Vec<f32>,
+        alphas: Vec<f32>,
     ) -> Result<BrowserReply, JsError> {
         let pending = self
             .pending
             .take()
             .ok_or_else(|| js_error(invalid_session()))?;
-        pending.publish(root, objects, logits).map_err(js_error)
+        pending
+            .publish(root, objects, logits, alphas)
+            .map_err(js_error)
     }
 }
 
@@ -216,7 +248,13 @@ impl ViewerRenderer {
 }
 
 impl PendingPortrait {
-    fn publish(self, root: &str, objects: &str, logits: Vec<f32>) -> QResult<BrowserReply> {
+    fn publish(
+        self,
+        root: &str,
+        objects: &str,
+        logits: Vec<f32>,
+        alphas: Vec<f32>,
+    ) -> QResult<BrowserReply> {
         let (mut manifest, generation) = read_project(root, objects)?;
         if let Some(result) = retained_result(&manifest, &self.document, &self.prompt)? {
             return encode_rasters_reply(result, None, BTreeMap::new());
@@ -230,6 +268,7 @@ impl PendingPortrait {
             self.frame.width,
             self.frame.height,
             &logits,
+            &alphas,
             &self.landmarks,
             self.prompt.positive_points[0],
         )?;

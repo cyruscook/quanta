@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "middlebury": {
+    "source": "https://vision.middlebury.edu/stereo/submit3/",
+    "conditions": "Local benchmark. The input frames and structured-light labels are fetched separately from Middlebury and are excluded from the repository.",
+    "archives": [
+      {"name": "MiddEval3-data-Q.zip", "sha256": "a1411f283b523541e0d2e8b3a1dd6618974a0e539aea0122490791a041fffc09"},
+      {"name": "MiddEval3-GT0-Q.zip", "sha256": "489b6a4015951a3c865aa54c0f37dcb648b5d0efad8019264e22499cef35ca45"}
+    ],
+    "cases": ["Jadeplant", "Motorcycle", "Piano", "Pipes", "Vintage"]
+  },
+  "model_profiles": {
+    "dav2-f32-518": {
+      "asset": "dav2-f32.onnx",
+      "model_revision": "4472b7362082ad9968fee890ca0f1e5aca36b93d",
+      "license": "Apache-2.0",
+      "sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+      "bytes": 99060839,
+      "url": "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx",
+      "long_edge": 518
+    },
+    "dav2-f32-266": {
+      "same_asset_as": "dav2-f32-518",
+      "long_edge": 266
+    },
+    "fastdepth-f32": {
+      "asset": "fastdepth-f32.onnx",
+      "model_revision": "Axelera Voyager SDK 1.9.0",
+      "license": "MIT (author repository and Axelera model inventory)",
+      "sha256": "7a9f571d9496555bbcc9c46dcb77f1357fb84d3f2608cd38af91fe66c96dfe85",
+      "bytes": 5420430,
+      "url": "https://media.axelera.ai/artifacts/model_cards/weights/depth_estimation/fast_depth_224x224.onnx",
+      "long_edge": 224
+    }
+  },
+  "gates": {
+    "per_original_pair_order_accuracy_min": 0.9,
+    "per_original_edge_f1_min": 0.5,
+    "per_original_near_range_iou_min": 0.7,
+    "normalized_depth_jump_min": 0.05,
+    "edge_tolerance_native_pixels": 2,
+    "native_wasm_error_relative_to_native_range": 0.002,
+    "astronaut_subject_background_gap_min": 0.1,
+    "test_seed": 4135
+  }
+}

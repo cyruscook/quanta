@@ -1,6 +1,6 @@
 use quanta_core::{Error, MAX_STYLE_EDGE, QResult, STYLE_PATCH_EDGE};
 
-use crate::pixels::srgb_to_linear;
+use crate::pixels::{linear_to_srgb, srgb_to_linear};
 
 pub const STYLE_TILE_EDGE: usize = 384;
 pub const STYLE_TILE_STRIDE: usize = STYLE_PATCH_EDGE as usize;
@@ -18,6 +18,7 @@ pub struct StyleTiles {
     sum: Vec<[f32; 4]>,
     taper: [f32; STYLE_TILE_EDGE],
     next: usize,
+    preview_origin: Option<(i32, i32)>,
 }
 
 impl StyleTiles {
@@ -51,7 +52,26 @@ impl StyleTiles {
                 0.5 - 0.5 * libm::cosf(std::f32::consts::PI * distance.min(1.0))
             }),
             next: 0,
+            preview_origin: None,
         })
+    }
+
+    /// Fit the entire small rendered preview to one reflected inference tile.
+    pub fn preview(width: u32, height: u32, source: Vec<[f32; 4]>) -> QResult<Self> {
+        if width > STYLE_TILE_EDGE as u32 || height > STYLE_TILE_EDGE as u32 {
+            return Err(Error::new(
+                "resource_limit",
+                "Style preview exceeds its 384-pixel frame",
+            ));
+        }
+        let mut preview = Self::new(width, height, source)?;
+        preview.columns = 1;
+        preview.rows = 1;
+        preview.preview_origin = Some((
+            -(STYLE_TILE_EDGE as i32 - width as i32) / 2,
+            -(STYLE_TILE_EDGE as i32 - height as i32) / 2,
+        ));
+        Ok(preview)
     }
 
     pub fn tile_count(&self) -> usize {
@@ -126,12 +146,47 @@ impl StyleTiles {
     }
 
     fn origin(&self) -> (i32, i32) {
+        if let Some(origin) = self.preview_origin {
+            return origin;
+        }
         let coordinate = |index| (index * STYLE_TILE_STRIDE) as i32 - HALO as i32;
         (
             coordinate(self.next % self.columns),
             coordinate(self.next / self.columns),
         )
     }
+}
+
+/// Blend a preview in linear sRGB and return encoded RGBA with the source alpha.
+pub fn blend_style_preview(
+    source: &[[f32; 4]],
+    styled: &[[f32; 3]],
+    mask: Option<&[[f32; 4]]>,
+    strength: f32,
+) -> QResult<Vec<[f32; 4]>> {
+    if source.len() != styled.len() || mask.is_some_and(|values| values.len() != source.len()) {
+        return Err(Error::new(
+            "frame_mismatch",
+            "Style preview samples do not match their frame",
+        ));
+    }
+    Ok(source
+        .iter()
+        .zip(styled)
+        .enumerate()
+        .map(|(index, (&original, target))| {
+            let weight = strength * mask.map_or(1.0, |coverage| coverage[index][0]);
+            if weight == 0.0 || original[3] == 0.0 {
+                return original;
+            }
+            let mut pixel = original;
+            for channel in 0..3 {
+                let linear = srgb_to_linear(original[channel]);
+                pixel[channel] = linear_to_srgb(linear * (1.0 - weight) + target[channel] * weight);
+            }
+            pixel
+        })
+        .collect())
 }
 
 fn reflect(coordinate: i32, extent: usize) -> usize {
@@ -163,6 +218,23 @@ mod tests {
                 assert!((srgb_to_linear(input[channel]) - result[channel]).abs() <= 2e-6);
             }
         }
+    }
+
+    #[test]
+    fn whole_frame_preview_uses_one_tile_and_preserves_protected_samples() {
+        let source = vec![[-0.0, 0.6, 0.8, 0.5]; 350 * 384];
+        let mut preview = StyleTiles::preview(350, 384, source.clone()).unwrap();
+        assert_eq!(preview.tile_count(), 1);
+        preview.accept(&vec![0.4; TILE_CHANNELS]).unwrap();
+        let styled = preview.finish().unwrap();
+        let coverage = vec![[0.0; 4]; source.len()];
+        let protected = blend_style_preview(&source, &styled, Some(&coverage), 1.0).unwrap();
+        assert!(
+            source.iter().zip(protected).all(|(original, result)| {
+                original.map(f32::to_bits) == result.map(f32::to_bits)
+            })
+        );
+        assert_eq!(styled.len(), source.len());
     }
 
     #[test]

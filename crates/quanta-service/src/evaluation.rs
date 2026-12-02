@@ -145,6 +145,10 @@ impl RasterSource for VerifiedRasters<'_> {
         self.manifest.repair_patch(digest)
     }
 
+    fn relative_depth_map(&self, digest: &str) -> Option<&[u8]> {
+        self.manifest.relative_depth_map(digest)
+    }
+
     fn adaptive_grade_lut(&self, digest: &str) -> Option<&[u8]> {
         self.manifest.grade_lut(digest)
     }

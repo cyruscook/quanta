@@ -31,9 +31,9 @@ stage=$(mktemp -d dist/.viewer.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"
 # Keep the deployment limited to the application's source files and generated WASM assets.
-cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js,portrait.js,author.js,project-archive.js,offline.js,model-packs.js,model-runtime.js,AGENT.md} "$stage/"
+cp viewer/{index.html,styles.css,app.js,review.js,review-link.js,review-session.js,remove-author.js,render-client.js,storage.js,worker.js,portrait.js,author.js,project-archive.js,offline.js,model-packs.js,model-runtime.js,style-inference.js,denoise-inference.js,AGENT.md} "$stage/"
 cp viewer/{NOTICE.md,rawler-LGPL-2.1.txt} "$stage/"
-printf '{"version":"%s","commit":"%s"}\n' "$version" "$commit" > "$stage/version.json"
+printf '{"version":"%s","commit":"%s","channel":"development"}\n' "$version" "$commit" > "$stage/version.json"
 
 mkdir "$stage/models"
 if [[ -n ${QUANTA_ORT_DIST:-} ]]; then
@@ -44,6 +44,7 @@ if [[ -n ${QUANTA_ORT_DIST:-} ]]; then
   python3 - "$QUANTA_ORT_DIST" "$stage/models" "$grade_pack_url" <<'PY'
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -71,7 +72,10 @@ for notice in lock["notices"]:
         raise SystemExit(f"ONNX Runtime Web notice differs from its pinned digest: {path.name}")
     shutil.copyfile(path, destination / path.name)
 packs = []
-for pack_id in ["quanta-adaptive-grade", "mediapipe-portrait"]:
+pack_ids = json.loads((lock_path.parent / "distribution.json").read_text(encoding="utf-8"))
+if os.environ.get("QUANTA_EXPERIMENTAL_DEPTH_PACK") == "1":
+    pack_ids.append("quanta-depth-anything-v2-small-fp32")
+for pack_id in pack_ids:
     path = Path("packaging/model-packs") / pack_id / "manifest.json"
     data = path.read_bytes()
     manifest = json.loads(data)

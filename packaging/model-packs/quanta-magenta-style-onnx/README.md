@@ -1,0 +1,9 @@
+# Magenta reference style ONNX pack
+
+This pack converts the published Google Magenta arbitrary image stylization prediction and transfer graphs from FP16 TFLite to opset 17 ONNX. Conversion folds stored constants and canonicalizes graph names for reproducibility. The two trained graphs and the converted pack carry Apache-2.0 license terms. [Manifest](manifest.json) · [License](LICENSE) · [Upstream assets](../quanta-magenta-style/manifest.json)
+
+Install both ONNX assets at `$QUANTA_MODEL_PACKS_DIR/quanta-magenta-style-onnx/1/`. Use the same local ONNX Runtime 1.23.x shared library as native adaptive grade. Reproduce the pinned bytes with `style_convert.py` and its separate conversion requirements. [Benchmark and conversion steps](../../../benchmarks/grade-depth-style/README.md)
+
+Call `style-preview` to inspect a 384-pixel preview from one inference tile. It returns a PNG without publishing a candidate. Call `style` with a local JPEG or PNG `reference`, a developed `revision`, a new node `id` and optional `strength` and `mask`. The native path accepts display-referred source grids up to 1024 pixels per axis. Start from a revision before geometry and output operations. Inference uses the display orientation and maps the accepted pixels onto the original source grid.
+
+The reference embedding is cached by reference file digest and pack digest. Native-scale content uses 384-pixel tiles on a 256-pixel stride with reflected source borders and raised-cosine overlap. The accepted result retains complete, non-overlapping source-grid tiles in the same authority store as generative repair, with editable strength and mask. Replay needs the source and retained patches. Repairs and styles share a 32 MiB per-project patch budget. A 1024 × 1024 style uses just over 16 MiB, including patch headers. When input edits ahead of the style node change, generate a new style candidate for the new revision.

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "allocation": "An Open Images validation original absent from the close group development composite and the candidate comparison fixtures.",
+  "label_coverage": "Two instance masks label different people. The source includes additional unlabeled people, so score recall on each provided instance.",
+  "photo": {
+    "path": "group-dog-show.png",
+    "sha256": "7a9135f17bec9402d5eb1e8cd306571fec039242cc0fbdb2e5f1e4551401a423",
+    "source_url": "https://open-images-dataset.s3.amazonaws.com/validation/6b4bd4c189cccaed.jpg",
+    "source_sha256": "d68ca26a156f7e88327795be17481631b52a992114118578d14471506aee5725",
+    "credit": "Baltimore RecNParks",
+    "source_license": "https://creativecommons.org/licenses/by/2.0/",
+    "source_landing": "https://www.flickr.com/photos/bmorerecnparks/8280397715",
+    "label_url": "https://storage.googleapis.com/openimages/v5/validation-masks/validation-masks-6.zip"
+  },
+  "mapping": "Scale long edge to 320 with Pillow 12.0.0 Lanczos and round half up; labels use nearest neighbor.",
+  "prompt": [
+    30.5,
+    15.5
+  ],
+  "annotated_instances": [
+    {
+      "path": "group-dog-show-person-1.png",
+      "sha256": "272ad032dc42b5ca13121156fdd5a86a3d980cb50c79a16d27b298b797835810",
+      "label_member": "6b4bd4c189cccaed_m01g317_14429df4.png",
+      "upstream_mask_sha256": "ee685e4c373caa29b9c22dec6c8d24283c8d4b584d9fd2d60927774bd7247a05",
+      "minimum_recall": 0.65
+    },
+    {
+      "path": "group-dog-show-person-2.png",
+      "sha256": "1a332528e45a85b839299b0a0cf2d147783c40e990bc453074a07bb3e83a27ae",
+      "label_member": "6b4bd4c189cccaed_m01g317_1a5fb56d.png",
+      "upstream_mask_sha256": "9e15118ebfb3d3200e86ac65d275a59cd8804178e93ede3f108b758609071ef9",
+      "minimum_recall": 0.65
+    }
+  ]
+}

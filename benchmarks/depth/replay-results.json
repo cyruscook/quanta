@@ -1,0 +1,23 @@
+[
+  {
+    "engine": "chromium",
+    "version": "156.0.8078.79",
+    "map": "f344571f1b739d9a9797969aa678baed18283d4c629b39ad965a49b93ad3473c",
+    "originalDigest": "ca9717265de997ab37a457b76ae66498ede8977db0d757857af161b2ad19825c",
+    "edited": "cf9518ca0fcb2f0fac19f9891a71cc8fbf1f019d84482e5f1779ad1f5305fb2f"
+  },
+  {
+    "engine": "firefox",
+    "version": "153.0",
+    "map": "f344571f1b739d9a9797969aa678baed18283d4c629b39ad965a49b93ad3473c",
+    "originalDigest": "ca9717265de997ab37a457b76ae66498ede8977db0d757857af161b2ad19825c",
+    "edited": "cf9518ca0fcb2f0fac19f9891a71cc8fbf1f019d84482e5f1779ad1f5305fb2f"
+  },
+  {
+    "engine": "webkit",
+    "version": "26.5",
+    "map": "f344571f1b739d9a9797969aa678baed18283d4c629b39ad965a49b93ad3473c",
+    "originalDigest": "ca9717265de997ab37a457b76ae66498ede8977db0d757857af161b2ad19825c",
+    "edited": "cf9518ca0fcb2f0fac19f9891a71cc8fbf1f019d84482e5f1779ad1f5305fb2f"
+  }
+]

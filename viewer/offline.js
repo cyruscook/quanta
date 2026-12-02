@@ -3,7 +3,7 @@ const cacheName = `quanta-shell-${self.registration.scope}-${version}`;
 const shell = [
   './', './index.html', './styles.css', './app.js', './author.js', './project-archive.js',
   './review.js', './review-link.js', './review-session.js', './remove-author.js', './storage.js',
-  './render-client.js', './worker.js', './portrait.js', './model-packs.js', './model-runtime.js', './models/runtime.json',
+  './render-client.js', './worker.js', './portrait.js', './model-packs.js', './model-runtime.js', './style-inference.js', './denoise-inference.js', './models/runtime.json',
   './version.json', './wasm/quanta_wasm.js', './wasm/quanta_wasm_bg.wasm',
 ].map((path) => new URL(path, self.registration.scope).href);
 

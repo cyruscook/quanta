@@ -1,0 +1,137 @@
+{
+  "sigma_srgb_codes": 12,
+  "method": "Linear-light interpolation of the frozen native FFDNet result",
+  "edge_metric": "Retained gradient amplitude at the strongest decile of original adjacent-luma differences",
+  "clean_matching_exposure": false,
+  "cases": {
+    "iso5000": {
+      "source_sha256": "6f12a02a21f64b284328ee6d3b2d1bab4439720cad2e881adf3da72592128b11",
+      "region": {
+        "x": 2820,
+        "y": 1886,
+        "width": 383,
+        "height": 249
+      },
+      "developer": "rawpy 0.25.1, LibRaw (0, 21, 4), AHD, camera WB, sRGB, no auto bright",
+      "graph_sha256": "5ca116bff02f57a029861e70b5bf766088e3af4b5fd69f91abe24606c74c542f",
+      "measurements": {
+        "0.0": {
+          "adjacent_luma_rms": 8.130132112872444,
+          "luma_rms_16_px": 13.954297236267491,
+          "strong_original_edge_fraction": 1.0
+        },
+        "0.125": {
+          "adjacent_luma_rms": 7.273914626876739,
+          "luma_rms_16_px": 13.245836320764209,
+          "strong_original_edge_fraction": 0.8926874842248874
+        },
+        "0.25": {
+          "adjacent_luma_rms": 6.449521524958046,
+          "luma_rms_16_px": 12.592478043301856,
+          "strong_original_edge_fraction": 0.7879473629784907
+        },
+        "0.5": {
+          "adjacent_luma_rms": 4.904837246000559,
+          "luma_rms_16_px": 11.457844071630568,
+          "strong_original_edge_fraction": 0.58422765462512
+        },
+        "0.75": {
+          "adjacent_luma_rms": 3.5681467714021147,
+          "luma_rms_16_px": 10.579109852689733,
+          "strong_original_edge_fraction": 0.38538972575991887
+        },
+        "1.0": {
+          "adjacent_luma_rms": 2.698571963400254,
+          "luma_rms_16_px": 10.001941823745359,
+          "strong_original_edge_fraction": 0.19992981744937388
+        }
+      }
+    },
+    "iso3200": {
+      "source_sha256": "811df582d97918987312fa0fceae3ad19a20532a64ebda9782764ac7e629c265",
+      "region": {
+        "x": 2820,
+        "y": 1885,
+        "width": 383,
+        "height": 249
+      },
+      "developer": "rawpy 0.25.1, LibRaw (0, 21, 4), AHD, camera WB, sRGB, no auto bright",
+      "graph_sha256": "5ca116bff02f57a029861e70b5bf766088e3af4b5fd69f91abe24606c74c542f",
+      "measurements": {
+        "0.0": {
+          "adjacent_luma_rms": 4.975534571069205,
+          "luma_rms_16_px": 20.490399279666835,
+          "strong_original_edge_fraction": 1.0
+        },
+        "0.125": {
+          "adjacent_luma_rms": 4.4209412888973665,
+          "luma_rms_16_px": 20.275033083824834,
+          "strong_original_edge_fraction": 0.8907822952582584
+        },
+        "0.25": {
+          "adjacent_luma_rms": 3.880395781956302,
+          "luma_rms_16_px": 20.089874203048442,
+          "strong_original_edge_fraction": 0.7823033564781319
+        },
+        "0.5": {
+          "adjacent_luma_rms": 2.8613915966129686,
+          "luma_rms_16_px": 19.808625753184963,
+          "strong_original_edge_fraction": 0.5668278980067655
+        },
+        "0.75": {
+          "adjacent_luma_rms": 2.0161849233206195,
+          "luma_rms_16_px": 19.645572816859328,
+          "strong_original_edge_fraction": 0.352958381187677
+        },
+        "1.0": {
+          "adjacent_luma_rms": 1.6310871696864035,
+          "luma_rms_16_px": 19.601617736050276,
+          "strong_original_edge_fraction": 0.15361308643746063
+        }
+      }
+    },
+    "iso1250": {
+      "source_sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8",
+      "region": {
+        "x": 2409,
+        "y": 1607,
+        "width": 383,
+        "height": 249
+      },
+      "developer": "Quanta 6.5.0 native RAW development and default filmic view",
+      "graph_sha256": "5ca116bff02f57a029861e70b5bf766088e3af4b5fd69f91abe24606c74c542f",
+      "measurements": {
+        "0.0": {
+          "adjacent_luma_rms": 5.845465599700665,
+          "luma_rms_16_px": 16.045269674890694,
+          "strong_original_edge_fraction": 1.0
+        },
+        "0.125": {
+          "adjacent_luma_rms": 5.229135480145978,
+          "luma_rms_16_px": 15.756971242268031,
+          "strong_original_edge_fraction": 0.8932660260438533
+        },
+        "0.25": {
+          "adjacent_luma_rms": 4.635824878304938,
+          "luma_rms_16_px": 15.502195676510652,
+          "strong_original_edge_fraction": 0.788143795007597
+        },
+        "0.5": {
+          "adjacent_luma_rms": 3.5426912944882947,
+          "luma_rms_16_px": 15.096040518206287,
+          "strong_original_edge_fraction": 0.5820349412130797
+        },
+        "0.75": {
+          "adjacent_luma_rms": 2.66140270124692,
+          "luma_rms_16_px": 14.829073415314825,
+          "strong_original_edge_fraction": 0.3790426981806935
+        },
+        "1.0": {
+          "adjacent_luma_rms": 2.230697980758575,
+          "luma_rms_16_px": 14.704190709985959,
+          "strong_original_edge_fraction": 0.1972238900646321
+        }
+      }
+    }
+  }
+}

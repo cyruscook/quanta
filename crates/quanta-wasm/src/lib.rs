@@ -2,7 +2,11 @@
 
 mod assets;
 mod author;
+mod denoise;
+mod depth;
 mod portrait;
+mod repair_author;
+mod style;
 
 use std::{collections::BTreeMap, io::Cursor};
 
@@ -57,6 +61,11 @@ impl RasterSource for ActiveRasters<'_> {
         self.cache
             .get(digest)
             .map(|artifact| artifact.bytes.as_slice())
+    }
+
+    fn relative_depth_map(&self, digest: &str) -> Option<&[u8]> {
+        self.active.get(digest)?;
+        self.cache.get(digest).map(|asset| asset.bytes.as_slice())
     }
 
     fn adaptive_grade_lut(&self, digest: &str) -> Option<&[u8]> {
@@ -501,7 +510,12 @@ impl ViewerRenderer {
         let (width, height) = output_dimensions(&settings, geometry)?;
         let output_pixels = match encoding {
             Some(encoding) => check_export_size(width, height, encoding.format)?,
-            None => check_output_size(width, height)?,
+            None => {
+                let (work_width, work_height) = settings
+                    .region
+                    .map_or((width, height), |region| (region.width, region.height));
+                check_output_size(work_width, work_height)?
+            }
         };
         let bounded_encoding = encoding.is_some_and(|encoding| {
             encoding.bit_depth == 8
@@ -521,8 +535,16 @@ impl ViewerRenderer {
             headroom.min(MAX_RASTER_BYTES - active_bytes),
         );
         let checkpoint_bytes = (headroom - inactive_bytes) as usize;
-        self.checkpoints
-            .set_max_bytes(checkpoint_bytes.min(MAX_CHECKPOINT_BYTES));
+        // The normal cache cap cannot hold a camera-sized developed X-Trans plane.
+        // Reuse one verified plane only when it fits the existing render headroom.
+        let cap = if development_scratch_bytes > 0 {
+            let source_pixels =
+                u64::from(plan.source_grid.width) * u64::from(plan.source_grid.height);
+            MAX_CHECKPOINT_BYTES.max(source_pixels as usize * std::mem::size_of::<[f32; 4]>())
+        } else {
+            MAX_CHECKPOINT_BYTES
+        };
+        self.checkpoints.set_max_bytes(checkpoint_bytes.min(cap));
 
         self.raster_clock = self.raster_clock.saturating_add(1);
         let mut missing = Vec::new();

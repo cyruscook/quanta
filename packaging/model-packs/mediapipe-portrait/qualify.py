@@ -122,9 +122,13 @@ def save_mask(output, name, layer):
     Image.fromarray(np.rint(np.clip(layer, 0, 1) * 255).astype(np.uint8)).save(output / f"{name}.png")
 
 
-def assemble(output, logits, rgb, meshes):
-    background, hair, body, face, clothing, _ = coverage(logits, rgb.size)
-    global_masks = {"person": 1 - background, "hair": hair, "body-skin": body, "clothing": clothing}
+def assemble(output, logits, alphas, rgb, meshes):
+    _, hair, body, face, clothing, _ = coverage(logits, rgb.size)
+    person = np.asarray(Image.fromarray(alphas[0, 0]).resize(rgb.size, Image.Resampling.BILINEAR))
+    support = np.stack(coverage(logits, (256, 256))[1:5]).max(axis=0)
+    if not meshes and np.mean(support >= .55) < .02:
+        person = hair = body = clothing = np.zeros((rgb.height, rgb.width), dtype=np.float32)
+    global_masks = {"person": person, "hair": hair, "body-skin": body, "clothing": clothing}
     for name, mask in global_masks.items():
         save_mask(output, name, mask)
     for index, mesh in enumerate(meshes, 1):
@@ -140,16 +144,20 @@ def assemble(output, logits, rgb, meshes):
 
 
 def evaluate(sessions, input_image, output, vectors):
-    segmenter, detector, landmarker = sessions
+    segmenter, detector, landmarker, person = sessions
     rgb = Image.open(input_image).convert("RGB")
     inputs = frame_input(rgb, (256, 256))
     start = time.perf_counter()
     logits, = segmenter.run(None, {"input_29": inputs})
+    person_input = inputs.transpose(0, 3, 1, 2)
+    alphas, = person.run(None, {"pixel_values": person_input})
     segmentation_ms = (time.perf_counter() - start) * 1000
     if vectors:
         vectors.mkdir(parents=True, exist_ok=True)
         inputs.astype("<f4").tofile(vectors / "portrait.input")
         logits.astype("<f4").tofile(vectors / "portrait.logits")
+        person_input.astype("<f4").tofile(vectors / "person.input")
+        alphas.astype("<f4").tofile(vectors / "person.alphas")
     start = time.perf_counter()
     meshes = [
         landmarks(landmarker, rgb, box, vectors if index == 0 else None)
@@ -166,7 +174,7 @@ def evaluate(sessions, input_image, output, vectors):
     }))
     if output:
         output.mkdir(parents=True, exist_ok=True)
-        assemble(output, logits, rgb, meshes)
+        assemble(output, logits, alphas, rgb, meshes)
 
 
 def main():

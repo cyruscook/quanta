@@ -1,0 +1,638 @@
+{
+  "graph_sha256": "3b19ddc5653f69126a620e103ccc4b20553d3fa3c1a59445822f0dc60fffa1f1",
+  "graph_bytes": 30419,
+  "development": [
+    {
+      "id": "provia100_135_1",
+      "corpus": "FILM-R",
+      "inference_seconds": 7.557,
+      "scores": [
+        {
+          "matched": 18,
+          "proposals": 19261,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 2,
+          "proposals": 2779,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 1,
+          "proposals": 812,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 482,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 176,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 15,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 104,
+          "pixels": 5910528
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 104,
+          "pixels": 5910528
+        }
+      ]
+    },
+    {
+      "id": "provia100_135_2",
+      "corpus": "FILM-R",
+      "inference_seconds": 7.838,
+      "scores": [
+        {
+          "matched": 205,
+          "proposals": 73968,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 4,
+          "proposals": 1812,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 1,
+          "proposals": 245,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 41,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 5,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1321,
+          "pixels": 6299648
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1321,
+          "pixels": 6299648
+        }
+      ]
+    },
+    {
+      "id": "ektar100_135_1",
+      "corpus": "FILM-R",
+      "inference_seconds": 8.816,
+      "scores": [
+        {
+          "matched": 119,
+          "proposals": 41728,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 668,
+          "proposals": 4707,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 274,
+          "proposals": 1038,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 76,
+          "proposals": 394,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 15,
+          "proposals": 117,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1170,
+          "pixels": 6305792
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1170,
+          "pixels": 6305792
+        }
+      ]
+    },
+    {
+      "id": "film-aa-06",
+      "corpus": "FILM-AA",
+      "inference_seconds": 17.976,
+      "scores": [
+        {
+          "matched": 293,
+          "proposals": 60512,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 1263,
+          "proposals": 29295,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 1295,
+          "proposals": 6655,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 1287,
+          "proposals": 2585,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 919,
+          "proposals": 1316,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 99,
+          "proposals": 594,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 0,
+          "proposals": 3,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1334,
+          "pixels": 16611840
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 1334,
+          "pixels": 16611840
+        }
+      ]
+    },
+    {
+      "id": "film-aa-08",
+      "corpus": "FILM-AA",
+      "inference_seconds": 26.211,
+      "scores": [
+        {
+          "matched": 203,
+          "proposals": 61719,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 506,
+          "proposals": 31204,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 513,
+          "proposals": 8830,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 509,
+          "proposals": 3737,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 431,
+          "proposals": 1595,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 14,
+          "proposals": 185,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 538,
+          "pixels": 16730496
+        },
+        {
+          "matched": 0,
+          "proposals": 0,
+          "labels": 538,
+          "pixels": 16730496
+        }
+      ]
+    }
+  ],
+  "thresholds": [
+    {
+      "threshold": 0.2,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 496,
+        "proposals": 122231,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": 0.004057890387872144,
+        "recall": 0.26495726495726496,
+        "false_proposals_per_megapixel": 3651.063920656309
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 342,
+        "proposals": 134957,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": 0.002534140504012389,
+        "recall": 0.13179190751445086,
+        "false_proposals_per_megapixel": 7270.211311663533
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.35,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 1769,
+        "proposals": 60499,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": 0.029240152729797186,
+        "recall": 0.9449786324786325,
+        "false_proposals_per_megapixel": 1761.4242745319343
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 674,
+        "proposals": 9298,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": 0.07248870724887073,
+        "recall": 0.25973025048169557,
+        "false_proposals_per_megapixel": 465.7601482136932
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.5,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 1808,
+        "proposals": 15485,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": 0.11675815305134,
+        "recall": 0.9658119658119658,
+        "false_proposals_per_megapixel": 410.1992133964459
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 276,
+        "proposals": 2095,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": 0.13174224343675417,
+        "recall": 0.10635838150289018,
+        "false_proposals_per_megapixel": 98.23953033403384
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.65,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 1796,
+        "proposals": 6322,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": 0.2840873141410946,
+        "recall": 0.9594017094017094,
+        "false_proposals_per_megapixel": 135.74333843915434
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 76,
+        "proposals": 917,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": 0.08287895310796074,
+        "recall": 0.02928709055876686,
+        "false_proposals_per_megapixel": 45.42025564096892
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.8,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 1350,
+        "proposals": 2911,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": 0.46375815870834763,
+        "recall": 0.7211538461538461,
+        "false_proposals_per_megapixel": 46.81735556860803
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 15,
+        "proposals": 298,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": 0.050335570469798654,
+        "recall": 0.005780346820809248,
+        "false_proposals_per_megapixel": 15.28410504922022
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.9,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 113,
+        "proposals": 779,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": 0.14505776636713735,
+        "recall": 0.060363247863247864,
+        "false_proposals_per_megapixel": 19.974605258611753
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 0,
+        "proposals": 15,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": 0.0,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.810111575047008
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.95,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 0,
+        "proposals": 3,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": 0.0,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.08997569936311602
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.98,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.99,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.995,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "eligible": false
+    },
+    {
+      "threshold": 0.999,
+      "FILM-AA": {
+        "originals": 2,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 1872,
+        "pixels": 33342336,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "FILM-R": {
+        "originals": 3,
+        "matched": 0,
+        "proposals": 0,
+        "labels": 2595,
+        "pixels": 18515968,
+        "precision": null,
+        "recall": 0.0,
+        "false_proposals_per_megapixel": 0.0
+      },
+      "eligible": false
+    }
+  ],
+  "eligible": false
+}

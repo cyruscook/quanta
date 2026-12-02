@@ -1346,6 +1346,137 @@
         "type": "object"
       }
     },
+    "depth": {
+      "description": "Predict and retain a relative inverse-depth map with the explicitly installed experimental model.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "frame": {
+            "description": "Full developed sRGB observation frame.",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "model": {
+            "description": "Explicit installation ID for the experimental depth model.",
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "frame",
+          "model",
+          "idempotency_key"
+        ],
+        "title": "DepthRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_depth",
+      "output_schema": {
+        "$defs": {
+          "DepthReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "depth_map": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "graph_sha256": {
+                "type": "string"
+              },
+              "input_revision": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "model_input_sha256": {
+                "type": "string"
+              },
+              "model_revision": {
+                "type": "string"
+              },
+              "pack_manifest_sha256": {
+                "type": "string"
+              },
+              "preprocessing": {
+                "type": "string"
+              },
+              "raw_extrema": {
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "runtime": {
+                "type": "string"
+              },
+              "size": {
+                "items": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "model",
+              "model_revision",
+              "pack_manifest_sha256",
+              "graph_sha256",
+              "runtime",
+              "preprocessing",
+              "input_revision",
+              "frame",
+              "model_input_sha256",
+              "depth_map",
+              "size",
+              "raw_extrema"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "inference": {
+            "$ref": "#/$defs/DepthReceipt"
+          }
+        },
+        "required": [
+          "document",
+          "inference"
+        ],
+        "title": "DepthResult",
+        "type": "object"
+      }
+    },
     "describe": {
       "description": "Inspect a document or retained revision. Read revision.recipe.operations for editable node IDs and order. Supply an operation type and version to look up its parameters and stage.",
       "input_schema": {
@@ -2291,6 +2422,46 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Editable selection from a saved relative inverse-depth map for this frame.",
+                "properties": {
+                  "digest": {
+                    "type": "string"
+                  },
+                  "feather": {
+                    "default": 0.0,
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "max": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "min": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "relative_depth_range",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "digest",
+                  "min",
+                  "max",
+                  "feather"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "properties": {
                   "digest": {
                     "type": "string"
@@ -3109,7 +3280,8 @@
               "correct_local_color_cast",
               "dodge_and_burn",
               "refine_detail",
-              "adaptive_photographic_grade"
+              "adaptive_photographic_grade",
+              "reference_image_stylization"
             ],
             "type": "string"
           }
@@ -3416,7 +3588,8 @@
               "correct_local_color_cast",
               "dodge_and_burn",
               "refine_detail",
-              "adaptive_photographic_grade"
+              "adaptive_photographic_grade",
+              "reference_image_stylization"
             ],
             "type": "string"
           },
@@ -5134,6 +5307,389 @@
         "type": "object"
       }
     },
+    "generative-repair": {
+      "description": "Repair a native-grid target with a local trained model or predictable texture samples, retaining an editable candidate.",
+      "input_schema": {
+        "$defs": {
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "x": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mask": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "strength": {
+            "default": 1.0,
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "target": {
+            "$ref": "#/$defs/Rect",
+            "description": "Bounding rectangle selected for repair in the mask\u2019s native-scale frame."
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "mask",
+          "id",
+          "target"
+        ],
+        "title": "GenerateRepairRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_generative_repair",
+      "output_schema": {
+        "$defs": {
+          "Alpha": {
+            "enum": [
+              "none",
+              "straight",
+              "premultiplied"
+            ],
+            "type": "string"
+          },
+          "Baseline": {
+            "properties": {
+              "view": {
+                "type": "string"
+              },
+              "working_space": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "working_space",
+              "view"
+            ],
+            "type": "object"
+          },
+          "InputDomain": {
+            "enum": [
+              "display_referred",
+              "scene_linear",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "Interpretation": {
+            "properties": {
+              "alpha": {
+                "$ref": "#/$defs/Alpha"
+              },
+              "bit_depth": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "decoder": {
+                "type": "string"
+              },
+              "domain": {
+                "$ref": "#/$defs/InputDomain"
+              },
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "orientation": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "domain",
+              "width",
+              "height",
+              "orientation",
+              "bit_depth",
+              "profile",
+              "transfer",
+              "alpha",
+              "decoder"
+            ],
+            "type": "object"
+          },
+          "Node": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
+                "type": "string"
+              },
+              "mask": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "params": {
+                "additionalProperties": true,
+                "default": {},
+                "type": "object"
+              },
+              "type": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "version",
+              "params"
+            ],
+            "type": "object"
+          },
+          "Recipe": {
+            "properties": {
+              "baseline": {
+                "$ref": "#/$defs/Baseline"
+              },
+              "dependencies": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "operations": {
+                "description": "Editable operation nodes in recipe order.",
+                "items": {
+                  "$ref": "#/$defs/Node"
+                },
+                "type": "array"
+              },
+              "renderer_version": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/SourceIdentity"
+              }
+            },
+            "required": [
+              "source",
+              "baseline",
+              "renderer_version",
+              "operations",
+              "dependencies"
+            ],
+            "type": "object"
+          },
+          "RepairProvenance": {
+            "additionalProperties": false,
+            "properties": {
+              "graph_sha256": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "model_input_sha256": {
+                "type": "string"
+              },
+              "preprocessing": {
+                "type": "string"
+              },
+              "runtime": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "model",
+              "graph_sha256",
+              "runtime",
+              "preprocessing",
+              "model_input_sha256"
+            ],
+            "type": "object"
+          },
+          "RepairReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "candidate": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "input_key": {
+                "type": "string"
+              },
+              "input_revision": {
+                "type": "string"
+              },
+              "patch_sha256": {
+                "type": "string"
+              },
+              "provenance": {
+                "$ref": "#/$defs/RepairProvenance"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "input_revision",
+              "frame",
+              "patch_sha256",
+              "input_key",
+              "provenance",
+              "candidate"
+            ],
+            "type": "object"
+          },
+          "Revision": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recipe": {
+                "$ref": "#/$defs/Recipe"
+              },
+              "recipe_digest": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "parent",
+              "recipe",
+              "recipe_digest"
+            ],
+            "type": "object"
+          },
+          "SourceIdentity": {
+            "properties": {
+              "digest": {
+                "type": "string"
+              },
+              "interpretation": {
+                "$ref": "#/$defs/Interpretation"
+              },
+              "plane": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "digest",
+              "plane",
+              "interpretation"
+            ],
+            "type": "object"
+          },
+          "Transfer": {
+            "enum": [
+              "srgb",
+              "linear"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "receipt": {
+            "$ref": "#/$defs/RepairReceipt"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "required": [
+          "revision",
+          "receipt"
+        ],
+        "title": "RepairResult",
+        "type": "object"
+      }
+    },
     "grade": {
       "description": "Predict a color grade from a developed thumbnail and retain its LUT in an unsaved candidate.",
       "input_schema": {
@@ -5744,6 +6300,367 @@
         "type": "object"
       }
     },
+    "learned-denoise": {
+      "description": "Reduce photographed noise with a locally installed learned model and retain editable source-grid tiles.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mask": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "string"
+          },
+          "sigma": {
+            "description": "Estimated noise standard deviation in 8-bit sRGB code values.",
+            "format": "float",
+            "maximum": 75,
+            "minimum": 0,
+            "type": "number"
+          },
+          "strength": {
+            "default": 0.125,
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "id",
+          "sigma"
+        ],
+        "title": "DenoiseRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_learned_denoise",
+      "output_schema": {
+        "$defs": {
+          "Alpha": {
+            "enum": [
+              "none",
+              "straight",
+              "premultiplied"
+            ],
+            "type": "string"
+          },
+          "Baseline": {
+            "properties": {
+              "view": {
+                "type": "string"
+              },
+              "working_space": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "working_space",
+              "view"
+            ],
+            "type": "object"
+          },
+          "DenoiseReceipt": {
+            "additionalProperties": false,
+            "properties": {
+              "candidate": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "graph_sha256": {
+                "type": "string"
+              },
+              "input_key": {
+                "type": "string"
+              },
+              "input_pixel_digest": {
+                "type": "string"
+              },
+              "input_revision": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "model_revision": {
+                "type": "string"
+              },
+              "pack_manifest_sha256": {
+                "type": "string"
+              },
+              "patches": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "preprocessing": {
+                "type": "string"
+              },
+              "runtime": {
+                "type": "string"
+              },
+              "sigma_srgb_codes": {
+                "format": "float",
+                "type": "number"
+              },
+              "source_fingerprint": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "model",
+              "model_revision",
+              "pack_manifest_sha256",
+              "graph_sha256",
+              "runtime",
+              "preprocessing",
+              "sigma_srgb_codes",
+              "source_fingerprint",
+              "input_revision",
+              "frame",
+              "input_key",
+              "input_pixel_digest",
+              "patches",
+              "candidate"
+            ],
+            "type": "object"
+          },
+          "InputDomain": {
+            "enum": [
+              "display_referred",
+              "scene_linear",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "Interpretation": {
+            "properties": {
+              "alpha": {
+                "$ref": "#/$defs/Alpha"
+              },
+              "bit_depth": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "decoder": {
+                "type": "string"
+              },
+              "domain": {
+                "$ref": "#/$defs/InputDomain"
+              },
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "orientation": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "transfer": {
+                "$ref": "#/$defs/Transfer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "domain",
+              "width",
+              "height",
+              "orientation",
+              "bit_depth",
+              "profile",
+              "transfer",
+              "alpha",
+              "decoder"
+            ],
+            "type": "object"
+          },
+          "Node": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Stable operation ID within this recipe. Use it to target or anchor edits.",
+                "type": "string"
+              },
+              "mask": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "params": {
+                "additionalProperties": true,
+                "default": {},
+                "type": "object"
+              },
+              "type": {
+                "type": "string"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "version",
+              "params"
+            ],
+            "type": "object"
+          },
+          "Recipe": {
+            "properties": {
+              "baseline": {
+                "$ref": "#/$defs/Baseline"
+              },
+              "dependencies": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "operations": {
+                "description": "Editable operation nodes in recipe order.",
+                "items": {
+                  "$ref": "#/$defs/Node"
+                },
+                "type": "array"
+              },
+              "renderer_version": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/SourceIdentity"
+              }
+            },
+            "required": [
+              "source",
+              "baseline",
+              "renderer_version",
+              "operations",
+              "dependencies"
+            ],
+            "type": "object"
+          },
+          "Revision": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "description": "User-visible name stored independently of the revision identity.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recipe": {
+                "$ref": "#/$defs/Recipe"
+              },
+              "recipe_digest": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "parent",
+              "recipe",
+              "recipe_digest"
+            ],
+            "type": "object"
+          },
+          "SourceIdentity": {
+            "properties": {
+              "digest": {
+                "type": "string"
+              },
+              "interpretation": {
+                "$ref": "#/$defs/Interpretation"
+              },
+              "plane": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "digest",
+              "plane",
+              "interpretation"
+            ],
+            "type": "object"
+          },
+          "Transfer": {
+            "enum": [
+              "srgb",
+              "linear"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "inference": {
+            "$ref": "#/$defs/DenoiseReceipt"
+          },
+          "revision": {
+            "$ref": "#/$defs/Revision"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "inference"
+        ],
+        "title": "DenoiseResult",
+        "type": "object"
+      }
+    },
     "mask": {
       "description": "Create or combine masks in a previously rendered frame.",
       "input_schema": {
@@ -6132,6 +7049,45 @@
                   "operation",
                   "left",
                   "right"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Editable selection from a saved relative inverse-depth map for this frame.",
+                "properties": {
+                  "digest": {
+                    "type": "string"
+                  },
+                  "feather": {
+                    "default": 0.0,
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "max": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "min": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "relative_depth_range",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "digest",
+                  "min",
+                  "max"
                 ],
                 "type": "object"
               },
@@ -6811,6 +7767,46 @@
                   "operation",
                   "left",
                   "right"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Editable selection from a saved relative inverse-depth map for this frame.",
+                "properties": {
+                  "digest": {
+                    "type": "string"
+                  },
+                  "feather": {
+                    "default": 0.0,
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "max": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "min": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "relative_depth_range",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "digest",
+                  "min",
+                  "max",
+                  "feather"
                 ],
                 "type": "object"
               },
@@ -9095,6 +10091,46 @@
                   "operation",
                   "left",
                   "right"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Editable selection from a saved relative inverse-depth map for this frame.",
+                "properties": {
+                  "digest": {
+                    "type": "string"
+                  },
+                  "feather": {
+                    "default": 0.0,
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "max": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "min": {
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "relative_depth_range",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "digest",
+                  "min",
+                  "max",
+                  "feather"
                 ],
                 "type": "object"
               },
@@ -11927,6 +12963,380 @@
         "type": "object"
       }
     },
+    "style-preview": {
+      "description": "Preview a reference style in one reflected inference tile.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "mask": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "strength": {
+            "default": 0.7,
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "document",
+          "revision",
+          "reference"
+        ],
+        "title": "StylePreviewRequest",
+        "type": "object"
+      },
+      "mcp_tool": "quanta_style_preview",
+      "output_schema": {
+        "$defs": {
+          "Frame": {
+            "properties": {
+              "full_height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "full_width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "geometry": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/GeometryMap"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Viewport-aware map for warped canvases. Exactly one mapping representation is present."
+              },
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "region": {
+                "$ref": "#/$defs/Rect"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "source_fingerprint": {
+                "type": "string"
+              },
+              "source_to_frame": {
+                "description": "Orthogonal pipeline mapping in continuous source coordinates, before orientation.\nFor [a, b, c, d, e, f], x' = ax + by + c, y' = dx + ey + f.",
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 6,
+                "minItems": 6,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "source_fingerprint",
+              "revision",
+              "width",
+              "height",
+              "region",
+              "full_width",
+              "full_height"
+            ],
+            "type": "object"
+          },
+          "GeometryMap": {
+            "additionalProperties": false,
+            "description": "A sequence of source-to-output projections in continuous edge-origin coordinates.",
+            "properties": {
+              "steps": {
+                "items": {
+                  "$ref": "#/$defs/GeometryStep"
+                },
+                "type": "array"
+              },
+              "version": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "version",
+              "steps"
+            ],
+            "type": "object"
+          },
+          "GeometryStep": {
+            "additionalProperties": false,
+            "properties": {
+              "input": {
+                "items": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "output": {
+                "items": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "transform": {
+                "$ref": "#/$defs/GeometryTransform"
+              }
+            },
+            "required": [
+              "input",
+              "output",
+              "transform"
+            ],
+            "type": "object"
+          },
+          "GeometryTransform": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Row-major coefficients for x'=ax+by+c, y'=dx+ey+f.",
+                "properties": {
+                  "coefficients": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 6,
+                    "minItems": 6,
+                    "type": "array"
+                  },
+                  "type": {
+                    "const": "affine",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "coefficients"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Row-major homogeneous matrices in continuous pixel coordinates.",
+                "properties": {
+                  "forward": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 9,
+                    "minItems": 9,
+                    "type": "array"
+                  },
+                  "inverse": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 9,
+                    "minItems": 9,
+                    "type": "array"
+                  },
+                  "type": {
+                    "const": "projective",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "forward",
+                  "inverse"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Full-frame correction with captured radius r*(c0+c1*r+c2*r\u00b2+c3*r\u00b3).",
+                "properties": {
+                  "center": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "coefficients": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "maximum_radius": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "radius_scale": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "radial",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "center",
+                  "radius_scale",
+                  "maximum_radius",
+                  "coefficients"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "PreviewArtifact": {
+            "properties": {
+              "digest": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "digest",
+              "mime_type",
+              "width",
+              "height",
+              "profile",
+              "frame"
+            ],
+            "type": "object"
+          },
+          "Rect": {
+            "additionalProperties": false,
+            "properties": {
+              "height": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "x": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "y": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "frame": {
+            "$ref": "#/$defs/Frame"
+          },
+          "model": {
+            "type": "string"
+          },
+          "model_revision": {
+            "type": "string"
+          },
+          "preview": {
+            "$ref": "#/$defs/PreviewArtifact"
+          },
+          "reference_sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "frame",
+          "preview",
+          "reference_sha256",
+          "model",
+          "model_revision"
+        ],
+        "title": "StylePreviewResult",
+        "type": "object"
+      }
+    },
     "verify": {
       "description": "Verify the committed project and its authoritative dependencies.",
       "input_schema": {
@@ -14593,6 +16003,129 @@
         }
       ],
       "title": "Try a grade fitted to the photograph"
+    },
+    {
+      "description": "Choose a display-referred revision before geometry or output edits, up to 1024 pixels per axis. Compare the candidate with its base at native scale. Inspect skin, fine lines, flat backgrounds and transitions between tiles. Adjust strength or attach a retained subject mask.",
+      "half_strength": [
+        {
+          "arguments": {
+            "base_revision": "$styled_revision",
+            "document": "$document",
+            "edits": [
+              {
+                "action": "set",
+                "node_id": "reference_style",
+                "params": {
+                  "strength": 0.35
+                }
+              }
+            ]
+          },
+          "captures": {
+            "half_revision": "/revision/id"
+          },
+          "command": "apply"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$half_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "inputs": {
+        "base_revision": "Retained revision from which to branch",
+        "document": "Path to an open Quanta document",
+        "expected_head": "Document head observed before editing, for the save step",
+        "reference": "Local photograph or illustration to supply the style"
+      },
+      "intent": "reference_image_stylization",
+      "operation": {
+        "description": "Blend retained native-scale reference stylization into the matching developed source grid.",
+        "domains": [
+          "display_referred"
+        ],
+        "neighborhood": "point sample from source-bound, non-overlapping retained style patches",
+        "parameters": [
+          {
+            "name": "patches",
+            "required": true,
+            "type": "artifact_digests",
+            "units": "SHA-256 digests of retained style patches, left to right then top to bottom"
+          },
+          {
+            "default": 0.7,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "name": "strength",
+            "required": false,
+            "type": "number",
+            "units": "blend fraction"
+          }
+        ],
+        "signal_contracts": [
+          {
+            "grid": "source",
+            "input": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "output": {
+              "alpha": "straight",
+              "intent": "display",
+              "primaries": "srgb",
+              "transfer": "linear",
+              "white_point": "D65"
+            },
+            "source_domain": "display_referred"
+          }
+        ],
+        "stage": "detail",
+        "supports_mask": true,
+        "type": "reference_style",
+        "version": 1
+      },
+      "save": {
+        "arguments": {
+          "document": "$document",
+          "expected_head": "$expected_head",
+          "revision": "$selected_revision"
+        },
+        "command": "save"
+      },
+      "steps": [
+        {
+          "arguments": {
+            "document": "$document",
+            "id": "reference_style",
+            "reference": "$reference",
+            "revision": "$base_revision",
+            "strength": 0.7
+          },
+          "captures": {
+            "styled_revision": "/revision/id"
+          },
+          "command": "style"
+        },
+        {
+          "arguments": {
+            "document": "$document",
+            "long_edge": 800,
+            "mode": "aligned",
+            "other_revision": "$styled_revision",
+            "revision": "$base_revision"
+          },
+          "command": "compare"
+        }
+      ],
+      "title": "Blend the style of a reference image"
     }
   ],
   "operations": [
@@ -15636,6 +17169,92 @@
       "version": 1
     },
     {
+      "description": "Apply a retained, frame-bound repair patch with editable strength.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "retained rectangle on the full-resolution source grid",
+      "parameters": [
+        {
+          "name": "patch",
+          "required": true,
+          "type": "text",
+          "units": "SHA-256 digest of the retained repair patch"
+        },
+        {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "strength",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": false,
+      "type": "generative_repair",
+      "version": 1
+    },
+    {
       "description": "Transfer same-image detail using translated bilinear sampling and a 3 by 3 alpha-weighted local mean.",
       "domains": [
         "display_referred",
@@ -16189,6 +17808,54 @@
       "supports_mask": true,
       "type": "hue_grade",
       "version": 2
+    },
+    {
+      "description": "Blend retained native-scale FFDNet denoising into its matching developed source grid.",
+      "domains": [
+        "display_referred"
+      ],
+      "neighborhood": "point sample from source-bound, non-overlapping retained denoising tiles",
+      "parameters": [
+        {
+          "name": "patches",
+          "required": true,
+          "type": "artifact_digests",
+          "units": "SHA-256 digests of retained denoising tiles in row-major order"
+        },
+        {
+          "default": 0.125,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "strength",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "learned_denoise",
+      "version": 1
     },
     {
       "description": "Align red and blue to green on the full source grid, using the specified radial calibration and clamped RGB sampling at sensor edges.",

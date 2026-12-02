@@ -1,0 +1,7 @@
+MediaPipe SelfieMulticlass, Selfie Segmentation and Face Landmarker model weights
+Copyright Google LLC
+
+This pack carries published ONNX conversions of the Google MediaPipe models.
+The ONNX graph bytes are unchanged. The manifest identifies the conversion
+repositories and exact graph revisions. Quanta supplies the preprocessing,
+pose association, and editable mask materialization.

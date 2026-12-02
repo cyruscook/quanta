@@ -179,13 +179,58 @@ function addBlobs(assets) {
   for (const { digest, bytes } of verified) renderer.addBlob(digest, bytes);
 }
 
-async function browserCommand({ command, requestJson, root, objects, projectId, sourceBytes, displayResidentBytes }) {
+async function browserCommand(payload, progress) {
+  const { command, requestJson, root, objects, projectId, sourceBytes, displayResidentBytes } = payload;
   const { bindings } = await loadModule();
   let reply;
   if (command === 'open') {
     const bytes = bytesWithin(sourceBytes, MAX_SOURCE_BYTES, 'source_size_limit',
       'This source exceeds the 128 MiB browser input limit.');
     reply = bindings.openBrowserProject(projectId, requestJson, bytes);
+  } else if (command === 'generative-repair') {
+    renderer.setDisplayResidentBytes(displayResidentBytes);
+    const input = renderer.browserRepairInput(requestJson, root, objects);
+    try {
+      let output = new Float32Array();
+      if (input.needsInference) {
+        const { inferGraph } = await import('./model-runtime.js');
+        const result = await inferGraph({
+          model: 'quanta-migan-places2', graph: 'repair.onnx', outputs: ['generated_rgb'],
+          feeds: { image_and_known: { dtype: 'float32', shape: [1, 4, 256, 256], data: input.takeTensor() } },
+        });
+        if (JSON.stringify(result.generated_rgb.shape) !== '[1,3,256,256]') {
+          throw renderError('invalid_model_output', 'The repair model returned an unexpected tensor shape.');
+        }
+        output = result.generated_rgb.data;
+      }
+      reply = bindings.publishBrowserRepair(input, root, objects, output, 'onnxruntime-web-wasm-1.23.2');
+    } finally {
+      input.free();
+    }
+  } else if (command === 'depth') {
+    renderer.setDisplayResidentBytes(displayResidentBytes);
+    const model = JSON.parse(requestJson).model;
+    const input = renderer.browserDepthInput(requestJson, root, objects);
+    let observation;
+    let data;
+    try {
+      if (input.previousResult) return { result: JSON.parse(input.previousResult) };
+      observation = input.observation;
+      data = input.takeTensor();
+    } finally {
+      input.free();
+    }
+    const { size: [width, height] } = JSON.parse(observation);
+    const { inferGraph } = await import('./model-runtime.js');
+    const { predicted_depth: predicted } = await inferGraph({
+      model, graph: 'depth-anything-fp32.onnx', outputs: ['predicted_depth'],
+      feeds: { pixel_values: { dtype: 'float32', data, shape: [1, 3, height, width] } },
+    });
+    if (predicted?.dtype !== 'float32' || predicted.shape.join(',') !== `1,${height},${width}`
+        || predicted.data.length !== width * height) {
+      throw renderError('inference_failed', 'The depth graph returned an unexpected shape.');
+    }
+    reply = bindings.publishBrowserDepth(requestJson, root, objects, observation, predicted.data);
   } else if (command === 'grade') {
     renderer.setDisplayResidentBytes(displayResidentBytes);
     const input = renderer.browserGradeInput(requestJson, root, objects);
@@ -210,6 +255,18 @@ async function browserCommand({ command, requestJson, root, objects, projectId, 
     const output = new DataView(bytes.buffer);
     lut.data.forEach((value, index) => output.setFloat32(index * 4, value, true));
     reply = bindings.publishBrowserGrade(requestJson, root, objects, observation, bytes, 'onnxruntime-web-wasm-1.23.2');
+  } else if (command === 'learned-denoise') {
+    renderer.setDisplayResidentBytes(displayResidentBytes);
+    const { proposeDenoise } = await import('./denoise-inference.js');
+    const result = await proposeDenoise(renderer, payload, progress);
+    if (result.previous) return { result: result.previous };
+    reply = result.reply;
+  } else if (command === 'style' || command === 'style-preview') {
+    renderer.setDisplayResidentBytes(displayResidentBytes);
+    bytesWithin(payload.referenceBytes, 32 * 1024 * 1024, 'source_size_limit',
+      'The style reference exceeds the 32 MiB browser input limit.');
+    const { proposeStyle } = await import('./style-inference.js');
+    reply = await proposeStyle(renderer, payload, progress);
   } else if (command === 'segment' && JSON.parse(requestJson).model === 'mediapipe-portrait') {
     renderer.setDisplayResidentBytes(displayResidentBytes);
     const { portraitCommand } = await import('./portrait.js');
@@ -247,7 +304,7 @@ const handlers = {
 
 self.onmessage = async ({ data: { id, type, payload } }) => {
   try {
-    const result = await handlers[type](payload);
+    const result = await handlers[type](payload, (progress) => self.postMessage({ id, progress }));
     const transfer = [result?.pixels?.buffer, result?.bytes?.buffer, result?.bitmap,
       result?.pixelBytes?.buffer, result?.previewBytes?.buffer].filter(Boolean);
     self.postMessage({ id, result }, transfer);

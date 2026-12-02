@@ -104,6 +104,7 @@ pub enum PhotographicIntent {
     DodgeAndBurn,
     RefineDetail,
     AdaptivePhotographicGrade,
+    ReferenceImageStylization,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]

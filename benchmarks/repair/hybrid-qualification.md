@@ -1,0 +1,27 @@
+# Texture-aware repair routing
+
+This experiment routes locally predictable periodic textures to the existing sample-based Remove v2 kernel. MI-GAN 256 remains the inference path for other supported targets. A qualifying hybrid must keep each previously frozen controlled-target MAE and gradient gate. Candidate preview and commits must identify which method ran.
+
+Calibrate the routing on generated 256 × 256 development contexts independently of the held-out repair crops. Search horizontal and vertical integer periods from 6 to 24 pixels using centered directional differences on known pixels only. Ignore pairs crossing the canvas edge and pairs whose samples touch masked pixels. In four quadrants, compute the normalized signed difference correlation for each period and for the two adjacent lags at distance two. Measure the second-smallest correlation and peak prominence across the quadrants so a single regular structure cannot decide the method. The fixed development corpus includes patterned checks and ribs, blurry bands, oblique isolated edges, multi-scale stochastic detail, and flat noisy fields. Report development classification, frozen rule, and controlled/pool routing before running public candidate checks.
+
+The synthetic development fit freezes a minimum correlation of 0.65, minimum prominence of 0.12, at least 200 valid sample pairs per quadrant and a minimum product of standard deviations of `0.003²`. The minimum scores among periodic contexts were 0.7787 correlation and 0.2853 prominence. The maxima among nonperiodic contexts were 0.4706 and 0.0426. At least three of four quadrants must contribute a matching phase. These fixed thresholds classify 32/32 development cases correctly. Evaluation on held-out inputs follows this freeze.
+
+On the controlled and pool windows, the frozen gate selected sampling only for the knit scratch. Its predicted horizontal displacement was 14 pixels. Testing the nearest synchronized samples on each side preserved more gradient than averaging repeated samples farther away. The first-neighbor implementation takes the mean of those two known sRGB samples, or the sole known neighbor at a boundary. MI-GAN runs if any target pixel lacks a valid sample. The comparison with Remove prompted this narrower sampling experiment after the earlier model benchmark. A further photographic holdout should assess the resulting router and sampling rule together. [Development scores](results/texture-development.json) · [Context decisions](results/texture-holdout.json)
+
+| Controlled target | Native candidate method | MAE | Gradient RMS to clean |
+| --- | --- | ---: | ---: |
+| Jetty | MI-GAN 256 | 4.8629 | 0.7954 |
+| Rock | MI-GAN 256 | 27.5833 | 0.7999 |
+| Knit | Periodic nearest samples | 4.7577 | 0.8278 |
+
+The actual CLI command passed every frozen controlled-target gate and preserved every pixel outside coverage. Each generated patch remains editable with inference disabled. The command requires a target rectangle and a mask created on the current revision’s full native orthogonal display frame. The largest target side is 208 pixels. [Native receipts and timings](results/hybrid-native.json)
+
+The native-grid mask may cover a retained regional observation. A regional rock mask and its full-frame equivalent produced the same SHA-256 patch. A 209-pixel target failed before inference. Browser agents can request a small unresized `region` for the mask while the repair still samples its broader context from the photograph.
+
+Chromium 156 generated both routes offline using the installed pack and the worker command. Jetty fresh output differed from native by at most `5.365e-7` in a float32 patch channel. The knit samples matched exactly. Native CLI and MCP rendered the saved browser-authored archives to the same pixel digests with inference disabled. First command times were 18.34 and 10.19 seconds in the shared debug build. Release-build device timing remains open. [Browser measurements](results/hybrid-chromium.json)
+
+Reproduce native candidates with the locally installed pack and `benchmarks/repair/hybrid_native.py`. Run `tests/viewer/generative-repair.mjs` against the resulting directory, a built viewer with that pack manifest registered, and the CLI and MCP binaries. Run `texture_routing.py` on the retained benchmark vectors to reproduce the development scores and held-out routing. [Native runner](hybrid_native.py) · [Browser runner](../../tests/viewer/generative-repair.mjs) · [Routing reference](texture_routing.py)
+
+A second offline Chromium run observed 3.62 seconds for warm MI-GAN and 0.61 seconds for warm periodic sampling. Rust recognized a repeated idempotency key and returned the already retained candidate, including when native inference was disabled. Changing the request with the same key returned `idempotency_conflict`. Fresh missing and corrupt packs failed before publication and left the project root unchanged. [Warm Chromium run](results/hybrid-chromium-warm.json) · [Retry and failure evidence](results/hybrid-retries.json)
+
+The combined optimized development viewer repeated both offline authored-candidate and archive-replay checks successfully. Warm MI-GAN took 5.10 seconds on the shared Linux host, above the three-second target. Warm sampling took 0.17 seconds. The two surfaces again matched their previously recorded patch tolerances and retained pixel digests. [Combined build measurements](results/hybrid-combined-chromium.json)

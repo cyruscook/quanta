@@ -32,6 +32,11 @@ for (const [prefix, directory, entries] of [
 
 const cases = [
   {
+    graph: 'selfie-general.onnx', inputName: 'pixel_values',
+    input: 'person.input', dims: [1, 3, 256, 256],
+    outputs: { alphas: 'person.alphas' },
+  },
+  {
     graph: 'selfie-multiclass.onnx', inputName: 'input_29',
     input: 'portrait.input', dims: [1, 256, 256, 3],
     outputs: { Identity: 'portrait.logits' },

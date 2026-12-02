@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { cli, digest } from './projects.mjs';
@@ -41,6 +42,14 @@ const browser = await chromium.launch({
 const context = await browser.newContext({ viewport: { width: 1360, height: 870 } });
 const page = await context.newPage();
 const timeout = 40_000;
+const packFiles = ['manifest.json', 'selfie-multiclass.onnx', 'face-detector.onnx', 'face-landmarks.onnx', 'selfie-general.onnx']
+  .map(name => resolve(pack, name));
+async function install(caller) {
+  await caller.locator('#model-input').setInputFiles(packFiles);
+  await caller.waitForFunction(async () =>
+    (await window.quanta.models.status()).some(pack => pack.id === 'mediapipe-portrait' && pack.status === 'installed'),
+  null, { timeout });
+}
 const call = async (command, request, caller = page) => caller.evaluate(async ({ command, request, timeout }) => {
   const port = window.quanta.connect();
   return new Promise((resolve, reject) => {
@@ -58,13 +67,7 @@ const call = async (command, request, caller = page) => caller.evaluate(async ({
 
 try {
   await page.goto(url);
-  await page.locator('#model-input').setInputFiles(
-    ['manifest.json', 'selfie-multiclass.onnx', 'face-detector.onnx', 'face-landmarks.onnx']
-      .map(name => resolve(pack, name))
-  );
-  await page.waitForFunction(async () =>
-    (await window.quanta.models.status()).some(pack => pack.id === 'mediapipe-portrait' && pack.status === 'installed'),
-  null, { timeout });
+  await install(page);
   await page.locator('#new-project-input').setInputFiles(image);
   await page.waitForFunction(() => window.quanta.project() !== null, null, { timeout });
   const document = await page.evaluate(() => window.quanta.project());
@@ -153,9 +156,24 @@ try {
   assert.equal(statuses.find(pack => pack.id === 'mediapipe-portrait').status, 'missing');
   const crossHost = await call('render', { document, revision: revised, targets: ['receipt'] }, returned);
   assert.equal(crossHost.pixel_digest, nativeChanged.pixel_digest);
+
+  await install(returned);
+  const naturalFixture = fileURLToPath(new URL('../fixtures/portrait-validation/group-dog-show.png', import.meta.url));
+  assert.equal(digest(await readFile(naturalFixture)), '7a9135f17bec9402d5eb1e8cd306571fec039242cc0fbdb2e5f1e4551401a423');
+  await returned.locator('#new-project-input').setInputFiles(naturalFixture);
+  await returned.waitForFunction(id => window.quanta?.project() && window.quanta.project() !== id, document, { timeout });
+  const naturalDocument = await returned.evaluate(() => window.quanta.project());
+  const naturalHead = (await call('describe', { document: naturalDocument }, returned)).head;
+  const naturalFrame = (await call('render', { document: naturalDocument, revision: naturalHead, targets: ['receipt'] }, returned)).frame;
+  const distant = await call('segment', { document: naturalDocument, revision: naturalHead, frame: naturalFrame.id,
+    model: 'mediapipe-portrait', idempotency_key: 'distant-face', positive_points: [[34.5, 14.5]],
+  }, returned);
+  assert.equal(distant.metadata.person_detected, true);
+  assert.ok(distant.metadata.selected_face && distant.metadata.named_masks['face-skin']);
   console.log(JSON.stringify({ document, revision: candidate.id, pixel_digest: replayed.pixel_digest,
     browser: browser.version(), native_replay: true, offline_browser_replay: true,
     native_to_browser_replay: true, native_revision_pixel_digest: crossHost.pixel_digest,
+    distant_face_selected: distant.metadata.selected_face,
     selected_face: portrait.metadata.selected_face, rasters: portrait.mask_ids.length }));
 } finally {
   await browser.close();

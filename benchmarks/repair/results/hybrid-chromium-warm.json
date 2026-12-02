@@ -1,0 +1,23 @@
+{
+  "browser": "Chromium 156.0.8078.79",
+  "onnxruntime": "1.23.2",
+  "threads": 1,
+  "mode": "offline, debug viewer, shared cloud host",
+  "fixtures": [
+    {
+      "fixture": "jetty_scratch",
+      "model": "migan-places2-256-v1",
+      "first_ms": 14389.519,
+      "warm_ms": 3616.218,
+      "fresh_max_abs_vs_native": 5.364418029785156e-7
+    },
+    {
+      "fixture": "knit_scratch",
+      "model": "periodic-neighbor-sampling-v1",
+      "first_ms": 7340.773,
+      "warm_ms": 607.024,
+      "fresh_max_abs_vs_native": 0.0
+    }
+  ],
+  "idempotent_retry_matches_original": true
+}

@@ -1,0 +1,21 @@
+{
+  "foreground_pixels_changed": 0,
+  "background_maximum_code_error": 51,
+  "background_halo_columns_over_limit": 7,
+  "background_first_12_column_maxima": [
+    51,
+    39,
+    28,
+    20,
+    13,
+    8,
+    5,
+    3,
+    2,
+    1,
+    0,
+    0
+  ],
+  "limit": 3,
+  "pass": false
+}

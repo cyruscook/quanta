@@ -27,8 +27,12 @@ pub fn style_patch_regions(width: u32, height: u32) -> Result<Vec<Rect>> {
     Ok(areas.collect())
 }
 
+pub fn tiled_pixel_operation(kind: &str) -> bool {
+    matches!(kind, "reference_style" | "learned_denoise")
+}
+
 pub fn style_patch_digests(node: &Node) -> impl Iterator<Item = &str> {
-    (node.kind == "reference_style" && node.version == 1)
+    (tiled_pixel_operation(&node.kind) && node.version == 1)
         .then(|| node.params.get("patches")?.as_array())
         .flatten()
         .into_iter()
@@ -66,7 +70,7 @@ pub fn validate_style_patches<'a>(
     let invalid = || {
         Error::new(
             "invalid_artifact",
-            "Style patches must cover the original source grid",
+            "Retained patches must cover the original source grid",
         )
         .field("params.patches")
         .node(&node.id)
@@ -81,12 +85,20 @@ pub fn validate_style_patches<'a>(
             return Err(invalid());
         }
         if patch.input_key != input_key {
-            return Err(Error::new(
-                "stale_style_result",
-                "Upstream pixels changed. Propose a new reference style.",
-            )
-            .field("params.patches")
-            .node(&node.id));
+            let (code, message) = if node.kind == "learned_denoise" {
+                (
+                    "stale_denoise_result",
+                    "Upstream pixels changed. Propose a new denoising result.",
+                )
+            } else {
+                (
+                    "stale_style_result",
+                    "Upstream pixels changed. Propose a new reference style.",
+                )
+            };
+            return Err(Error::new(code, message)
+                .field("params.patches")
+                .node(&node.id));
         }
     }
     Ok(())

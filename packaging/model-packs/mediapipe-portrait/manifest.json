@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "id": "mediapipe-portrait",
-  "revision": "1",
+  "revision": "3",
   "upstream": {
-    "checkpoint": "Google MediaPipe SelfieMulticlass Float32 v1 and Face Landmarker Float16 v1",
-    "revision": "image_segmenter/float32/1 and face_landmarker/float16/1",
+    "checkpoint": "Google MediaPipe SelfieMulticlass Float32 v1, general Selfie Segmentation and Face Landmarker Float16 v1",
+    "revision": "image_segmenter/float32/1, general selfie segmentation and face_landmarker/float16/1",
     "license": "Apache-2.0",
     "license_url": "https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass/blob/c7b7e9e0f1e73c10a12114379077b5257e60c25c/README.md"
   },
@@ -29,46 +29,175 @@
       "sha256": "3cdfb2d9d9b3cfea1420e399e4a580b020083f91440ca68d3682bd0f2626a2e3",
       "bytes": 4921016,
       "url": "https://huggingface.co/t9749/mediapipe-face-landmarker-onnx/resolve/5c3cc92b90fee044d05504404ed52983b3fd8eab/face_landmarks_detector.onnx"
+    },
+    {
+      "name": "selfie-general.onnx",
+      "kind": "onnx",
+      "sha256": "3241ac4ad8aa35bdaf33946776db29f7c283a413aa0b0dacb9483594b4531aad",
+      "bytes": 462352,
+      "url": "https://huggingface.co/onnx-community/mediapipe_selfie_segmentation/resolve/be49485c8e027524be38591817fc5cd31bd9d00e/onnx/model.onnx"
     }
   ],
   "input": {
     "domain": "developed display sRGB RGB8",
-    "segmenter": {"name": "input_29", "dtype": "float32", "layout": "NHWC", "shape": [1, 256, 256, 3]},
-    "detector": {"name": "input", "dtype": "float32", "layout": "NHWC", "shape": [1, 128, 128, 3]},
-    "landmarker": {"name": "input_12", "dtype": "float32", "layout": "NHWC", "shape": ["faces", 256, 256, 3]}
+    "segmenter": {
+      "name": "input_29",
+      "dtype": "float32",
+      "layout": "NHWC",
+      "shape": [
+        1,
+        256,
+        256,
+        3
+      ]
+    },
+    "detector": {
+      "name": "input",
+      "dtype": "float32",
+      "layout": "NHWC",
+      "shape": [
+        1,
+        128,
+        128,
+        3
+      ]
+    },
+    "landmarker": {
+      "name": "input_12",
+      "dtype": "float32",
+      "layout": "NHWC",
+      "shape": [
+        "faces",
+        256,
+        256,
+        3
+      ]
+    },
+    "person": {
+      "name": "pixel_values",
+      "dtype": "float32",
+      "layout": "NCHW",
+      "shape": [
+        1,
+        3,
+        256,
+        256
+      ]
+    }
   },
   "preprocessing": {
-    "version": 1,
+    "version": 2,
     "segmenter": "Bilinear stretch to a 256-pixel square, RGB normalized to [0,1].",
     "detector": "Center the aspect-preserved image in a black 128-pixel square, RGB normalized to [-1,1].",
-    "landmarker": "Square crop around the detection box with 1.5x expansion, rotate the eye axis to horizontal, bilinear sample with black padding, RGB normalized to [0,1]."
+    "landmarker": "Square crop around the detection box with 1.5x expansion, rotate the eye axis to horizontal, bilinear sample with black padding, RGB normalized to [0,1].",
+    "person": "Use the same resized RGB samples as the segmenter, in planar channel order.",
+    "detector_detail": "When full-frame detection has no proposals and the multiclass head supports a person, run a second detector crop centered at the requested click. Its square edge is 35 percent of the shorter display-frame edge. Bilinear sample in display coordinates with black outside the frame."
   },
   "output": {
     "segmenter": {
-      "name": "Identity", "dtype": "float32", "shape": [1, 256, 256, 6],
-      "classes": ["background", "hair", "body-skin", "face-skin", "clothing", "others"],
+      "name": "Identity",
+      "dtype": "float32",
+      "shape": [
+        1,
+        256,
+        256,
+        6
+      ],
+      "classes": [
+        "background",
+        "hair",
+        "body-skin",
+        "face-skin",
+        "clothing",
+        "others"
+      ],
       "coverage": "Per-pixel class softmax followed by bilinear resampling to the display frame."
     },
     "detector": {
-      "regressors": {"dtype": "float32", "shape": [1, 896, 16]},
-      "classificators": {"dtype": "float32", "shape": [1, 896, 1]},
+      "regressors": {
+        "dtype": "float32",
+        "shape": [
+          1,
+          896,
+          16
+        ]
+      },
+      "classificators": {
+        "dtype": "float32",
+        "shape": [
+          1,
+          896,
+          1
+        ]
+      },
       "mapping": "Short-range BlazeFace anchors, center offsets divided by 128, sigmoid scores and weighted overlap suppression."
     },
     "landmarker": {
-      "Identity": {"dtype": "float32", "shape": ["faces", 1, 1, 1434], "coordinates": "478 xyz triplets in crop pixels"},
-      "Identity_1": {"dtype": "float32", "shape": ["faces", 1, 1, 1], "value": "face presence logit"}
+      "Identity": {
+        "dtype": "float32",
+        "shape": [
+          "faces",
+          1,
+          1,
+          1434
+        ],
+        "coordinates": "478 xyz triplets in crop pixels"
+      },
+      "Identity_1": {
+        "dtype": "float32",
+        "shape": [
+          "faces",
+          1,
+          1,
+          1
+        ],
+        "value": "face presence logit"
+      }
+    },
+    "person": {
+      "name": "alphas",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1,
+        256,
+        256
+      ],
+      "mapping": "Bilinear alpha resampling. Require face or multiclass support before retaining person coverage."
     }
   },
   "runtime": {
-    "native": {"provider": "CPUExecutionProvider", "version": "1.23.2", "threads": 1},
-    "browser": {"provider": "WASM", "version": "1.23.2", "threads": 1},
-    "opsets": {"segmenter": 17, "detector": 13, "landmarker": 13},
-    "operators": ["Conv", "ConvTranspose", "Resize", "Softmax", "PRelu", "Sigmoid", "MaxPool"],
+    "native": {
+      "provider": "CPUExecutionProvider",
+      "version": "1.23.2",
+      "threads": 1
+    },
+    "browser": {
+      "provider": "WASM",
+      "version": "1.23.2",
+      "threads": 1
+    },
+    "opsets": {
+      "segmenter": 17,
+      "detector": 13,
+      "landmarker": 13,
+      "person": 14
+    },
+    "operators": [
+      "Conv",
+      "ConvTranspose",
+      "Resize",
+      "Softmax",
+      "PRelu",
+      "Sigmoid",
+      "MaxPool"
+    ],
     "precision": "FP32 published ONNX graphs",
     "source_weights": {
       "segmenter_sha256": "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0",
       "face_landmarker_sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
-      "face_landmarker_license_url": "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/blob/cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1/README.md"
+      "face_landmarker_license_url": "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/blob/cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1/README.md",
+      "person_onnx_model_card": "https://huggingface.co/onnx-community/mediapipe_selfie_segmentation/blob/be49485c8e027524be38591817fc5cd31bd9d00e/README.md"
     },
     "conversion": "Use the published ONNX artifacts byte-for-byte. The segmentation converter documents tf2onnx 1.17.0. The face converter documents tf2onnx and opset 13 without a fully pinned environment."
   },

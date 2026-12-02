@@ -23,7 +23,12 @@ export async function launchBrowser(name) {
 }
 
 export async function serveViewer(site) {
+  let serving = true;
   const server = createServer(async (request, response) => {
+    if (!serving) {
+      request.socket.destroy();
+      return;
+    }
     try {
       const url = new URL(request.url, 'http://localhost');
       const stem = /^\/quanta\/(|[\w.-]+|(?:models|wasm)\/[\w.-]+)$/u.exec(url.pathname)?.[1];
@@ -40,23 +45,30 @@ export async function serveViewer(site) {
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${server.address().port}/quanta/`;
-  return { server, url };
+  return { server, url, setServing: (available) => { serving = available; } };
 }
 
-export async function callBrowser(page, command, request) {
-  return page.evaluate(({ command, request }) => {
+export async function callBrowser(page, command, request, attachments = {}) {
+  return page.evaluate(({ command, request, attachments }) => {
     const port = window.quanta.connect();
+    const files = Object.fromEntries(Object.entries(attachments).map(([key, { name, bytes }]) => [key,
+      new File([new Uint8Array(bytes)], name),
+    ]));
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => { port.close(); reject(new Error(`No reply for browser command ${command}`)); }, 100_000);
+      const progress = [];
+      const timeout = setTimeout(() => { port.close(); reject(new Error(`No reply for browser command ${command}`)); }, 240_000);
       port.onmessage = async ({ data }) => {
-        if (data.type === 'progress') return;
+        if (data.type === 'progress') {
+          progress.push(data);
+          return;
+        }
         clearTimeout(timeout);
         try {
           for (const [key, file] of Object.entries(data.files ?? {})) {
             const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
             data.files[key] = { size: file.size, digest: [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
           }
-          resolve(data);
+          resolve({ ...data, progress });
         } catch (error) {
           reject(error);
         } finally {
@@ -64,9 +76,9 @@ export async function callBrowser(page, command, request) {
           port.close();
         }
       };
-      port.postMessage({ id: 'test', version: 3, command, request });
+      port.postMessage({ id: 'test', version: 3, command, request, files });
     });
-  }, { command, request });
+  }, { command, request, attachments });
 }
 
 export async function browserResult(page, command, request) {
@@ -83,6 +95,17 @@ export async function pickFiles(page, selector, files) {
 
 export async function waitManaged(page) {
   await page.waitForFunction(() => document.querySelector('#project-mode').textContent === 'Browser project');
+}
+
+export function assertLocalRequests(requests, site, browser) {
+  for (const [method, destination, body] of requests) {
+    assert.equal(method, 'GET');
+    assert.equal(body, null);
+    // Edge can open its own downloads UI after a successful export.
+    const internalDownload = browser === 'edge' && new URL(destination).protocol === 'edge:';
+    assert.ok(internalDownload || destination.startsWith(site) || destination.startsWith('blob:')
+      || destination.startsWith('data:'), `Unexpected ${browser} request to ${destination}`);
+  }
 }
 
 export async function callMcp(binary, command, request, env = process.env) {

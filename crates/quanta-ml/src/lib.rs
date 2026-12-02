@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod cpu_point;
+pub mod ffdnet;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-onnx"))]
 mod onnx_cpu;
 mod pack;

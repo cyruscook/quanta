@@ -80,9 +80,12 @@ let pixelInspection;
 let exportSession;
 let selectionSession;
 let gradeSession;
+let styleSession;
 let folderExport;
 let modelPacksAvailable = false;
 let installedGrade = false;
+let installedStyle = false;
+let installedDenoise = false;
 let gradeDownload;
 let installedPortrait = false;
 const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
@@ -208,6 +211,7 @@ function renderTop() {
   removeAuthor.checkProject(project);
   if (selectionSession && selectionSession.key !== project?.key) byId("selection-dialog").close();
   if (gradeSession && gradeSession.key !== project?.key) byId("grade-dialog").close();
+  if (styleSession && styleSession.key !== project?.key) byId("style-dialog").close();
   show("project-context", project);
   show("project-mode", !state.review);
   show("leave-review", state.reviewLink?.reviewId);
@@ -229,6 +233,8 @@ function renderTop() {
   show("save-project", editable);
   show("show-selection", editable);
   show("show-grade", editable && installedGrade);
+  show("show-style", editable && installedStyle);
+  show("show-denoise", editable && installedDenoise);
   byId("save-project").disabled = !state.selected || state.selected === project?.manifest.head;
   if (exportSession) {
     if (exportSession.project.key !== project?.key || exportSession.project.mode !== project?.mode) closeExport();
@@ -2055,14 +2061,17 @@ byId("selection-form").addEventListener("submit", (event) => {
 });
 
 const gradeDialog = byId("grade-dialog");
+function offerProjectMasks(control) {
+  const options = [new Option("Entire image", "")];
+  for (const id of Object.keys(state.project.manifest.masks)) options.push(new Option(`Mask ${id.slice(0, 10)}`, id));
+  control.replaceChildren(...options);
+  control.value = state.mask ?? "";
+}
 byId("show-grade").addEventListener("click", () => {
   if (!installedGrade || state.project?.mode !== "managed" || gradeDialog.open) return;
   gradeSession = { key: state.project.key, document: state.project.manifest.project_id,
     revision: state.selected, controller: new AbortController() };
-  const options = [new Option("Entire image", "")];
-  for (const id of Object.keys(state.project.manifest.masks)) options.push(new Option(`Mask ${id.slice(0, 10)}`, id));
-  byId("grade-mask").replaceChildren(...options);
-  byId("grade-mask").value = state.mask ?? "";
+  offerProjectMasks(byId("grade-mask"));
   byId("grade-submit").disabled = false;
   write("grade-status", "");
   gradeDialog.showModal();
@@ -2096,6 +2105,141 @@ byId("grade-form").addEventListener("submit", async (event) => {
   }
 });
 
+const denoiseDialog = byId("denoise-dialog");
+let denoiseSession;
+byId("show-denoise").addEventListener("click", () => {
+  if (!installedDenoise || state.project?.mode !== "managed" || !state.selected || denoiseDialog.open) return;
+  denoiseSession = { document: state.project.manifest.project_id, revision: state.selected, controller: new AbortController() };
+  write("denoise-status", "");
+  byId("denoise-submit").disabled = false;
+  denoiseDialog.showModal();
+});
+denoiseDialog.addEventListener("close", () => {
+  denoiseSession?.controller.abort();
+  denoiseSession = undefined;
+});
+byId("denoise-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const session = denoiseSession;
+  if (!session) return;
+  byId("denoise-submit").disabled = true;
+  write("denoise-status", "Preparing the developed pixels…");
+  try {
+    const { result } = await author.run("learned-denoise", {
+      document: session.document,
+      revision: session.revision,
+      id: `denoise_${crypto.randomUUID().slice(0, 8)}`,
+      sigma: byId("denoise-sigma").valueAsNumber,
+      strength: byId("denoise-strength").valueAsNumber,
+    }, {
+      signal: session.controller.signal,
+      onProgress: ({ phase, completed, total }) => {
+        if (denoiseSession !== session) return;
+        write("denoise-status", phase === "inference" ? `Denoising tile ${completed + 1} of ${total}…`
+          : "Retaining the denoising candidate…");
+      },
+    });
+    if (denoiseSession !== session) return;
+    denoiseDialog.close();
+    selectRevision(result.revision.id, false, true);
+    if (!state.sideBySide) toggleComparison();
+    announce("Denoising candidate ready to compare.");
+  } catch (error) {
+    if (denoiseSession === session && !canceledPicker(error)) write("denoise-status", errorMessage(error));
+  } finally {
+    if (denoiseSession === session) byId("denoise-submit").disabled = false;
+  }
+});
+
+const styleDialog = byId("style-dialog");
+const styleForm = byId("style-form");
+const stylePreview = byId("style-preview");
+const styleSubmit = byId("style-submit");
+const styleImage = byId("style-preview-image");
+function clearStylePreview() {
+  if (styleSession?.previewUrl) {
+    URL.revokeObjectURL(styleSession.previewUrl);
+    styleSession.previewUrl = undefined;
+  }
+  styleImage.removeAttribute("src");
+  styleImage.hidden = true;
+}
+byId("show-style").addEventListener("click", () => {
+  if (!installedStyle || state.project?.mode !== "managed" || styleDialog.open) return;
+  styleSession = { key: state.project.key, document: state.project.manifest.project_id,
+    revision: state.selected, controller: new AbortController() };
+  byId("style-reference").value = "";
+  offerProjectMasks(byId("style-mask"));
+  styleSubmit.disabled = false;
+  stylePreview.disabled = false;
+  clearStylePreview();
+  write("style-status", "");
+  styleDialog.showModal();
+});
+styleDialog.addEventListener("close", () => {
+  clearStylePreview();
+  styleSession?.controller.abort();
+  styleSession = undefined;
+});
+styleForm.addEventListener("input", clearStylePreview);
+stylePreview.addEventListener("click", async () => {
+  const session = styleSession;
+  if (!session || stylePreview.disabled || !styleForm.reportValidity()) return;
+  const reference = byId("style-reference").files[0];
+  const strength = byId("style-strength").valueAsNumber;
+  const mask = byId("style-mask").value || null;
+  stylePreview.disabled = styleSubmit.disabled = true;
+  clearStylePreview();
+  write("style-status", "Making a preview…");
+  try {
+    const { files } = await author.run("style-preview", {
+      document: session.document, revision: session.revision, reference: reference.name, strength, mask,
+    }, { files: { reference }, signal: session.controller.signal });
+    if (styleSession !== session) return;
+    if (reference !== byId("style-reference").files[0] || strength !== byId("style-strength").valueAsNumber
+      || mask !== (byId("style-mask").value || null)) {
+      write("style-status", "");
+      return;
+    }
+    session.previewUrl = URL.createObjectURL(files.preview);
+    styleImage.src = session.previewUrl;
+    styleImage.hidden = false;
+    write("style-status", "Preview ready.");
+  } catch (error) {
+    if (styleSession === session && !canceledPicker(error)) write("style-status", errorMessage(error));
+  } finally {
+    if (styleSession === session) stylePreview.disabled = styleSubmit.disabled = false;
+  }
+});
+styleForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const session = styleSession;
+  const reference = byId("style-reference").files[0];
+  if (!session || !reference || styleSubmit.disabled) return;
+  stylePreview.disabled = styleSubmit.disabled = true;
+  write("style-status", "Preparing the reference and photograph…");
+  try {
+    const { result } = await author.run("style", {
+      document: session.document, revision: session.revision, id: `style_${crypto.randomUUID().slice(0, 8)}`,
+      reference: reference.name, strength: byId("style-strength").valueAsNumber,
+      mask: byId("style-mask").value || null,
+    }, { files: { reference }, signal: session.controller.signal, onProgress: ({ phase, completed, total }) => {
+      if (styleSession !== session) return;
+      write("style-status", phase === "inference" ? `Applying reference style · ${completed + 1} of ${total} tiles`
+        : "Retaining the full comparison candidate…");
+    } });
+    if (styleSession !== session) return;
+    styleDialog.close();
+    selectRevision(result.revision.id, false, true);
+    if (!state.sideBySide) toggleComparison();
+    announce("Style ready to compare.");
+  } catch (error) {
+    if (styleSession === session && !canceledPicker(error)) write("style-status", errorMessage(error));
+  } finally {
+    if (styleSession === session) stylePreview.disabled = styleSubmit.disabled = false;
+  }
+});
+
 async function installPack(manifest, files) {
   const result = await installModelPack(manifest, files);
   await refreshModelStatus();
@@ -2106,6 +2250,8 @@ async function refreshModelStatus() {
   const status = await modelPackStatus();
   const grade = status.find((pack) => pack.id === "quanta-adaptive-grade");
   installedGrade = grade?.status === "installed";
+  installedStyle = status.some((pack) => pack.id === "quanta-magenta-style-onnx" && pack.status === "installed");
+  installedDenoise = status.some((pack) => pack.id === "quanta-ffdnet-color" && pack.status === "installed");
   gradeDownload = grade?.download_url;
   for (const id of ["download-model", "welcome-download-model"]) {
     if (gradeDownload) byId(id).href = gradeDownload;
@@ -2403,7 +2549,8 @@ modelRegistry().then(({ packs }) => {
 fetch("./version.json")
   .then((response) => response.ok ? response.json() : null)
   .then((build) => {
-    const label = build?.version ? `Quanta ${build.version}` : "Development build";
+    const channel = build?.channel === "development" ? " · development" : "";
+    const label = build?.version ? `Quanta ${build.version}${channel}` : "Development build";
     for (const id of ["version", "version-welcome"]) {
       write(id, label);
       if (build?.commit) byId(id).title = `Commit ${build.commit}`;

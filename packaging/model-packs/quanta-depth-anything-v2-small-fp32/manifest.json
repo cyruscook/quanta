@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "id": "quanta-depth-anything-v2-small-fp32",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "onnx-community/depth-anything-v2-small onnx/model.onnx",
+    "revision": "4472b7362082ad9968fee890ca0f1e5aca36b93d",
+    "license": "Apache-2.0",
+    "license_url": "https://huggingface.co/onnx-community/depth-anything-v2-small/blob/4472b7362082ad9968fee890ca0f1e5aca36b93d/README.md"
+  },
+  "assets": [
+    {
+      "name": "depth-anything-fp32.onnx",
+      "kind": "onnx",
+      "sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+      "bytes": 99060839,
+      "url": "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx"
+    }
+  ],
+  "input": {
+    "name": "pixel_values",
+    "shape": [
+      1,
+      3,
+      "H",
+      "W"
+    ],
+    "dtype": "float32",
+    "layout": "NCHW"
+  },
+  "output": {
+    "name": "predicted_depth",
+    "shape": [
+      1,
+      "H",
+      "W"
+    ],
+    "dtype": "float32",
+    "layout": "NHW",
+    "domain": "relative inverse depth",
+    "near": "higher",
+    "materialized": "UNORM16 little-endian, row-major. Normalize to raw frame min/max with round-half-up. A flat map uses code 32768.",
+    "grid": "Developed frame extent, top-left origin and sample centers"
+  },
+  "preprocessing": {
+    "frame": "Full retained developed sRGB observation, aspect-preserving extent",
+    "resize": "Quanta display resampler; longer axis 518; shorter rounded to the nearest multiple of 14",
+    "normalize": "Composite alpha on white sRGB, quantize to nearest RGB8, divide by 255, then ImageNet mean and standard deviation"
+  },
+  "runtime": {
+    "native": "ONNX Runtime CPU API 23",
+    "browser": "ONNX Runtime Web WASM 1.23.2",
+    "threads": 1,
+    "opset": 14,
+    "operators": [
+      "Add",
+      "Concat",
+      "Conv",
+      "ConvTranspose",
+      "Div",
+      "Equal",
+      "Erf",
+      "Expand",
+      "Gather",
+      "MatMul",
+      "Mul",
+      "Pow",
+      "ReduceMean",
+      "Relu",
+      "Reshape",
+      "Resize",
+      "Shape",
+      "Slice",
+      "Softmax",
+      "Sqrt",
+      "Squeeze",
+      "Sub",
+      "Transpose",
+      "Unsqueeze",
+      "Where"
+    ],
+    "working_set_basis": "conservative prototype start-up and attention memory estimate",
+    "qualification": "Experimental: photographic and browser time gates failed"
+  },
+  "limits": {
+    "max_input_width": 518,
+    "max_input_height": 518,
+    "working_set_bytes": 805306368
+  }
+}

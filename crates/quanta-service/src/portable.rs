@@ -1,8 +1,8 @@
 //! Typed command logic shared by the native and browser host adapters.
 
 use quanta_core::{
-    Edit, Frame, Node, Recipe, Source, SourceIdentity, available_operations_for_renderer,
-    operation_schema_for_renderer, sha256,
+    Edit, Frame, Mask, MaskKind, Node, Recipe, Source, SourceIdentity,
+    available_operations_for_renderer, operation_schema_for_renderer, sha256,
 };
 use quanta_io::{ImageInfo, RawLayout};
 use quanta_render::RenderSpec;
@@ -231,4 +231,42 @@ pub fn parse_request<T: DeserializeOwned>(value: Value) -> Result<T> {
 pub(crate) fn to_json(value: impl Serialize) -> Result<Value> {
     serde_json::to_value(value)
         .map_err(|error| Error::new("serialization_error", error.to_string()))
+}
+
+pub fn retain_mask(manifest: &mut Manifest, observed_frame: &str, kind: MaskKind) -> Result<Mask> {
+    let frame = manifest.frame(observed_frame)?;
+    validate_mask_geometry(manifest, frame, &kind)?;
+    let mask = quanta_render::create_mask(frame, kind)?;
+    manifest.masks.insert(mask.id.clone(), mask.clone());
+    Ok(mask)
+}
+
+fn validate_mask_geometry(manifest: &Manifest, frame: &Frame, kind: &MaskKind) -> Result<()> {
+    for (role, id) in kind.child_masks() {
+        let field = format!("geometry.{role}");
+        let mask = manifest.mask(id).map_err(|error| error.field(&field))?;
+        if mask.source_fingerprint != frame.source_fingerprint {
+            return Err(
+                Error::new("mask_source_mismatch", "Mask belongs to another source")
+                    .field(field)
+                    .detail("mask_id", id),
+            );
+        }
+    }
+    if let Some(upstream_revision) = kind.upstream_revision() {
+        manifest
+            .revision(upstream_revision)
+            .map_err(|error| error.field("geometry.upstream_revision"))?;
+    }
+    if let MaskKind::RelativeDepthRange { digest, .. } = kind {
+        manifest.relative_depth_for_frame(digest, frame)?;
+    }
+    if matches!(kind, MaskKind::Raster { .. }) {
+        return Err(Error::new(
+            "invalid_request",
+            "Raster coverage is materialized by segment",
+        )
+        .field("geometry.type"));
+    }
+    Ok(())
 }

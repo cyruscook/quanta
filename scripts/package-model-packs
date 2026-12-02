@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Stage checked model files for offline installation or a GitHub release."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1] / 'packaging' / 'model-packs'
+
+
+def stage(output, archive):
+    output.mkdir(parents=True, exist_ok=True)
+    for model in json.loads((ROOT / 'distribution.json').read_bytes()):
+        source = ROOT / model
+        manifest = json.loads((source / 'manifest.json').read_bytes())
+        assert manifest['id'] == model
+        names = ['manifest.json']
+        for spec in manifest['assets']:
+            name = spec['name']
+            if Path(name).name != name:
+                raise ValueError(f'Invalid asset name in {model}')
+            file = source / name
+            if file.stat().st_size != spec['bytes'] or hashlib.sha256(file.read_bytes()).hexdigest() != spec['sha256']:
+                raise ValueError(f'Incorrect pack asset {model}/{name}')
+            names.append(name)
+        licenses = sorted(p.name for p in source.glob('LICENSE*'))
+        if not licenses:
+            raise ValueError(f'Missing license for {model}')
+        names.extend(licenses)
+        if (source / 'NOTICE').is_file():
+            names.append('NOTICE')
+        revision = manifest['revision']
+        if archive:
+            path = output / f'{model}-{revision}.zip'
+            with zipfile.ZipFile(path, 'w') as bundle:
+                for name in names:
+                    entry = zipfile.ZipInfo(f'{model}/{name}')
+                    entry.external_attr = 0o100644 << 16
+                    bundle.writestr(entry, (source / name).read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+            checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+            path.with_suffix('.zip.sha256').write_text(f'{checksum}  {path.name}\n')
+        else:
+            directory = output / model / revision
+            directory.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                shutil.copyfile(source / name, directory / name)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('--zip', action='store_true')
+    args = parser.parse_args()
+    stage(args.directory, args.zip)

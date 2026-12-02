@@ -77,3 +77,33 @@ and low-contrast gates. The downloaded graph's SHA-256 was
 `6d10d812e13012b8a0c9f29c04db0b06d6704270649cea734443ed0a9c764312`.
 [Original Apache-2.0 model](https://huggingface.co/facebook/dinov2-small/tree/ed25f3a31f01632728cabb09d1542f84ab7b0056) ·
 [ONNX graph](https://huggingface.co/Xenova/dinov2-small/blob/c2bb04a51fab207c420665f1946016107bffc701/onnx/model_uint8.onnx)
+
+## Independent alternative comparison
+
+Eight Open Images validation originals were fixed in a separate manifest before
+running the DINOv2 hybrid. They cover lower-contrast boundaries, small subjects,
+repeated textures, and occlusion. The supplied instance masks remain independent
+of the Quanta candidate comparison. The holdout requires no loss greater than
+0.02 IoU on any prompt set and at least one gain of 0.05 IoU. Corrected prompts
+use two foreground and up to two background points.
+[Holdout sources, labels, and clicks](../../../tests/fixtures/segmentation-learned-confirmation/manifest.json)
+
+The hybrid allowed DINOv2 to change pixels within eight display pixels of the
+V2 boundary when the proposals agreed and the revised RGB boundary was at
+least as strong. It retained V2 on all 16 prompt sets. Eleven fell below the
+agreement requirement, and five had weaker RGB boundaries. The greatest gain
+was **0.000 IoU**. Native encoding took **144–542 ms** and the learned
+correction step took **5–28 ms** after a corrected prompt, before V2 rendering
+and graph-cut time. [Hybrid probe](qualify-hybrid.py)
+
+A MobileSAM encoder with dynamic INT8 MatMul weights and FP32 convolutions
+improved corrected IoU on every holdout image. The gains were **0.212–0.430**.
+It missed the partly occluded bicycle wheel on the first click at **0.024 IoU**
+versus V2's **0.300**, then reached **0.658** after corrections. Native
+single-thread encoding took **1.27–3.40 s**, with corrected decodes at
+**80–294 ms** on the shared runner. A single-thread ORT Web WASM probe encoded
+the first lower-contrast frame in **4.66 s** after **0.76 s** initialization,
+with process RSS at **418 MB**. The graph preserves a meaningful learned
+proposal but exceeds the cold-response target and misses a first-click gate.
+[MobileSAM ONNX source](https://huggingface.co/Acly/MobileSAM/tree/0d3b403339b4674a82493d5e97964dd78089ddc8) ·
+[Quantization and native probe](qualify-mobilesam.py)

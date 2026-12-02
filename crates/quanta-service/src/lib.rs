@@ -5,6 +5,12 @@ mod artifacts;
 mod command;
 #[cfg(feature = "native")]
 mod compare;
+pub mod denoise;
+#[cfg(feature = "native")]
+mod denoise_native;
+pub mod depth;
+#[cfg(feature = "native")]
+mod depth_native;
 mod discover;
 #[cfg(feature = "native")]
 mod evaluation;
@@ -16,6 +22,9 @@ mod grade_native;
 #[cfg(feature = "native")]
 mod neutral_patch;
 pub mod repair_candidate;
+pub mod repair_model;
+#[cfg(feature = "native")]
+mod repair_native;
 mod requests;
 mod results;
 mod retouch;
@@ -51,9 +60,9 @@ use std::{
 };
 
 #[cfg(feature = "native")]
-use quanta_core::{Frame, MaskKind, Revision, sha256};
+use quanta_core::{Frame, Revision, sha256};
 #[cfg(feature = "native")]
-use quanta_render::{MeasureStage, OutputProfile, RenderSpec, create_mask};
+use quanta_render::{MeasureStage, OutputProfile, RenderSpec};
 #[cfg(feature = "native")]
 use quanta_store::{Manifest, SourceStorage, Store};
 #[cfg(feature = "native")]
@@ -154,8 +163,12 @@ impl Service {
             Command::Apply => to_json(self.apply_with_warnings(parse(body)?)?),
             Command::Mask => to_json(self.mask(parse(body)?)?),
             Command::Segment => to_json(self.segment(parse(body)?)?),
+            Command::Depth => to_json(self.depth(parse(body)?)?),
             Command::Grade => to_json(self.grade(parse(body)?)?),
+            Command::GenerativeRepair => to_json(self.generative_repair(parse(body)?)?),
+            Command::Denoise => to_json(self.learned_denoise(parse(body)?)?),
             Command::Style => to_json(self.style(parse(body)?)?),
+            Command::StylePreview => to_json(self.style_preview(parse(body)?)?),
             Command::Render => to_json(self.render(parse(body)?)?),
             Command::Measure => to_json(self.measure(parse(body)?)?),
             Command::NeutralPatch => to_json(self.neutral_patch(parse(body)?)?),
@@ -340,8 +353,10 @@ impl Service {
         )?;
         described.model_packs = vec![
             grade_native::grade_availability(),
+            repair_native::availability(),
             portrait,
             style_native::style_availability(),
+            denoise_native::availability()?,
         ];
         Ok(described)
     }
@@ -385,11 +400,7 @@ impl Service {
         let document = store.root().to_path_buf();
         store.verify_source_from(&manifest)?;
         let mask = store.transact(|manifest| {
-            let frame = manifest.frame(&request.frame)?;
-            validate_mask_geometry(manifest, frame, &request.geometry)?;
-            let mask = create_mask(frame, request.geometry)?;
-            manifest.masks.insert(mask.id.clone(), mask.clone());
-            Ok(mask)
+            portable::retain_mask(manifest, &request.frame, request.geometry)
         })?;
         Ok(MaskResult { document, mask })
     }
@@ -702,32 +713,4 @@ fn persist_frame(
         return Ok(());
     }
     store.transact(|manifest| record_frame(manifest, frame, settings))
-}
-
-#[cfg(feature = "native")]
-fn validate_mask_geometry(manifest: &Manifest, frame: &Frame, kind: &MaskKind) -> Result<()> {
-    for (role, id) in kind.child_masks() {
-        let field = format!("geometry.{role}");
-        let mask = manifest.mask(id).map_err(|error| error.field(&field))?;
-        if mask.source_fingerprint != frame.source_fingerprint {
-            return Err(
-                Error::new("mask_source_mismatch", "Mask belongs to another source")
-                    .field(field)
-                    .detail("mask_id", id),
-            );
-        }
-    }
-    if let Some(upstream_revision) = kind.upstream_revision() {
-        manifest
-            .revision(upstream_revision)
-            .map_err(|error| error.field("geometry.upstream_revision"))?;
-    }
-    if matches!(kind, MaskKind::Raster { .. }) {
-        return Err(Error::new(
-            "invalid_request",
-            "Raster coverage is materialized by segment",
-        )
-        .field("geometry.type"));
-    }
-    Ok(())
 }

@@ -6,7 +6,7 @@ use crate::{
     CpuSession, load_pack_files, open_cpu_session,
     portrait::{
         PORTRAIT_MODEL_ID, PortraitInference, PortraitLandmarks, portrait_coverage, portrait_crops,
-        portrait_inputs, portrait_pack_manifest,
+        portrait_detail_input, portrait_has_support, portrait_inputs, portrait_pack_manifest,
     },
     run_cpu_f32, run_cpu_f32_many,
 };
@@ -44,6 +44,7 @@ impl PortraitInstallation {
         let session = |graph| open_cpu_session(&self.runtime, pack, &assets, graph);
         Ok(NativePortrait {
             segmenter: session("selfie-multiclass.onnx")?,
+            person: session("selfie-general.onnx")?,
             detector: session("face-detector.onnx")?,
             landmarker: session("face-landmarks.onnx")?,
         })
@@ -52,6 +53,7 @@ impl PortraitInstallation {
 
 pub struct NativePortrait {
     segmenter: CpuSession,
+    person: CpuSession,
     detector: CpuSession,
     landmarker: CpuSession,
 }
@@ -72,14 +74,28 @@ impl NativePortrait {
             inputs.segmenter,
             "Identity",
         )?;
-        let [(_, regressors), (_, confidences)] = run_cpu_f32_many(
-            &mut self.detector,
-            "input",
-            &[1, 128, 128, 3],
-            inputs.detector,
-            ["regressors", "classificators"],
+        let (_, alphas) = run_cpu_f32(
+            &mut self.person,
+            "pixel_values",
+            &[1, 3, 256, 256],
+            inputs.person,
+            "alphas",
         )?;
-        let crops = portrait_crops(width, height, rgb8, &regressors, &confidences)?;
+        let mut detect = |pixels, detail| {
+            let [(_, regressors), (_, confidences)] = run_cpu_f32_many(
+                &mut self.detector,
+                "input",
+                &[1, 128, 128, 3],
+                pixels,
+                ["regressors", "classificators"],
+            )?;
+            portrait_crops(width, height, rgb8, &regressors, &confidences, detail)
+        };
+        let mut crops = detect(inputs.detector, None)?;
+        if crops.is_empty() && portrait_has_support(&logits)? {
+            let detail = portrait_detail_input(width, height, rgb8, face_point)?;
+            crops = detect(detail, Some(face_point))?;
+        }
         let mut landmarks = Vec::with_capacity(crops.len());
         for crop in crops {
             let [(_, coordinates), (_, presence)] = run_cpu_f32_many(
@@ -101,6 +117,6 @@ impl NativePortrait {
                 presence_logit,
             });
         }
-        portrait_coverage(width, height, &logits, &landmarks, face_point)
+        portrait_coverage(width, height, &logits, &alphas, &landmarks, face_point)
     }
 }

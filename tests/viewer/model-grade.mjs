@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserResult, browsers, callBrowser, callMcp, launchBrowser, pickFiles, serveViewer, waitManaged } from './local-browser.mjs';
+import { assertLocalRequests, browserResult, browsers, callBrowser, callMcp, launchBrowser, pickFiles, serveViewer, waitManaged } from './local-browser.mjs';
 import { cli, digest, objectPath } from './projects.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -21,10 +21,10 @@ const packUrl = registry.packs.find(({ manifest }) => manifest.id === 'quanta-ad
 const uninstalled = packUrl ? 'downloadable' : 'missing';
 const corrupt = Buffer.from(bytes);
 corrupt[corrupt.length - 1] ^= 1;
-const { server, url } = await serveViewer(site);
+const { server, url, setServing } = await serveViewer(site);
 const temp = await mkdtemp(join(tmpdir(), 'quanta-grade-browser-'));
 
-async function portableReplay(browser, directory) {
+async function portableReplay(browser, directory, engine) {
   const context = await browser.newContext();
   const requests = [];
   context.on('request', req => requests.push([req.method(), req.url(), req.postData()]));
@@ -32,7 +32,7 @@ async function portableReplay(browser, directory) {
     const page = await context.newPage();
     await page.goto(url);
     await page.waitForFunction(() => navigator.serviceWorker?.controller);
-    await context.setOffline(true);
+    setServing(false);
     const status = () => page.evaluate(() => window.quanta.models.status());
     assert.equal((await status()).find(({ id }) => id === 'quanta-adaptive-grade').status, uninstalled);
     if (packUrl) assert.equal(await page.locator('#welcome-download-model').getAttribute('href'), packUrl);
@@ -60,7 +60,7 @@ async function portableReplay(browser, directory) {
     await page.locator('#grade-submit').click();
     await page.locator('#grade-dialog').waitFor({ state: 'hidden' });
     const firstMs = performance.now() - started;
-    await page.locator('#comparison-photo-b canvas').waitFor();
+    await page.locator('#comparison-photo-b canvas').waitFor({ timeout: 90_000 });
     const revision = await page.locator('#comparison-photo-b canvas').getAttribute('data-revision');
     const candidate = await browserResult(page, 'describe', { document, revision });
     const [node] = candidate.revision.recipe.operations;
@@ -131,6 +131,7 @@ async function portableReplay(browser, directory) {
       assert.ok(freshLutMaxAbs <= 2e-4, `Fresh cross-runtime LUT sample error: ${freshLutMaxAbs}`);
       const nativeRevision = nativeGrade.revision.id;
       cli(binary, 'save', { document: portable, revision: nativeRevision, expected_head: revision });
+      setServing(true);
       const reopened = await browser.newContext();
       try {
         const reverse = await reopened.newPage();
@@ -144,13 +145,9 @@ async function portableReplay(browser, directory) {
           nativeResult.pixel_digest);
       } finally { await reopened.close(); }
     }
-    for (const [method, destination, body] of requests) {
-      assert.equal(method, 'GET');
-      assert.equal(body, null);
-      assert.ok(destination.startsWith(url) || destination.startsWith('blob:') || destination.startsWith('data:'));
-    }
+    assertLocalRequests(requests, url, engine);
     return { firstMs: Math.round(firstMs), pack: receipt.pack_manifest_sha256, lut: receipt.lut_sha256, freshLutMaxAbs };
-  } finally { await context.close(); }
+  } finally { setServing(true); await context.close(); }
 }
 
 try {
@@ -158,7 +155,7 @@ try {
     const browser = await launchBrowser(name);
     const directory = await mkdtemp(join(temp, `${name}-`));
     try {
-      const evidence = await portableReplay(browser, directory);
+      const evidence = await portableReplay(browser, directory, name);
       console.log(JSON.stringify({ browser: `${name} ${browser.version()}`, ...evidence, result: 'pass' }));
     } finally { await browser.close(); }
   }

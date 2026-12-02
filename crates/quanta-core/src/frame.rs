@@ -140,6 +140,17 @@ pub enum MaskKind {
         left: String,
         right: String,
     },
+    /// Editable selection from a saved relative inverse-depth map for this frame.
+    RelativeDepthRange {
+        digest: String,
+        #[schemars(range(min = 0.0, max = 1.0))]
+        min: f32,
+        #[schemars(range(min = 0.0, max = 1.0))]
+        max: f32,
+        #[serde(default)]
+        #[schemars(range(min = 0.0, max = 1.0))]
+        feather: f32,
+    },
     Raster {
         digest: String,
         width: u32,

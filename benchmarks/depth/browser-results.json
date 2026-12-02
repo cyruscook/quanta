@@ -1,0 +1,48 @@
+{
+  "chromium": "156.0.8078.79",
+  "threads": 1,
+  "profiles": {
+    "dav2-f32-518": {
+      "loadMs": 2418.399999999907,
+      "graphBytes": 99060839,
+      "corruptionRejected": true,
+      "crossOriginIsolated": false,
+      "firstMs": 8986.700000000186,
+      "repeatMs": 14025.19999999972,
+      "maxAbsoluteError": 0.000022411346435546875,
+      "meanAbsoluteError": 3.8066025159665385e-7,
+      "nativeRange": 6.767920017242432,
+      "maxErrorRelativeToNativeRange": 0.0000033114082876940248,
+      "numericPass": true,
+      "offlineRequests": []
+    },
+    "dav2-f32-266": {
+      "loadMs": 2904.100000000093,
+      "graphBytes": 99060839,
+      "corruptionRejected": true,
+      "crossOriginIsolated": false,
+      "firstMs": 3571.899999999907,
+      "repeatMs": 3955.100000000093,
+      "maxAbsoluteError": 0.000026464462280273438,
+      "meanAbsoluteError": 0.000001115082643146505,
+      "nativeRange": 6.3170671463012695,
+      "maxErrorRelativeToNativeRange": 0.0000041893590280687055,
+      "numericPass": true,
+      "offlineRequests": []
+    },
+    "fastdepth-f32": {
+      "loadMs": 1388.8999999999069,
+      "graphBytes": 5420430,
+      "corruptionRejected": true,
+      "crossOriginIsolated": false,
+      "firstMs": 134.40000000037253,
+      "repeatMs": 80.79999999981374,
+      "maxAbsoluteError": 0.000002384185791015625,
+      "meanAbsoluteError": 2.032183870977285e-7,
+      "nativeRange": 2.0301311016082764,
+      "maxErrorRelativeToNativeRange": 0.0000011743999139399742,
+      "numericPass": true,
+      "offlineRequests": []
+    }
+  }
+}

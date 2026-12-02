@@ -14,6 +14,9 @@ const MAX_ASSET_BYTES = 24_000_000;
 const GRADE_LUT_BYTES = 33 * 33 * 33 * 3 * 4;
 const MAX_REPAIR_PATCH_BYTES = 80 + 512 * 512 * 16;
 const MAX_REPAIR_PATCH_STORAGE = 32 * 1024 * 1024;
+const DEPTH_MAP_HEADER_BYTES = 224;
+const MAX_DEPTH_MAP_BYTES = DEPTH_MAP_HEADER_BYTES + 1024 * 1024 * 2;
+const MAX_DEPTH_MAP_STORAGE = 64 * 1024 * 1024;
 const MAX_PREVIEW_RECEIPT_BYTES = 4096;
 const MAX_PREVIEW_EDGE = 4096;
 const MAX_PREVIEW_PIXELS = 4_000_000;
@@ -347,13 +350,20 @@ async function portableManifest(files, root) {
     && Number.isSafeInteger(bytes) && bytes >= 80 && bytes <= MAX_REPAIR_PATCH_BYTES)
     && Object.values(repairPatches).reduce((sum, bytes) => sum + bytes, 0) <= MAX_REPAIR_PATCH_STORAGE,
   'Invalid retained repair patch index.');
-  const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings, reviews, repair_patches_v1: repairPatches };
+  const relativeDepthMaps = catalog.relative_depth_maps_v1 ?? {};
+  requireManifest(object(relativeDepthMaps) && Object.keys(relativeDepthMaps).length <= 64
+    && Object.entries(relativeDepthMaps).every(([id, bytes]) => digest(id)
+      && Number.isSafeInteger(bytes) && bytes >= DEPTH_MAP_HEADER_BYTES && bytes <= MAX_DEPTH_MAP_BYTES)
+    && Object.values(relativeDepthMaps).reduce((total, bytes) => total + bytes, 0) <= MAX_DEPTH_MAP_STORAGE,
+  'Invalid relative depth map index.');
+  const fields = { version: 3, project_id: root.project_id, source, head: catalog.head, masks, frames, frame_settings, reviews,
+    repair_patches_v1: repairPatches, relative_depth_maps_v1: relativeDepthMaps };
   const manifest = validateManifest({ ...fields, revisions });
   const manifestText = `${JSON.stringify(fields).slice(0, -1)},"revisions":{${revisionText.join(',')}}}`;
   if (new TextEncoder().encode(manifestText).byteLength > MAX_MANIFEST_BYTES) {
     fail('manifest_size_limit', 'Portable history exceeds the 16 MiB browser limit.');
   }
-  return { manifest, manifestText, storage, objects, gradeLuts, repairPatches };
+  return { manifest, manifestText, storage, objects, gradeLuts, repairPatches, relativeDepthMaps };
 }
 
 async function readSourceFile(file, expected) {
@@ -670,6 +680,14 @@ async function snapshotEntries(files, record, source) {
     await verifyFile(file, id, 'blob_digest_mismatch', `Repair patch ${id} is damaged.`);
     entries.set(path, file);
   }
+  for (const [id, length] of Object.entries(record.relativeDepthMaps)) {
+    const path = objectPath(id);
+    const file = await files.get(path);
+    if (!file) fail('blob_missing', `Relative depth map ${id} is missing.`);
+    if (file.size !== length) fail('invalid_artifact', 'The relative depth map has an invalid byte count.');
+    await verifyFile(file, id, 'blob_digest_mismatch', `Relative depth map ${id} is damaged.`);
+    entries.set(path, file);
+  }
   return entries;
 }
 
@@ -855,7 +873,7 @@ export class ProjectStorage {
           key: same ? previous.key : `project-${++nextProjectKey}`,
           mode: files.mode,
           name: files.name,
-          publication: { root: raw, objects: record.objects, gradeLuts: record.gradeLuts, repairPatches: record.repairPatches },
+          publication: { root: raw, objects: record.objects, gradeLuts: record.gradeLuts, repairPatches: record.repairPatches, relativeDepthMaps: record.relativeDepthMaps },
           manifest,
           manifestText,
           readerScope: files === this.#files ? previous?.readerScope : Symbol(),
@@ -947,15 +965,24 @@ export class ProjectStorage {
   async #writeManaged(name, root, files, expectedRoot, signal) {
     const { project_id: id, generation } = parseJson(root, 'invalid_manifest', 'The project manifest');
     requireManifest(digest(id) && Number.isSafeInteger(generation) && generation > 0, 'Invalid portable root.');
+    const checkRoot = (value) => {
+      if ((value ?? null) !== expectedRoot) {
+        fail('document_changed', 'The project changed in another tab. Refresh the project and retry.');
+      }
+    };
+    checkRoot(await managedRead(this.#indexedDB, [id, MANIFEST]));
+    // Some WebKit storage hosts reject Blob values. Keep verified, immutable bytes and
+    // stage each object independently so a large original need not be copied twice at once.
+    for (const [path, file] of files) {
+      if (path === MANIFEST) continue;
+      signal?.throwIfAborted();
+      const bytes = await file.arrayBuffer();
+      await managedTransaction(this.#indexedDB, 'readwrite', (store) => store.put(bytes, [id, path]), signal);
+    }
     await managedTransaction(this.#indexedDB, 'readwrite', (store, run) => {
       const request = store.get([id, MANIFEST]);
       request.onsuccess = () => run(() => {
-        if ((request.result ?? null) !== expectedRoot) {
-          fail('document_changed', 'The project changed in another tab. Refresh the project and retry.');
-        }
-        for (const [path, file] of files) {
-          if (path !== MANIFEST) store.put(file, [id, path]);
-        }
+        checkRoot(request.result);
         store.put(root, [id, MANIFEST]);
         store.put({ id, name }, MANAGED_RECENT);
       });
@@ -969,7 +996,8 @@ export class ProjectStorage {
     if (project && (this.#project?.key !== project.key || project.mode !== 'managed')) {
       fail('document_changed', 'The editable project is no longer open.');
     }
-    const { root, objects, grade_luts: gradeLuts = {}, repair_patches: repairPatches = {} } = publication;
+    const { root, objects, grade_luts: gradeLuts = {}, repair_patches: repairPatches = {},
+      relative_depth_maps: relativeDepthMaps = {} } = publication;
     const current = project ? JSON.parse(project.publication.root) : null;
     const parsed = parseJson(root, 'invalid_manifest', 'The project manifest');
     requireManifest(parsed.generation === (current?.generation ?? 0) + 1
@@ -1008,6 +1036,15 @@ export class ProjectStorage {
         'The staged repair patch is missing or truncated.');
       const bytes = Uint8Array.fromBase64?.(encoded) ?? Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
       requireManifest(bytes.byteLength === length && await sha256(bytes) === id, 'The staged repair patch is damaged.');
+      staged.set(objectPath(id), new Blob([bytes]));
+    }
+    for (const [id, length] of Object.entries(record.relativeDepthMaps)) {
+      if (project?.publication.relativeDepthMaps?.[id] === length) continue;
+      const encoded = relativeDepthMaps[id];
+      requireManifest(typeof encoded === 'string' && encoded.length === Math.ceil(length / 3) * 4,
+        'The staged relative depth map is missing or truncated.');
+      const bytes = Uint8Array.fromBase64?.(encoded) ?? Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
+      requireManifest(bytes.byteLength === length && await sha256(bytes) === id, 'The staged relative depth map is damaged.');
       staged.set(objectPath(id), new Blob([bytes]));
     }
     // Immutable objects from the pinned publication already survived a verified read.

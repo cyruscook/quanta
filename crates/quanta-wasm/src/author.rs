@@ -7,8 +7,8 @@ use quanta_ml::{SegmentPrompt, segment_rgb8};
 use quanta_render::{OutputProfile, PIXEL_FORMAT, RenderSpec, write_packed_pixels};
 use quanta_service::grade::{self, GradeRequest};
 use quanta_service::{
-    ApplyRequest, Command, DescribeRequest, DiscoverRequest, OpenRequest, RenderRequest,
-    RenderTarget, SaveRequest, SegmentRequest, SegmentResult, SourceMode, portable,
+    ApplyRequest, Command, DescribeRequest, DiscoverRequest, MaskRequest, MaskResult, OpenRequest,
+    RenderRequest, RenderTarget, SaveRequest, SegmentRequest, SegmentResult, SourceMode, portable,
 };
 use quanta_store::{
     InferenceRecord, Manifest,
@@ -24,6 +24,7 @@ use crate::{
 };
 
 const MAX_BINARY_CATALOG_BYTES: usize = 80 * 1024 * 1024;
+const MAX_DEPTH_CATALOG_BYTES: usize = (64 * 1024 * 1024_usize).div_ceil(3) * 4 + 1024 * 1024;
 const MAX_REPAIR_CATALOG_BYTES: usize = (32 * 1024 * 1024_usize).div_ceil(3) * 4 + 1024 * 1024;
 
 #[derive(Serialize)]
@@ -35,6 +36,8 @@ pub(super) struct Publication {
     grade_luts: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     repair_patches: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    relative_depth_maps: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +46,8 @@ struct ProjectObjects {
     grade_luts: BTreeMap<String, String>,
     #[serde(default)]
     repair_patches: BTreeMap<String, String>,
+    #[serde(default)]
+    relative_depth_maps: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -97,6 +102,15 @@ pub(super) fn encode_reply(
         None => (None, Vec::new()),
     };
     reply_with_rasters(result, publication, coverage_digest, BTreeMap::new(), bytes)
+}
+
+pub(super) fn encode_preview_reply(
+    result: impl Serialize,
+    preview: Vec<u8>,
+) -> QResult<BrowserReply> {
+    let mut reply = encode_reply(result, None, None)?;
+    reply.preview = preview;
+    Ok(reply)
 }
 
 pub(super) fn encode_rasters_reply(
@@ -174,6 +188,21 @@ fn publication_with_grade(
     publication_with_artifacts(manifest, generation, grade, &[])
 }
 
+pub(super) fn publication_with_depth(
+    manifest: &Manifest,
+    generation: u64,
+    digest: &str,
+) -> QResult<Publication> {
+    let mut result = publication(manifest, generation)?;
+    let bytes = manifest
+        .relative_depth_map(digest)
+        .ok_or_else(|| metadata_error("Missing staged relative depth map"))?;
+    result
+        .relative_depth_maps
+        .insert(digest.to_owned(), STANDARD.encode(bytes));
+    Ok(result)
+}
+
 pub(super) fn publication_with_patches(
     manifest: &Manifest,
     generation: u64,
@@ -194,7 +223,9 @@ fn publication_with_artifacts(
         .ok_or_else(|| metadata_error("The generation exceeds the browser limit"))?;
     let prepared = prepare_publication(manifest, generation)?;
     let is_metadata = |digest: &String| {
-        manifest.grade_lut(digest).is_none() && manifest.repair_patch(digest).is_none()
+        manifest.grade_lut(digest).is_none()
+            && manifest.repair_patch(digest).is_none()
+            && manifest.relative_depth_map(digest).is_none()
     };
     if prepared
         .objects
@@ -240,13 +271,17 @@ fn publication_with_artifacts(
         blobs: prepared.blobs,
         grade_luts,
         repair_patches,
+        relative_depth_maps: BTreeMap::new(),
     })
 }
 
 pub(super) fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)> {
     if root.len() > 4096
         || objects.len()
-            > 2 * MAX_MANIFEST_BYTES + MAX_BINARY_CATALOG_BYTES + MAX_REPAIR_CATALOG_BYTES
+            > 2 * MAX_MANIFEST_BYTES
+                + MAX_BINARY_CATALOG_BYTES
+                + MAX_REPAIR_CATALOG_BYTES
+                + MAX_DEPTH_CATALOG_BYTES
     {
         return Err(memory_limit(
             "The project exceeds the browser metadata limit",
@@ -261,6 +296,12 @@ pub(super) fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)
             .map(String::len)
             .sum::<usize>()
             > MAX_REPAIR_CATALOG_BYTES
+        || objects
+            .relative_depth_maps
+            .values()
+            .map(String::len)
+            .sum::<usize>()
+            > MAX_DEPTH_CATALOG_BYTES
     {
         return Err(memory_limit(
             "The project exceeds the browser metadata limit",
@@ -277,6 +318,14 @@ pub(super) fn read_project(root: &str, objects: &str) -> QResult<(Manifest, u64)
             if raw.len() != (limit as usize).div_ceil(3) * 4 {
                 return Err(metadata_error(
                     "A portable repair patch has an invalid length",
+                ));
+            }
+            return STANDARD.decode(raw).map_err(metadata_error);
+        }
+        if let Some(raw) = objects.relative_depth_maps.get(id) {
+            if raw.len() != (limit as usize).div_ceil(3) * 4 {
+                return Err(metadata_error(
+                    "A portable relative depth map has an invalid length",
                 ));
             }
             return STANDARD.decode(raw).map_err(metadata_error);
@@ -368,6 +417,14 @@ fn project_command(
         "discover" => {
             let request: DiscoverRequest = parse_request(Command::Discover, request_json)?;
             return encode_reply(portable::discover(Some(&manifest), request)?, None, None);
+        }
+        "mask" => {
+            let request: MaskRequest = parse_request(Command::Mask, request_json)?;
+            let mask = portable::retain_mask(&mut manifest, &request.frame, request.geometry)?;
+            serde_json::to_value(MaskResult {
+                document: request.document,
+                mask,
+            })
         }
         "apply" => serde_json::to_value(portable::apply(
             &mut manifest,

@@ -1,0 +1,114 @@
+[
+  {
+    "case": "lunar-astronaut",
+    "size": [
+      518,
+      504
+    ],
+    "elapsed_seconds": 23.5570389479999,
+    "artifact": "28b458dbcf3f59e57ffaf328283730cb9f44481c3bb52e79beeb944767552ca6",
+    "source_sha256": "5a2b0b3268a9eb79fb73b407fb4a3091ad9e3dda025c83f827409a84cbed1f69",
+    "astronaut_subject_background_gap": 0.05056837201118469,
+    "astronaut_ordering_pass": false
+  },
+  {
+    "case": "Jadeplant",
+    "size": [
+      518,
+      392
+    ],
+    "elapsed_seconds": 24.409338596999987,
+    "artifact": "988166cff0ca8eeb3a806ff4c20ffaa76c93963b2a11a83ea9181d9f604fcfda",
+    "source_sha256": "f8248440b1c3421e01343983a0724db70e64af32235e9d145d1c808615417a76",
+    "valid_disparities": 322967,
+    "eligible_order_pairs": 37748,
+    "pair_order_accuracy": 0.9559711772809155,
+    "depth_edge_precision": 0.9047742202451766,
+    "depth_edge_recall": 0.6133615854418547,
+    "depth_edge_f1": 0.7310989545436029,
+    "near_range_iou": 0.4971375593927454,
+    "pair_order_pass": true,
+    "depth_edge_pass": true,
+    "near_range_pass": false
+  },
+  {
+    "case": "Motorcycle",
+    "size": [
+      518,
+      350
+    ],
+    "elapsed_seconds": 27.141167136999684,
+    "artifact": "93b80c8e5d9413fafb60a179adf6b0bddc071d5011a7ccc7e8881ece27332490",
+    "source_sha256": "a7b3988b02447c190309b0503da3db036d0c6c0380c3b9b6acda3d66594f5312",
+    "valid_disparities": 360593,
+    "eligible_order_pairs": 37720,
+    "pair_order_accuracy": 0.9726405090137857,
+    "depth_edge_precision": 0.8081111111111111,
+    "depth_edge_recall": 0.4078294431170741,
+    "depth_edge_f1": 0.5420848959682227,
+    "near_range_iou": 0.6531575931232092,
+    "pair_order_pass": true,
+    "depth_edge_pass": true,
+    "near_range_pass": false
+  },
+  {
+    "case": "Piano",
+    "size": [
+      518,
+      350
+    ],
+    "elapsed_seconds": 18.598451040000327,
+    "artifact": "2b9dc875dbc14c2c5f344e58480a5c7a7b93d9f217e9fecf7b8255277010189b",
+    "source_sha256": "22dee69c42fb2e7bab34415cfda2aa20b88032b6449a043ae793b5a7438e4c5d",
+    "valid_disparities": 321854,
+    "eligible_order_pairs": 35503,
+    "pair_order_accuracy": 0.9909021772807932,
+    "depth_edge_precision": 0.9173014145810664,
+    "depth_edge_recall": 0.5958742632612967,
+    "depth_edge_f1": 0.7224492338938857,
+    "near_range_iou": 0.7761927099141855,
+    "pair_order_pass": true,
+    "depth_edge_pass": true,
+    "near_range_pass": true
+  },
+  {
+    "case": "Pipes",
+    "size": [
+      518,
+      336
+    ],
+    "elapsed_seconds": 15.888105146999806,
+    "artifact": "a17644872ce726010c7c64ffefcbbaa5ff5d0f29d5f9d1912149e7524e9eda29",
+    "source_sha256": "e891bc253b5a73a3c258fa571ef302f1f531ffcd59b505f7aa5760168a51fde1",
+    "valid_disparities": 343922,
+    "eligible_order_pairs": 36254,
+    "pair_order_accuracy": 0.9399514536327026,
+    "depth_edge_precision": 0.8814519748653501,
+    "depth_edge_recall": 0.5711414790996785,
+    "depth_edge_f1": 0.6931516637442441,
+    "near_range_iou": 0.596180398435959,
+    "pair_order_pass": true,
+    "depth_edge_pass": true,
+    "near_range_pass": false
+  },
+  {
+    "case": "Vintage",
+    "size": [
+      518,
+      350
+    ],
+    "elapsed_seconds": 13.912842424999326,
+    "artifact": "374c5333b377db5c30489e1f37fc64ffa3ad3d5a89014ba1e32964f5398c5aac",
+    "source_sha256": "7042ff4a715e683ee57a7cf42caec57121a0fab68f86440f2014b5c8685864c5",
+    "valid_disparities": 338239,
+    "eligible_order_pairs": 34192,
+    "pair_order_accuracy": 0.9931855404773047,
+    "depth_edge_precision": 0.9096622152395916,
+    "depth_edge_recall": 0.7408726625111309,
+    "depth_edge_f1": 0.8166369296100561,
+    "near_range_iou": 0.8635812672176308,
+    "pair_order_pass": true,
+    "depth_edge_pass": true,
+    "near_range_pass": true
+  }
+]

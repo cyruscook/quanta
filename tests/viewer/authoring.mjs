@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserResult as ok, browsers, callBrowser as call, callMcp, launchBrowser,
+import { assertLocalRequests, browserResult as ok, browsers, callBrowser as call, callMcp, launchBrowser,
   pickFiles as pick, serveViewer, waitManaged as managed } from './local-browser.mjs';
 import { cli, digest } from './projects.mjs';
 
@@ -13,7 +13,7 @@ const site = resolve(process.argv[2]);
 const native = resolve(process.argv[3]);
 const mcp = resolve(process.argv[4] ?? join(dirname(native), 'quanta-mcp'));
 const source = join(root, 'tests/fixtures/orientation/portrait-6.jpg');
-const { server, url } = await serveViewer(site);
+const { server, url, setServing } = await serveViewer(site);
 const temp = await mkdtemp(join(tmpdir(), 'quanta-browser-author-'));
 
 async function grantedFolderReplay(page, engine, revision, pixelDigest) {
@@ -171,7 +171,7 @@ async function run(browser, name) {
     } finally { await independent.close(); }
 
     await page.waitForFunction(() => navigator.serviceWorker?.controller);
-    await context.setOffline(true);
+    setServing(false);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await managed(page);
     assert.equal((await ok(page, 'describe', { document })).head, saved);
@@ -187,16 +187,10 @@ async function run(browser, name) {
     cli(native, 'export', { document: portable, revision: saved, destination: reference, format: 'png' });
     assert.equal(digest(await readFile(image)), digest(await readFile(reference)));
     assert.deepEqual(errors, []);
-    for (const [method, destination, body] of network) {
-      assert.equal(method, 'GET');
-      assert.equal(body, null);
-      // Edge can open its own downloads UI after a successful export.
-      const internalDownload = name === 'edge' && new URL(destination).protocol === 'edge:';
-      assert.ok(internalDownload || destination.startsWith(url) || destination.startsWith('blob:')
-        || destination.startsWith('data:'), `Unexpected ${name} request to ${destination}`);
-    }
+    assertLocalRequests(network, url, name);
     console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, reverse edit and offline export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
   } finally {
+    setServing(true);
     await context.close();
   }
 }

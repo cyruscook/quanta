@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from time import perf_counter
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -35,11 +36,20 @@ def main():
     parser.add_argument("cli", type=Path)
     parser.add_argument("mcp", type=Path)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--dense-edge", type=int, default=0)
     args = parser.parse_args()
     output = args.directory.resolve()
     output.mkdir(parents=True, exist_ok=True)
     reference_a, reference_b = references(output)
     original = HERE.parents[1] / "tests/fixtures/orientation/portrait-6.jpg"
+    if args.dense_edge:
+        assert 384 < args.dense_edge <= 1024
+        fixture = HERE.parents[1] / "tests/fixtures/segmentation-held-out/lunar-astronaut.png"
+        original = output / "dense-source.png"
+        with Image.open(fixture) as image:
+            scale = args.dense_edge / max(image.size)
+            target = tuple(round(value * scale) for value in image.size)
+            image.convert("RGB").resize(target, Image.Resampling.LANCZOS).save(original)
     document = str(output / "style.quanta")
     env = os.environ.copy()
     call = lambda command, body: cli(args.cli.resolve(), env, command, {"document": document, **body})
@@ -48,11 +58,19 @@ def main():
     assert any(row["id"] == "quanta-magenta-style-onnx" and row["status"] == "installed" for row in status)
     before = call("render", {"revision": head, "targets": ["pixels"]})
     image_width, image_height = before["frame"]["width"], before["frame"]["height"]
-    assert (image_width, image_height) == (32, 48)
+    assert max(image_width, image_height) == (args.dense_edge or 48)
     mask = call("mask", {"frame": before["frame"]["id"], "geometry": {
-        "type": "rectangle", "x": 3, "y": 5, "width": 13, "height": 29, "feather": 2,
+        "type": "rectangle", "x": image_width // 10, "y": image_height // 10,
+        "width": image_width // 2, "height": image_height // 2, "feather": 2,
     }})["mask"]["id"]
+    then = perf_counter()
+    preview = call("style-preview", {"revision": head, "reference": str(reference_a), "mask": mask})
+    preview_ms = (perf_counter() - then) * 1000
+    assert max(preview["preview"]["width"], preview["preview"]["height"]) == 384
+    assert len(call("describe", {})["revisions"]) == 1
+    then = perf_counter()
     first = call("style", {"revision": head, "id": "lines", "reference": str(reference_a), "mask": mask})
+    full_ms = (perf_counter() - then) * 1000
     with mcp(args.mcp.resolve(), env) as tool:
         second = tool("style", {"document": document, "revision": head,
                                  "id": "blocks", "reference": str(reference_b), "mask": mask})
@@ -101,6 +119,7 @@ def main():
     assert replayed["pixel_digest"] == before["pixel_digest"]
     print(json.dumps({
         "selected": selected, "packed_tiles": first["inference"]["patches"],
+        "native_grid": [image_width, image_height], "preview_ms": preview_ms, "full_ms": full_ms,
         "protected_rgba_pixels": int(outside.sum()), "zero_strength_exact": True,
         "reopened_export_digest": persisted["pixel_digest"], "upstream_change_rejected": True,
     }, indent=2))

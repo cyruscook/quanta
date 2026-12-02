@@ -1,0 +1,50 @@
+# Relative depth model and replay qualification
+
+**F6 remains open.** Neither investigated full-float model met the photographic gates. Full-float Depth Anything V2 Small removed the numerical drift reported for the UINT8 export. FastDepth fits a smaller offline CPU runtime and was substantially weaker on the independent depth edges. [Original depth evaluation](../grade-depth-style/README.md) · [Native results](native-results.json) · [Offline Chromium results](browser-results.json)
+
+| Profile | Astronaut near/far median gap, min 0.10 | Middlebury ordering gates passed | Middlebury edge gates passed | Middlebury near-range IoU gates passed | Chromium first inference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Depth Anything V2 Small FP32, long edge 518 | 0.05069 | 5/5 | 5/5 | 2/5 | 8.987 s |
+| Depth Anything V2 Small FP32, long edge 266 | 0.02514 | 4/5 | 1/5 | 1/5 | 3.572 s |
+| FastDepth FP32, fixed 224 × 224 | −0.06105 | 1/5 | 0/5 | 0/5 | 0.134 s |
+
+The independent photographic tests use captured structured-light disparity at the provided quarter resolution. The five original photographs contain plant leaves, motorcycle detail with reflective metal, pipe occlusions, a piano and cluttered vintage objects. The benchmark draws 50,000 pairs of valid pixels with a fixed seed and scores agreement in the sign of disparity changes of at least 0.10 of the valid range. Both edge maps use a jump of 0.05 normalized units. An edge is matched within two source-grid pixels of Manhattan distance. Each predicted near mask selects its own nearest fifth of valid pixels and is compared against the labeled nearest fifth. Public model training overlap with Middlebury could not be independently ruled out. The labeled depth came from structured light and did not use either predictor. [Frozen scene list, thresholds and asset digests](corpus.json) · [Middlebury data](https://vision.middlebury.edu/stereo/submit3/) · [Structured-light acquisition](https://vision.middlebury.edu/stereo/data/scenes2014/)
+
+At the larger profile, Depth Anything V2 Small scored 0.498 near-range IoU on Jadeplant, 0.655 on Motorcycle, and 0.617 on Pipes. The minimum is 0.70. At the smaller profile, its Motorcycle boundary F1 was 0.230, below the 0.50 limit. FastDepth scored at most 0.070 edge F1 across the scenes. The independent photographs have no separately labeled hair subset. The blur check below uses a known two-layer boundary.
+
+The Depth Anything graph is the full-float ONNX conversion of the official Apache-2.0 Small checkpoint. Its 99,060,839 bytes are pinned by SHA-256. For Middlebury, RGB is resized with bicubic interpolation to fit the chosen long edge, with each axis rounded to a multiple of 14. ImageNet normalization precedes NCHW packing. The existing astronaut comparison preserves the 518 × 504 and 266 × 266 profiles. The 5,420,430-byte FastDepth graph comes from Axelera’s Voyager SDK 1.9.0 package. Its RGB input uses bilinear resize and byte scaling to [0, 1]. Its metric distances are reciprocated before normalization. [Depth Anything license](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) · [Full-float ONNX revision](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d) · [FastDepth author project](https://github.com/dwofk/fast-depth) · [Axelera’s model configuration](https://github.com/axelera-ai-hub/voyager-sdk/blob/v1.9.0/ax_models/zoo/torch/fastdepth-nyudepthv2-onnx.yaml)
+
+Chromium 156 ran the three profiles with one ONNX Runtime Web WASM thread, GPU disabled and cross-origin isolation off. Native-to-WASM maximum error as a fraction of the native tensor range was 3.31 × 10⁻⁶ at 518, 4.19 × 10⁻⁶ at 266, and 1.17 × 10⁻⁶ for FastDepth. They all pass the 0.002 numerical gate. The browser verified its local model bytes, rejected one-bit corruption and made zero requests during repeat inference after the browser context was put offline. The reported timings are from a shared Linux cloud host. Windows, Firefox, Safari, clean browser installation, and published Pages timing still require validation.
+
+## Reproduce
+
+Download the pinned model graphs under their manifest filenames and the two Middlebury archives to separate cache directories. The Python workflow uses NumPy, Pillow, SciPy, and local CPU ONNX Runtime. The Chromium probe uses `onnxruntime-web@1.22.0` and `playwright-core@1.56.1`.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/depth/probe.py /tmp/depth-models /tmp/depth-corpus /tmp/depth-evidence
+npm install --prefix /tmp/depth-node onnxruntime-web@1.22.0 playwright-core@1.56.1
+node benchmarks/depth/browser.mjs /tmp/depth-models /tmp/depth-evidence /tmp/depth-node/node_modules
+```
+
+## Retained depth range
+
+The candidate map is a content-addressed project object under `relative_depth_maps_v1`. Its `QDGRID01` header records the width and height of both the map and its frame, the raw FP32 inverse-depth extrema, and the observation frame, input image and model graph SHA-256 digests. The sample payload is row-major little-endian UNORM16. It covers the full oriented observation frame with half-pixel-center bilinear sampling and clamped borders. Nearer values are larger. Existing revisions apply their usual source-to-observation mapping, and mask coverage outside that observation is zero. Each grid edge is limited to 1024, total storage to 64 MiB, and the count to 64. [Typed artifact](../../crates/quanta-core/src/relative_depth.rs) · [Storage limits](../../crates/quanta-store/src/relative_depth.rs)
+
+Use the retained frame and the `mask` geometry `{"type":"relative_depth_range","digest":"…","min":0.70,"max":1,"feather":0.10}` to lift foreground exposure. For a distant grade, set `min: 0`, lower `max` to the desired distance range, and select the new mask with `apply` and `set_mask`. `min` and `max` include the endpoints. `feather` is expressed in normalized inverse-depth units and fades smoothly on each side. Moving these controls creates a different mask ID that depends on the same grid. The frame identity is checked before retaining either mask. [Native conformance](../../tests/conformance/tests/relative_depth.rs)
+
+The real Motorcycle map from the 518 full-float profile traveled from a CLI-authored project to local Chromium, Firefox and headless WPE WebKit 26.5. Each viewer reloaded offline, changed the depth interval, saved the new mask and exported a project archive. The freshly built CLI and stdio MCP reproduced the saved browser pixel digest exactly after extraction. The retained map digest survived both directions. The viewer build had an empty model registry, and the native processes ran with inference disabled. The native conformance test also covered geometric frame mismatch and corruption of the retained bytes. [Cross-surface replay](replay-results.json) · [Browser smoke test](../../tests/viewer/relative-depth.mjs)
+
+This path evaluates authoring from a retained artifact. The model quality failures keep automatic depth proposals outside the qualified release. The staging example is a local benchmark bridge for the raw probe output. [Bridge](../../crates/quanta-service/examples/retain-relative-depth.rs)
+
+
+The Gaussian background-blur example used an exact analytical foreground depth edge and a 4-pixel sigma. The range mask preserved every foreground pixel. Unrestricted Gaussian sampling pulled foreground color into the constant background, producing a 51-code maximum error and seven background columns above the 3-code limit. A depth range alone therefore leaves a visible halo with this blur kernel. [Frozen edge check](blur_edge.py) · [Measured halo](blur-results.json)
+
+## Experimental model command
+
+`depth` and `quanta_depth` take the saved observation frame from an ordinary full developed sRGB render, its revision, the installed model ID, and an idempotency key. The command retains the resulting typed map and returns the digest in `inference.depth_map`. It leaves the project head at its previous revision. Use the returned digest to create and apply a depth range. Retrying the same request reads the saved receipt without using the package. An unknown or unavailable model returns a structured error. [FP32 development manifest](../../packaging/model-packs/quanta-depth-anything-v2-small-fp32/manifest.json)
+
+Native development can use an explicit model store containing the pinned graph under `quanta-depth-anything-v2-small-fp32/1/depth-anything-fp32.onnx`. Set `QUANTA_MODEL_PACKS_DIR` and `QUANTA_ONNXRUNTIME_LIBRARY` to the local model store and matching ONNX Runtime library. Register the development browser pack at build time with `QUANTA_EXPERIMENTAL_DEPTH_PACK=1` and the pinned `QUANTA_ORT_DIST`, then install the verified manifest and graph as local files. The default viewer build omits this graph from its pack registry.
+
+On the Motorcycle photograph, the combined development viewer installed the pack with its HTTP origin disabled. CLI, stdio MCP and Chromium computed new maps through the normal product commands. The two CPU surfaces produced identical map bytes. Their model-input hash matched Chromium and the maximum fresh map difference was one UNORM16 code. Chromium's whole first depth command took 13.89 seconds on this host. The browser-authored edit kept exact pixel identity across the three hosts after export and with inference disabled. Removing the browser pack preserved the saved replay and the previous inference receipt. A new inference request reported the missing model. [Product smoke test](../../tests/viewer/model-depth.mjs) · [Browser results](product-browser-results.json)
+
+The CLI's actual preprocessing and replay returned an astronaut ordering gap of 0.05057 against the existing 0.10 minimum. It passed five structured-light ordering gates and five edge gates. It passed two near-range IoU gates, with three failures on Jadeplant, Motorcycle and Pipes. The public release still lacks a qualifying F6 model and a depth-aware background blur. The retained map and range controls are separately exercised. [Actual CLI results](product-native-results.json)

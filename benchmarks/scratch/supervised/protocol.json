@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "fit_seed": 20261202,
+  "training_groups": "../reranker/corpus.json training",
+  "selection_groups": "../reranker/corpus.json development",
+  "evaluation": "Eligible only after the original precision, recall, and false-proposal limits pass independently on both development corpora",
+  "reference_labels": {
+    "FILM-AA": "Expert polygons on the frozen annotation grid",
+    "FILM-R": "Aligned expert restoration differences with the original pixel threshold and minimum area",
+    "Commons": "CC0 digital wires, waves, eyelashes, and fabric sampled as hard negatives"
+  },
+  "steps": 800,
+  "batch": 24,
+  "patch_edge": 64,
+  "halo": 16,
+  "spatial_augmentation_scales": [0.75, 1.0, 1.25],
+  "thresholds": [0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.999]
+}

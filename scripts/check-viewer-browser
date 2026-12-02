@@ -10,3 +10,9 @@ node "$root/tests/viewer/authoring.mjs" "$site" "$binary" "$mcp"
 if [[ -n ${QUANTA_TEST_GRADE_PACK_DIR:-} ]]; then
   node "$root/tests/viewer/model-grade.mjs" "$site" "$binary" "$mcp"
 fi
+if [[ -n ${QUANTA_TEST_STYLE_PACK_DIR:-} ]]; then
+  node "$root/tests/viewer/model-style.mjs" "$site" "$binary" "$mcp"
+fi
+if [[ -n ${QUANTA_TEST_DENOISE_PACK_DIR:-} ]]; then
+  node "$root/tests/viewer/model-denoise.mjs" "$site" "$binary" "$mcp"
+fi

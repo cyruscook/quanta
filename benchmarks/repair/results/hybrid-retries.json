@@ -1,0 +1,7 @@
+{
+  "idempotent_disabled_repair": "3d69cbdd1bad677a64a49d843ecbcdeba09faa99528df566e7af40df7ffe678e",
+  "changed_key": "idempotency_conflict",
+  "missing_pack": "model_unavailable",
+  "corrupt_pack": "model_pack_incompatible",
+  "root_unchanged": true
+}

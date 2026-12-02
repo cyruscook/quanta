@@ -173,7 +173,7 @@ impl<'a> Compiler<'a> {
                     .node(&node.id));
                 }
             }
-            if node.kind == "reference_style" {
+            if quanta_core::tiled_pixel_operation(&node.kind) {
                 quanta_core::validate_style_patches(&plan.recipe, node, |digest| {
                     crate::restoration::load(&self.resources, digest, node)
                         .map_err(|error| error.field("params.patches"))
@@ -210,7 +210,9 @@ impl<'a> Compiler<'a> {
                 parameters.remove(field);
             }
             let kernel = match (*stage, node.kind.as_str()) {
-                (_, "remove" | "generative_repair" | "reference_style") => KernelClass::Nonlocal,
+                (_, "remove" | "generative_repair" | "reference_style" | "learned_denoise") => {
+                    KernelClass::Nonlocal
+                }
                 (Stage::Detail, _) | (_, "tone_equalizer") => KernelClass::Neighborhood,
                 _ => KernelClass::Pointwise,
             };
@@ -355,6 +357,19 @@ impl<'a> Compiler<'a> {
                     inputs.push(input("edge_guide", &upstream));
                 }
                 upstream_revision.clear();
+            }
+            MaskKind::RelativeDepthRange {
+                digest,
+                min,
+                max,
+                feather,
+            } => {
+                crate::masks::validate_relative_depth(
+                    self.resources,
+                    mask,
+                    digest,
+                    [*min, *max, *feather],
+                )?;
             }
             MaskKind::Raster {
                 digest,

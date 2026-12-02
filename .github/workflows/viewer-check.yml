@@ -23,14 +23,14 @@ jobs:
         run: |
           npm ci --prefix tests/viewer
           tests/viewer/node_modules/.bin/playwright install --with-deps chrome msedge firefox webkit
-      - name: Stage pinned local inference runtimes and graph
+      - name: Stage pinned local inference runtimes and graphs
         run: |
           scripts/stage-model-runtime linux-x86_64 "$RUNNER_TEMP/ort-native"
-          pack=packaging/model-packs/quanta-adaptive-grade
-          mkdir -p "$RUNNER_TEMP/packs/quanta-adaptive-grade/1"
-          cp "$pack"/{manifest.json,grade.onnx} "$RUNNER_TEMP/packs/quanta-adaptive-grade/1/"
+          scripts/package-model-packs "$RUNNER_TEMP/packs"
           {
-            echo "QUANTA_TEST_GRADE_PACK_DIR=$GITHUB_WORKSPACE/$pack"
+            echo "QUANTA_TEST_GRADE_PACK_DIR=$RUNNER_TEMP/packs/quanta-adaptive-grade/1"
+            echo "QUANTA_TEST_DENOISE_PACK_DIR=$RUNNER_TEMP/packs/quanta-ffdnet-color/1"
+            echo "QUANTA_TEST_STYLE_PACK_DIR=$RUNNER_TEMP/packs/quanta-magenta-style-onnx/1"
             echo "QUANTA_MODEL_PACKS_DIR=$RUNNER_TEMP/packs"
             echo "QUANTA_ONNXRUNTIME_LIBRARY=$RUNNER_TEMP/ort-native/libonnxruntime.so.1.23.2"
           } >> "$GITHUB_ENV"
@@ -43,17 +43,33 @@ jobs:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
         run: scripts/check-viewer-browser dist/viewer target/release/quanta
       - name: Author TIFF and DNG projects and replay in the native CLI
+        id: camera-formats
         env:
           QUANTA_BROWSER_CAMERA_ENGINES: chrome,firefox
           QUANTA_BROWSER_CAMERA_REPORT: target/qualification/browser-camera.json
         run: |
           mkdir -p target/qualification
           node tests/viewer/camera-formats.mjs dist/viewer target/release/quanta
+      - name: Verify original RAF development and full-resolution export
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        env:
+          QUANTA_BROWSER_CAMERA_ENGINES: chrome
+          QUANTA_BROWSER_CAMERA_FILES: fuji-x30.RAF,fuji-x-t20-lossless.RAF
+          QUANTA_BROWSER_CAMERA_REPORT: target/qualification/browser-raf.json
+          QUANTA_RAW_CACHE: ${{ runner.temp }}/quanta-raw
+        run: |
+          python3 tests/fixtures/raw/fetch_large.py "$QUANTA_RAW_CACHE" \
+            --file fuji-x30.RAF --file fuji-x-t20-lossless.RAF
+          node tests/viewer/camera-formats.mjs dist/viewer target/release/quanta
       - name: Upload the camera interoperability report
+        if: ${{ !cancelled() && (steps.camera-formats.outcome == 'success' || steps.camera-formats.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: browser-camera-qualification
-          path: target/qualification/browser-camera.json
+          path: |
+            target/qualification/browser-camera.json
+            target/qualification/browser-raf.json
           if-no-files-found: error
       - name: Package the tested viewer for the draft release
         if: github.ref_type == 'tag'
@@ -62,9 +78,7 @@ jobs:
           package="quanta-${GITHUB_REF_NAME#v}-viewer.zip"
           zip -q -X -r "$package" viewer
           unzip -t "$package"
-          pack=quanta-adaptive-grade-1.zip
-          (cd ../packaging/model-packs && zip -q -X "$GITHUB_WORKSPACE/dist/$pack" quanta-adaptive-grade/{manifest.json,grade.onnx,LICENSE})
-          sha256sum "$pack" > "$pack.sha256"
+          ../scripts/package-model-packs "$PWD/packs" --zip
           sha256sum "$package" > "$package.sha256"
       - name: Upload the draft viewer downloads
         if: github.ref_type == 'tag'
@@ -75,5 +89,5 @@ jobs:
           path: |
             dist/quanta-*-viewer.zip
             dist/quanta-*-viewer.zip.sha256
-            dist/quanta-adaptive-grade-1.zip*
+            dist/packs/*.zip*
           if-no-files-found: error

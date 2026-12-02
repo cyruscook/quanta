@@ -169,7 +169,8 @@ def main():
     print(json.dumps({"startup_ms": startup_ms, "provider": "CPUExecutionProvider"}))
     fixtures = here.parents[2] / "tests" / "fixtures"
     cases_run = 0
-    for path in sorted(fixtures.glob("segmentation-*/manifest.json")):
+    for name in ("segmentation-confirmation", "segmentation-final", "segmentation-held-out"):
+        path = fixtures / name / "manifest.json"
         cases = json.loads(path.read_bytes())["cases"]
         if path.parent.name == "segmentation-held-out":
             cases.extend(json.loads((path.parent / "earthrise-visible-v2.json").read_bytes())["cases"])

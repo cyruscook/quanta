@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use quanta_core::{Error, Frame, Mask, MaskKind, QResult, Recipe};
+use quanta_core::{Error, Frame, Mask, MaskKind, QResult, Recipe, RelativeDepthMap};
 
 use quanta_core::Affine;
 
@@ -18,6 +18,10 @@ pub trait RasterSource: Sync {
     fn raster(&self, digest: &str) -> Option<RasterCoverage<'_>>;
 
     fn repair_patch(&self, _digest: &str) -> Option<&[u8]> {
+        None
+    }
+
+    fn relative_depth_map(&self, _digest: &str) -> Option<&[u8]> {
         None
     }
 
@@ -220,6 +224,24 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
                 return Err(invalid("kind", "Mask composition requires two mask IDs"));
             }
         }
+        MaskKind::RelativeDepthRange {
+            digest,
+            min,
+            max,
+            feather,
+        } => {
+            crate::DepthRange::new(*min, *max, *feather)?;
+            if digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            {
+                return Err(invalid(
+                    "digest",
+                    "Relative depth requires a lowercase SHA-256 digest",
+                ));
+            }
+        }
         MaskKind::Raster {
             digest,
             width,
@@ -321,6 +343,34 @@ pub(crate) fn validate_raster(
         .detail("mask", id)
         .detail("digest", digest))
     }
+}
+
+pub(crate) fn validate_relative_depth(
+    resources: MaskResources<'_>,
+    mask: &Mask,
+    digest: &str,
+    range: [f32; 3],
+) -> QResult<()> {
+    let invalid = || {
+        Error::new(
+            "invalid_mask_data",
+            "Relative depth map is missing or belongs to another frame",
+        )
+        .field("mask")
+        .detail("mask", mask.id.as_str())
+        .detail("digest", digest)
+    };
+    let [min, max, feather] = range;
+    crate::DepthRange::new(min, max, feather)?;
+    let bytes = resources
+        .rasters
+        .relative_depth_map(digest)
+        .ok_or_else(invalid)?;
+    let map = RelativeDepthMap::parse(bytes)?;
+    if map.frame != mask.frame {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 pub(crate) struct MaskEvaluator<'a> {
@@ -448,6 +498,31 @@ impl MaskEvaluator<'_> {
                 let a = self.coverage(left, source);
                 let b = self.coverage(right, source);
                 f64::from(operation.coverage(a, b))
+            }
+            MaskKind::RelativeDepthRange {
+                digest,
+                min,
+                max,
+                feather,
+            } => {
+                let bytes = self
+                    .resources
+                    .rasters
+                    .relative_depth_map(digest)
+                    .expect("validated relative depth map");
+                let ([width, height], [frame_width, frame_height], samples) =
+                    RelativeDepthMap::grid_parts(bytes).expect("validated depth artifact");
+                if !contains(frame_width, frame_height, p) {
+                    return 0.0;
+                }
+                let depth = crate::RelativeDepth::from_bytes(width, height, samples)
+                    .expect("validated depth grid");
+                let range =
+                    crate::DepthRange::new(*min, *max, *feather).expect("validated depth range");
+                f64::from(range.coverage(depth.sample(
+                    p[0] / f64::from(frame_width),
+                    p[1] / f64::from(frame_height),
+                )))
             }
             MaskKind::Raster {
                 digest,

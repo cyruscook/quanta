@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { availableParallelism, cpus, tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox } from 'playwright';
@@ -15,6 +15,8 @@ const site = resolve(viewerDirectory);
 const binary = resolve(cliPath);
 const build = JSON.parse(await readFile(join(site, 'version.json')));
 if (process.env.GITHUB_SHA) assert.equal(build.commit, process.env.GITHUB_SHA);
+const host = { platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model,
+  availableParallelism: availableParallelism() };
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const fixtures = join(repository, 'tests/fixtures');
 const raw = JSON.parse(await readFile(join(fixtures, 'raw/manifest.json')));
@@ -66,6 +68,7 @@ const url = `http://127.0.0.1:${server.address().port}/quanta/`;
 const temporary = await mkdtemp(join(tmpdir(), 'quanta-browser-camera-'));
 const engines = (process.env.QUANTA_BROWSER_CAMERA_ENGINES ?? 'chromium').split(',');
 const report = [];
+const failures = [];
 
 function applyInput(document, base_revision) {
   return {
@@ -119,8 +122,39 @@ try {
         const nativeDocument = join(directory, 'native.quanta');
         const options = interpretation ? { interpretation } : {};
         const context = await browser.newContext();
+        let page;
         try {
-          const page = await context.newPage();
+          page = await context.newPage();
+          await page.addInitScript(() => {
+            window.cameraWorkerSamples = [];
+            window.Worker = class extends window.Worker {
+              #pending = new Map();
+
+              constructor(...args) {
+                super(...args);
+                this.addEventListener('message', ({ data }) => {
+                  const pending = this.#pending.get(data.id);
+                  this.#pending.delete(data.id);
+                  if (!pending) return;
+                  const { type, start } = pending;
+                  const result = data.result;
+                  if (result?.timings || result?.wasmMemoryBytes || data.error) {
+                    window.cameraWorkerSamples.push({
+                      type, wallMs: performance.now() - start,
+                      ...(result?.timings ?? {}),
+                      wasmMemoryBytes: result?.wasmMemoryBytes ?? result?.timings?.wasmMemoryBytes,
+                      error: data.error?.code,
+                    });
+                  }
+                });
+              }
+
+              postMessage(message, ...args) {
+                this.#pending.set(message.id, { type: message.type, start: performance.now() });
+                return super.postMessage(message, ...args);
+              }
+            };
+          });
           await page.goto(url);
           await page.waitForFunction(() => window.quanta?.connect);
           await page.evaluate(() => {
@@ -140,7 +174,7 @@ try {
             assert.equal(denied.type, 'error', file);
             assert.equal(denied.error.code, 'unsupported_dimensions', file);
             assert.equal(await page.evaluate(() => window.quanta.project()), null, file);
-            const result = { build, engine, browserVersion: browser.version(), file, sourceBytes,
+            const result = { build, host, engine, browserVersion: browser.version(), file, sourceBytes,
               outcome: 'rejected at the camera pixel limit', rawPixels, activePixels };
             report.push(result);
             console.log(JSON.stringify(result));
@@ -155,6 +189,11 @@ try {
           assert.equal(opened.head, native.head, file);
           if (expected) assert.equal(opened.source.metadata.raw.mode, expected.mode, file);
 
+          // The editor also develops a fit preview as soon as it opens a project.
+          // Let that render finish before timing an agent request.
+          const fitStarted = performance.now();
+          await page.locator(`#photo canvas[data-revision="${opened.head}"]`).waitFor({ timeout: 120_000 });
+          const fitMs = performance.now() - fitStarted;
           const settings = { long_edge: 320, targets: ['receipt'] };
           const renderStarted = performance.now();
           const frame = await run(page, 'render', { document: opened.document, revision: opened.head, ...settings });
@@ -200,12 +239,24 @@ try {
             });
             assert.equal(replay.digest, browserOutput.digest, file);
           }
-          const result = { build, engine, browserVersion: browser.version(), file, sourceBytes, source: opened.source.identity.digest,
+          const result = { build, host, engine, browserVersion: browser.version(), file, sourceBytes, source: opened.source.identity.digest,
             revision: candidate.revision.id, frame: frame.frame.id, pixels: frame.pixel_digest,
-            width: browserOutput.width, height: browserOutput.height, digest: browserOutput.digest,
-            timingsMs: { importMs, previewMs, exportMs } };
+            width: browserOutput.width, height: browserOutput.height, digest: browserOutput.digest, ...encoding,
+            timingsMs: { importMs, fitMs, previewMs, exportMs },
+            workerSamples: await page.evaluate(() => window.cameraWorkerSamples) };
           report.push(result);
           console.log(JSON.stringify(result));
+        } catch (error) {
+          failures.push(error);
+          const diagnostics = await page?.evaluate(() => ({
+            workerSamples: window.cameraWorkerSamples,
+            previewStatus: document.querySelector('#preview-status')?.textContent,
+            previewMessage: document.querySelector('#preview-message')?.textContent,
+          })).catch(() => undefined);
+          const result = { build, host, engine, browserVersion: browser.version(), file, sourceBytes,
+            outcome: 'failed', error: error.message, ...diagnostics };
+          report.push(result);
+          console.error(JSON.stringify(result));
         } finally {
           await context.close();
         }
@@ -217,6 +268,7 @@ try {
   if (process.env.QUANTA_BROWSER_CAMERA_REPORT) {
     await writeFile(resolve(process.env.QUANTA_BROWSER_CAMERA_REPORT), JSON.stringify(report, null, 2) + '\n');
   }
+  if (failures.length) throw new AggregateError(failures, 'Camera interoperability checks failed');
 } finally {
   await new Promise(finish => server.close(finish));
   await rm(temporary, { recursive: true, force: true });

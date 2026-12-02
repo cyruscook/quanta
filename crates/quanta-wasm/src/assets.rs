@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use quanta_core::{
     ADAPTIVE_GRADE_LUT_BYTES, Error, Frame, Mask, MaskKind, QResult, RENDERER_VERSION, Recipe,
     ResolvedPlan, Revision, adaptive_grade_lut, operation_masks, repair_patch_digest,
-    retouch_sample_revision,
+    retouch_sample_revision, style_patch_digests,
 };
 use quanta_render::{
     REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL, REPAIR_SCRATCH_BYTES_PER_PIXEL,
@@ -28,6 +28,8 @@ pub(super) struct Manifest {
     pub masks: BTreeMap<String, Mask>,
     #[serde(default)]
     repair_patches_v1: BTreeMap<String, u64>,
+    #[serde(default)]
+    relative_depth_maps_v1: BTreeMap<String, u64>,
     #[serde(default)]
     frames: BTreeMap<String, Frame>,
 }
@@ -138,7 +140,10 @@ impl<'a> Dependencies<'a> {
             require_pin(recipe, id, profile)?;
         }
         for node in &recipe.operations {
-            if let Some(digest) = repair_patch_digest(node) {
+            for digest in repair_patch_digest(node)
+                .into_iter()
+                .chain(style_patch_digests(node))
+            {
                 let length = self
                     .manifest
                     .repair_patches_v1
@@ -152,10 +157,16 @@ impl<'a> Dependencies<'a> {
                     .ok_or_else(|| {
                         Error::new(
                             "artifact_unavailable",
-                            "Retained repair patch descriptor is missing",
+                            "Retained pixel patch descriptor is missing",
                         )
                         .node(&node.id)
-                        .field("params.patch")
+                        .field(
+                            if quanta_core::tiled_pixel_operation(&node.kind) {
+                                "params.patches"
+                            } else {
+                                "params.patch"
+                            },
+                        )
                     })?;
                 require_pin(recipe, id, digest).map_err(|error| error.node(&node.id))?;
                 self.rasters.insert(digest.to_owned(), length);
@@ -289,6 +300,37 @@ impl<'a> Dependencies<'a> {
         }
         self.selection_planes += u64::from(mask.kind.has_selection_plane());
         self.refinement |= matches!(mask.kind, MaskKind::Refine { .. });
+        if let MaskKind::RelativeDepthRange { digest, .. } = &mask.kind {
+            let length = self
+                .manifest
+                .relative_depth_maps_v1
+                .get(digest)
+                .copied()
+                .filter(|bytes| {
+                    (quanta_core::RELATIVE_DEPTH_HEADER as u64
+                        ..=quanta_core::MAX_RELATIVE_DEPTH_BYTES as u64)
+                        .contains(bytes)
+                })
+                .ok_or_else(|| {
+                    Error::new(
+                        "artifact_unavailable",
+                        "Retained relative depth map is missing",
+                    )
+                    .field("mask")
+                    .detail("digest", digest.as_str())
+                })?;
+            if let Some(prior) = self.rasters.insert(digest.clone(), length)
+                && prior != length
+            {
+                return Err(Error::new(
+                    "invalid_mask_data",
+                    "Depth map length conflicts with another object",
+                )
+                .field("mask")
+                .detail("digest", digest.as_str()));
+            }
+            pins.digests.insert(digest.clone());
+        }
         if let MaskKind::Raster {
             digest,
             width,
@@ -321,13 +363,12 @@ impl<'a> Dependencies<'a> {
                 .field("mask")
                 .detail("digest", digest.as_str()));
             }
-            if self.rasters.len() > MAX_RASTER_DEPENDENCIES {
-                return Err(
-                    memory_limit("This revision exceeds the browser dependency limit")
-                        .field("mask"),
-                );
-            }
             pins.digests.insert(digest.clone());
+        }
+        if self.rasters.len() > MAX_RASTER_DEPENDENCIES {
+            return Err(
+                memory_limit("This revision exceeds the browser dependency limit").field("mask"),
+            );
         }
         self.active_masks.remove(id);
         self.mask_pins.insert(id.to_owned(), pins);

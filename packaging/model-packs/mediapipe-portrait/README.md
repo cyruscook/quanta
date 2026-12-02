@@ -1,7 +1,7 @@
 # MediaPipe portrait qualification candidate
 
-The manifest pins three Apache-2.0 ONNX graphs derived from the official
-SelfieMulticlass and Face Landmarker checkpoints. Direct ONNX execution avoids
+The manifest pins four Apache-2.0 ONNX graphs from the SelfieMulticlass,
+Selfie Segmentation General, and Face Landmarker model families. Direct ONNX execution avoids
 the WebGL graph dependency observed when MediaPipe Tasks Vision was started
 with its CPU delegate on Chromium with WebGL disabled.
 [Manifest and upstream weight digests](manifest.json) ·
@@ -10,7 +10,7 @@ with its CPU delegate on Chromium with WebGL disabled.
 
 ## Reproduce
 
-Copy the three graph files from the manifest's pinned URLs into a local
+Copy the four graph files from the manifest's pinned URLs into a local
 asset directory. With Python 3.12, NumPy 2.2.6, Pillow 12.0.0, and ONNX Runtime
 1.23.2, run the native probe. The optional outputs include soft person, hair,
 body skin and clothing coverage. Each detected face gets a face-skin mask and
@@ -94,7 +94,33 @@ the high-confidence clothing region, and the zero-coverage region was
 preserved. `verify` confirmed all 12 distinct mask objects reachable across
 the two receipts.
 
+Revision 2 retains the general Selfie Segmentation alpha for the whole-person
+mask and uses the multiclass head for hair, skin, and clothing. The native
+product path scored **0.797** hard IoU and **0.707** soft IoU on the lunar
+astronaut independent label. Hair scored **0.755** hard IoU and **0.411**
+soft IoU. Both met their respective **0.55** and **0.60** thresholds. The
+unrestricted binary graph gave false foreground on the espresso fixture.
+The product's multiclass presence check left every pixel at zero coverage.
+[Native product probe](qualify-native.py)
+
+The four-graph build passed a real Chromium 156 local install, selection
+through the public agent port and normal editing controls, and model-disabled
+offline replay. A browser-created edit rendered with the same pixel digest in
+native Quanta, and a native adjustment to the saved mask rendered with the
+same digest in a fresh browser profile without the pack.
+
+Revision 3 adds a click-centered detector crop if the whole-frame detector
+produces no proposals and the multiclass head supports a person. The natural
+group photograph contains two independently annotated person instances plus
+other unlabeled people. The person mask retained **0.975** and **0.987** of the
+two labelled instances at half coverage, above the registered **0.65** recall
+minimum. The full-frame detector missed the distant faces. The crop recovered
+one face around the original prompt, and a point inside that face selected
+its skin mask in Chromium. The close development composite continued to
+produce two independently selectable faces.
+[Natural group allocation and labels](../../../tests/fixtures/portrait-validation/manifest.json)
+
 Release qualification still needs broader independent portrait labels across
 the specified lighting, pose and occlusion conditions and measurements on the
-required consumer hardware. The existing person fixture misses its original
-point-selection threshold. [Native product probe](qualify-native.py)
+required consumer hardware. The two-person integration fixture is a fixed
+development composite with source crops described above.

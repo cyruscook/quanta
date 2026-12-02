@@ -191,6 +191,8 @@
         </label>
         <button id="show-selection" type="button" aria-haspopup="dialog" hidden>Select subject…</button>
         <button id="show-grade" type="button" aria-haspopup="dialog" hidden>Suggest grade…</button>
+        <button id="show-denoise" type="button" aria-haspopup="dialog" hidden>Learned denoise…</button>
+        <button id="show-style" type="button" aria-haspopup="dialog" hidden>Reference style…</button>
         <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>
         <button id="toggle-history" type="button" aria-controls="history" aria-expanded="true">Hide revisions</button>
         <button id="toggle-inspector" type="button" aria-controls="inspector" aria-expanded="true">Hide inspector</button>
@@ -402,6 +404,35 @@
       <button id="grade-submit" class="primary" type="submit">Create candidate</button>
     </form>
     <p id="grade-status" role="status"></p>
+  </dialog>
+  <dialog id="denoise-dialog" aria-labelledby="denoise-heading">
+    <header class="dialog-heading">
+      <h2 id="denoise-heading">Learned denoise</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </header>
+    <form id="denoise-form">
+      <label>Noise estimate (sRGB levels) <input id="denoise-sigma" type="number" value="12" min="0" max="75" step="any" required></label>
+      <label>Strength <input id="denoise-strength" type="number" value="0.125" min="0" max="1" step="any" required></label>
+      <p id="denoise-status" role="status"></p>
+      <button id="denoise-submit" type="submit" class="primary">Propose denoise</button>
+    </form>
+  </dialog>
+  <dialog id="style-dialog" aria-labelledby="style-heading">
+    <header class="dialog-heading">
+      <h2 id="style-heading">Reference style</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </header>
+    <form id="style-form">
+      <label>Reference photograph <input id="style-reference" type="file" accept="image/jpeg,image/png" required></label>
+      <div class="remove-actions">
+        <label>Strength <input id="style-strength" type="number" min="0" max="1" value="0.7" step="any" required></label>
+        <label>Mask <select id="style-mask"></select></label>
+        <button id="style-preview" type="button">Preview</button>
+        <button id="style-submit" type="submit" class="primary">Create candidate</button>
+      </div>
+    </form>
+    <p id="style-status" role="status"></p>
+    <img id="style-preview-image" class="style-preview-image" alt="Reference style preview" hidden>
   </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-revision">
     <header class="dialog-heading">

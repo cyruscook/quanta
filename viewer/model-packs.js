@@ -54,7 +54,6 @@ export async function installModelPack(manifestFile, files) {
   const approved = registry.packs.find(({ digest }) => digest === manifestDigest);
   requirePack(approved, 'incompatible_model_pack', 'This viewer does not recognize the model pack manifest.');
   const manifest = approved.manifest;
-  const assets = new Map();
   let total = 0;
   for (const asset of manifest.assets) {
     const matches = Array.from(files).filter(({ name }) => name === asset.name);
@@ -63,14 +62,12 @@ export async function installModelPack(manifestFile, files) {
     const [file] = matches;
     total += file.size;
     requirePack(total <= MAX_PACK_BYTES, 'model_pack_limit', 'The model pack exceeds the browser byte limit.');
-    requirePack(await sha256(await file.arrayBuffer()) === asset.sha256,
+    const bytes = await file.arrayBuffer();
+    requirePack(await sha256(bytes) === asset.sha256,
       'model_digest_mismatch', `Model asset ${asset.name} is damaged.`);
-    assets.set(asset.sha256, file);
+    await transact('readwrite', (store) => store.put(bytes, ['asset', asset.sha256]));
   }
-  await transact('readwrite', (store) => {
-    for (const [digest, file] of assets) store.put(file, ['asset', digest]);
-    store.put({ digest: manifestDigest }, manifest.id);
-  });
+  await transact('readwrite', (store) => store.put({ digest: manifestDigest }, manifest.id));
   return { id: manifest.id, revision: manifest.revision, digest: manifestDigest, bytes: total };
 }
 
@@ -94,9 +91,11 @@ export async function readModelGraph(id, name) {
   requirePack(asset, 'model_unavailable', 'The requested graph is unavailable in this viewer.');
   const installed = await transact('readonly', (store) => store.get(id));
   requirePack(installed?.digest === approved.digest, 'model_unavailable', 'Install the compatible model pack first.');
-  const file = await transact('readonly', (store) => store.get(['asset', asset.sha256]));
-  requirePack(file?.size === asset.bytes, 'model_digest_mismatch', `Model asset ${name} is damaged.`);
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const stored = await transact('readonly', (store) => store.get(['asset', asset.sha256]));
+  const buffer = stored instanceof Blob ? await stored.arrayBuffer() : stored;
+  requirePack(buffer instanceof ArrayBuffer && buffer.byteLength === asset.bytes,
+    'model_digest_mismatch', `Model asset ${name} is damaged.`);
+  const bytes = new Uint8Array(buffer);
   requirePack(await sha256(bytes) === asset.sha256, 'model_digest_mismatch', `Model asset ${name} is damaged.`);
   return { bytes, asset, pack: approved.manifest, runtime };
 }

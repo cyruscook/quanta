@@ -115,6 +115,36 @@ def independent_scores(binary, environment, output):
     return scores
 
 
+def independent_group(binary, environment, output):
+    fixtures = Path(__file__).resolve().parents[3] / "tests/fixtures/portrait-validation"
+    case = json.loads((fixtures / "manifest.json").read_bytes())
+    photo = fixtures / case["photo"]["path"]
+    assert hashlib.sha256(photo.read_bytes()).hexdigest() == case["photo"]["sha256"]
+    project = output / "group-dog-show.quanta"
+
+    def invoke(operation, body):
+        return command(binary, environment, operation, {"document": str(project)} | body)
+
+    revision = invoke("open", {"source": str(photo)})["head"]
+    frame = invoke("render", {"revision": revision, "targets": ["receipt"]})["frame"]
+    receipt = invoke("segment", {
+        "model": "mediapipe-portrait", "revision": revision, "frame": frame["id"],
+        "idempotency_key": "natural-group", "positive_points": [case["prompt"]],
+    })["metadata"]
+    coverage = raster(project, receipt["raster_digests"]["person"], (frame["height"], frame["width"]))
+    scores = []
+    for instance in case["annotated_instances"]:
+        mask = fixtures / instance["path"]
+        assert hashlib.sha256(mask.read_bytes()).hexdigest() == instance["sha256"]
+        independent = np.asarray(Image.open(mask)) >= 128
+        recall = float((coverage[independent] >= 128).mean())
+        scores.append({"label": instance["path"], "recall": recall,
+                       "minimum_recall": instance["minimum_recall"], "passed": recall >= instance["minimum_recall"]})
+    return {"case": photo.stem, "faces": len(receipt["faces"]),
+            "selected_face": receipt["selected_face"], "person_detected": receipt["person_detected"],
+            "annotated_instances": scores, "passed": all(score["passed"] for score in scores)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("quanta", type=Path)
@@ -168,6 +198,7 @@ def main():
         changed = verify_export(np.asarray(Image.open(original)), np.asarray(Image.open(edited)), left["metadata"], project)
         verify = invoke("verify", {}, offline)
         scores = independent_scores(binary, environment, output)
+        scores.append(independent_group(binary, environment, output))
         print(json.dumps({
             "selected_faces": [1, 2], "cli": True, "mcp": True, "offline_replay": True,
             "changed_pixels": changed, "protected_pixels_changed": 0, "revision": candidate, "verify": verify,

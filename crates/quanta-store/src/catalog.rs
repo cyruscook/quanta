@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
-    MAX_ROOT_BYTES, Manifest, Source, grade, invalid_manifest, is_digest, repair_patch, review,
+    MAX_ROOT_BYTES, Manifest, Source, grade, invalid_manifest, is_digest, relative_depth,
+    repair_patch, review,
 };
 #[cfg(feature = "native")]
 use crate::{Store, files};
@@ -115,6 +116,8 @@ struct Catalog {
     grade_luts_v1: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     repair_patches_v1: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    relative_depth_maps_v1: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     review_index: BTreeMap<String, String>,
 }
@@ -327,6 +330,36 @@ pub(crate) fn read(
         budget.verified.insert(digest.clone());
         repair_patches.insert(digest, bytes.into());
     }
+    if catalog.relative_depth_maps_v1.len() > relative_depth::MAX_MAP_COUNT {
+        return Err(relative_depth::limit_exceeded());
+    }
+    let mut relative_depth_maps = relative_depth::Maps::new();
+    let mut remaining = relative_depth::MAX_DEPTH_STORAGE;
+    for (digest, length) in catalog.relative_depth_maps_v1 {
+        if !is_digest(&digest)
+            || !(quanta_core::RELATIVE_DEPTH_HEADER as u64
+                ..=quanta_core::MAX_RELATIVE_DEPTH_BYTES as u64)
+                .contains(&length)
+        {
+            return Err(invalid_manifest(
+                "Invalid relative depth map descriptor",
+                path,
+            ));
+        }
+        remaining = remaining
+            .checked_sub(length)
+            .ok_or_else(relative_depth::limit_exceeded)?;
+        budget.charge(length, path)?;
+        let bytes = read_object_bytes(&digest, length)?;
+        if bytes.len() as u64 != length || sha256(&bytes) != digest {
+            return Err(invalid_manifest(
+                "Relative depth object differs from its descriptor",
+                path,
+            ));
+        }
+        budget.verified.insert(digest.clone());
+        relative_depth_maps.insert(digest, bytes.into());
+    }
     let manifest = Manifest {
         version: CAS_MANIFEST_VERSION,
         project_id: root.project_id,
@@ -340,6 +373,7 @@ pub(crate) fn read(
         inferences,
         grade_luts,
         repair_patches,
+        relative_depth_maps,
         reviews,
     };
     validate(&manifest, path)?;
@@ -393,6 +427,11 @@ pub(crate) fn write(
         grade_luts_v1: manifest.grade_luts.keys().cloned().collect(),
         repair_patches_v1: manifest
             .repair_patches
+            .iter()
+            .map(|(digest, bytes)| (digest.clone(), bytes.len() as u64))
+            .collect(),
+        relative_depth_maps_v1: manifest
+            .relative_depth_maps
             .iter()
             .map(|(digest, bytes)| (digest.clone(), bytes.len() as u64))
             .collect(),
@@ -482,6 +521,9 @@ pub(crate) fn write(
         budget.write(digest, bytes, path, write_object)?;
     }
     for (digest, bytes) in &manifest.repair_patches {
+        budget.write(digest, bytes, path, write_object)?;
+    }
+    for (digest, bytes) in &manifest.relative_depth_maps {
         budget.write(digest, bytes, path, write_object)?;
     }
     let root = Root {
@@ -630,6 +672,11 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
     {
         return Err(repair_patch::limit_exceeded());
     }
+    relative_depth::check_limits(&manifest.relative_depth_maps, 0, 0)?;
+    for bytes in manifest.relative_depth_maps.values() {
+        let map = quanta_core::RelativeDepthMap::parse(bytes)?;
+        map.verify_frame(manifest.frame(map.frame)?)?;
+    }
     let source = &manifest.source.identity;
     let interpretation = &source.interpretation;
     if interpretation.width == 0
@@ -671,7 +718,7 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
                     return Err(invalid("Repair recipe is missing its patch dependency"));
                 }
             }
-            if node.kind == "reference_style" {
+            if quanta_core::tiled_pixel_operation(&node.kind) {
                 manifest.validate_style_patches(&revision.recipe, node)?;
                 if !quanta_core::style_patch_digests(node)
                     .all(|digest| revision.recipe.dependencies.contains(digest))
@@ -749,6 +796,22 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
             && (!is_digest(digest) || *width != frame.width || *height != frame.height)
         {
             return Err(invalid("Invalid raster digest or shape"));
+        }
+        if let MaskKind::RelativeDepthRange {
+            digest,
+            min,
+            max,
+            feather,
+        } = &mask.kind
+        {
+            if ![*min, *max, *feather]
+                .into_iter()
+                .all(|value| (0.0..=1.0).contains(&value))
+                || min > max
+            {
+                return Err(invalid("Invalid relative depth range"));
+            }
+            manifest.relative_depth_for_frame(digest, frame)?;
         }
     }
     for (key, record) in &manifest.inferences {

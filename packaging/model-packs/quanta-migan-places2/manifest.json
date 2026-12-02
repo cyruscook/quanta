@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "id": "quanta-migan-places2",
+  "revision": "1",
+  "upstream": {
+    "checkpoint": "migan_256_places2.pt SHA-256 8b82b2e82fc8e5a2e1f06827594aac1a5d66a9ca41e24199ddd969847788097f",
+    "revision": "2b793c5ece43f4253e32d4afc257120a5deed6f5",
+    "license": "MIT",
+    "license_url": "https://github.com/Picsart-AI-Research/MI-GAN/blob/2b793c5ece43f4253e32d4afc257120a5deed6f5/LICENSE-WEIGHTS"
+  },
+  "assets": [
+    {
+      "name": "repair.onnx",
+      "kind": "onnx",
+      "sha256": "3cd5bb0789b1026c3ba94bc437aa8941283f2289767ff4e50c19477c45b61474",
+      "bytes": 24743660,
+      "url": null
+    }
+  ],
+  "input": {
+    "name": "image_and_known",
+    "shape": [
+      1,
+      4,
+      256,
+      256
+    ],
+    "dtype": "float32",
+    "layout": "NCHW"
+  },
+  "output": {
+    "name": "generated_rgb",
+    "shape": [
+      1,
+      3,
+      256,
+      256
+    ],
+    "dtype": "float32",
+    "layout": "NCHW",
+    "domain": "[-1,1] nonlinear sRGB"
+  },
+  "preprocessing": {
+    "context": "Native-grid 256 square with 24-pixel minimum contextual border and clamped frame edges",
+    "channels": "[known-0.5,(2*sRGB-1)*known] with binary known coverage, nearest integer sRGB codes",
+    "output": "Map to original source grid and convert to linear RGB, preserving stored coverage and source alpha"
+  },
+  "runtime": {
+    "native": "ONNX Runtime CPU 1.23.2",
+    "browser": "ONNX Runtime Web WASM 1.23.2",
+    "threads": 1,
+    "opset": 17,
+    "operators": [
+      "Add",
+      "Cast",
+      "Clip",
+      "Concat",
+      "Constant",
+      "ConstantOfShape",
+      "Conv",
+      "Identity",
+      "LeakyRelu",
+      "Mul",
+      "Pad",
+      "Reshape",
+      "Resize",
+      "Slice",
+      "Transpose"
+    ]
+  },
+  "limits": {
+    "max_input_width": 256,
+    "max_input_height": 256,
+    "working_set_bytes": 805306368
+  }
+}

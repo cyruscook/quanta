@@ -5,10 +5,11 @@ use quanta_core::{
 };
 use quanta_render::RenderSpec;
 use quanta_store::{InferenceRecord, Manifest};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepairRequest {
     pub revision: String,
@@ -18,7 +19,7 @@ pub struct RepairRequest {
     pub idempotency_key: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepairProvenance {
     pub model: String,
@@ -28,7 +29,7 @@ pub struct RepairProvenance {
     pub model_input_sha256: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepairReceipt {
     pub version: u32,
@@ -40,20 +41,42 @@ pub struct RepairReceipt {
     pub candidate: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct RepairResult {
     pub revision: Revision,
     pub receipt: RepairReceipt,
 }
 
-pub fn publish(
-    manifest: &mut Manifest,
+fn retry_key(request: &RepairRequest) -> Option<String> {
+    request
+        .idempotency_key
+        .as_ref()
+        .map(|key| format!("repair:{}", sha256(key.as_bytes())))
+}
+
+fn request_digest(
     request: &RepairRequest,
-    frame: &Frame,
-    spec: &RenderSpec,
-    bytes: Vec<u8>,
-    provenance: RepairProvenance,
-) -> Result<RepairResult> {
+    frame: &str,
+    provenance: &RepairProvenance,
+    preprocessing: &str,
+) -> String {
+    digest_json(&(
+        "generative-repair-v1",
+        request,
+        &provenance.model,
+        &provenance.graph_sha256,
+        preprocessing,
+        frame,
+    ))
+}
+
+pub(crate) fn existing_result(
+    manifest: &Manifest,
+    request: &RepairRequest,
+    frame: &str,
+    preprocessing: &str,
+    expected: Option<&RepairProvenance>,
+) -> Result<Option<RepairResult>> {
     if !(0.0..=1.0).contains(&request.strength)
         || request
             .idempotency_key
@@ -65,33 +88,50 @@ pub fn publish(
             "Repair strength and retry key must be valid",
         ));
     }
-    let request_digest = digest_json(&(
-        "generative-repair-v1",
-        request,
-        &provenance.model,
-        &provenance.graph_sha256,
-        &provenance.preprocessing,
-        &frame.id,
-    ));
-    let retry = request
-        .idempotency_key
-        .as_ref()
-        .map(|key| format!("repair:{}", sha256(key.as_bytes())));
-    if let Some(record) = retry.as_ref().and_then(|key| manifest.inferences.get(key)) {
-        if record.request_digest != request_digest {
-            return Err(Error::new(
-                "idempotency_conflict",
-                "This key already identifies a different repair request",
-            )
-            .field("idempotency_key"));
-        }
-        let receipt: RepairReceipt = serde_json::from_value(record.metadata.clone())
-            .map_err(|error| Error::new("invalid_manifest", error.to_string()))?;
-        return Ok(RepairResult {
-            revision: manifest.revision(&receipt.candidate)?.clone(),
-            receipt,
-        });
+    let Some(record) = retry_key(request).and_then(|key| manifest.inferences.get(&key)) else {
+        return Ok(None);
+    };
+    let receipt: RepairReceipt = serde_json::from_value(record.metadata.clone())
+        .map_err(|error| Error::new("invalid_manifest", error.to_string()))?;
+    if record.request_digest
+        != request_digest(
+            request,
+            frame,
+            expected.unwrap_or(&receipt.provenance),
+            preprocessing,
+        )
+    {
+        return Err(Error::new(
+            "idempotency_conflict",
+            "This key already identifies a different repair request",
+        )
+        .field("idempotency_key"));
     }
+    Ok(Some(RepairResult {
+        revision: manifest.revision(&receipt.candidate)?.clone(),
+        receipt,
+    }))
+}
+
+pub fn publish(
+    manifest: &mut Manifest,
+    request: &RepairRequest,
+    frame: &Frame,
+    spec: &RenderSpec,
+    bytes: Vec<u8>,
+    provenance: RepairProvenance,
+) -> Result<RepairResult> {
+    if let Some(result) = existing_result(
+        manifest,
+        request,
+        &frame.id,
+        &provenance.preprocessing,
+        Some(&provenance),
+    )? {
+        return Ok(result);
+    }
+    let request_digest = request_digest(request, &frame.id, &provenance, &provenance.preprocessing);
+    let retry = retry_key(request);
     let recipe = &manifest.revision(&request.revision)?.recipe;
     let mask = manifest.mask(&request.mask)?;
     if frame.revision != request.revision

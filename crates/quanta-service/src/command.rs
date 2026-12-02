@@ -23,7 +23,11 @@ pub enum Command {
     Mask,
     Segment,
     Grade,
+    Depth,
+    GenerativeRepair,
+    Denoise,
     Style,
+    StylePreview,
     Render,
     Measure,
     NeutralPatch,
@@ -42,7 +46,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 27] = [
         Self::Open,
         Self::Describe,
         Self::Discover,
@@ -50,7 +54,11 @@ impl Command {
         Self::Mask,
         Self::Segment,
         Self::Grade,
+        Self::Depth,
+        Self::GenerativeRepair,
+        Self::Denoise,
         Self::Style,
+        Self::StylePreview,
         Self::Render,
         Self::Measure,
         Self::NeutralPatch,
@@ -77,7 +85,11 @@ impl Command {
             Self::Mask => "mask",
             Self::Segment => "segment",
             Self::Grade => "grade",
+            Self::Depth => "depth",
+            Self::GenerativeRepair => "generative-repair",
+            Self::Denoise => "learned-denoise",
             Self::Style => "style",
+            Self::StylePreview => "style-preview",
             Self::Render => "render",
             Self::Measure => "measure",
             Self::NeutralPatch => "neutral-patch",
@@ -116,12 +128,22 @@ impl Command {
             }
             Self::Mask => "Create or combine masks in a previously rendered frame.",
             Self::Segment => "Run an installed segmentation model with explicit prompts.",
+            Self::GenerativeRepair => {
+                "Repair a native-grid target with a local trained model or predictable texture samples, retaining an editable candidate."
+            }
+            Self::Denoise => {
+                "Reduce photographed noise with a locally installed learned model and retain editable source-grid tiles."
+            }
+            Self::Depth => {
+                "Predict and retain a relative inverse-depth map with the explicitly installed experimental model."
+            }
             Self::Grade => {
                 "Predict a color grade from a developed thumbnail and retain its LUT in an unsaved candidate."
             }
             Self::Style => {
                 "Stylize a developed photo using a reference image and retain native-scale pixels in a candidate."
             }
+            Self::StylePreview => "Preview a reference style in one reflected inference tile.",
             Self::Render => "Render a named revision and return pixels as a preview artifact.",
             Self::Measure => "Measure capture, working, or output samples of a named revision.",
             Self::NeutralPatch => {
@@ -254,7 +276,11 @@ impl Command {
             Self::Mask => serialized_schema::<MaskResult>(),
             Self::Segment => serialized_schema::<SegmentResult>(),
             Self::Grade => serialized_schema::<crate::grade::GradeResult>(),
+            Self::Depth => serialized_schema::<crate::depth::DepthResult>(),
+            Self::GenerativeRepair => serialized_schema::<crate::repair_candidate::RepairResult>(),
+            Self::Denoise => serialized_schema::<crate::denoise::DenoiseResult>(),
             Self::Style => serialized_schema::<crate::style::StyleResult>(),
+            Self::StylePreview => serialized_schema::<crate::style::StylePreviewResult>(),
             Self::Render => serialized_schema::<RenderResult>(),
             Self::Measure => serialized_schema::<MeasureResult>(),
             Self::NeutralPatch => serialized_schema::<NeutralPatchResult>(),
@@ -280,7 +306,13 @@ impl Command {
             Self::Mask => schemars::schema_for!(MaskRequest),
             Self::Segment => schemars::schema_for!(SegmentRequest),
             Self::Grade => schemars::schema_for!(crate::grade::GradeRequest),
+            Self::Depth => schemars::schema_for!(crate::depth::DepthRequest),
+            Self::GenerativeRepair => {
+                schemars::schema_for!(crate::repair_model::GenerateRepairRequest)
+            }
+            Self::Denoise => schemars::schema_for!(crate::denoise::DenoiseRequest),
             Self::Style => schemars::schema_for!(crate::style::StyleRequest),
+            Self::StylePreview => schemars::schema_for!(crate::style::StylePreviewRequest),
             Self::Render => schemars::schema_for!(RenderRequest),
             Self::Measure => schemars::schema_for!(MeasureRequest),
             Self::NeutralPatch => schemars::schema_for!(NeutralPatchRequest),

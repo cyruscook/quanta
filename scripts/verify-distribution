@@ -21,7 +21,7 @@ diff -r "$stage/$source/skills/quanta" "$stage/$binary/skills/quanta"
 cd "$stage/$source"
 scripts/smoke-install "$stage/$binary" "$PWD"
 mkdir -p "$stage/packs/quanta-adaptive-grade"
-cp -R "$stage/$binary/offline-packs/quanta-adaptive-grade" "$stage/packs/quanta-adaptive-grade/1"
+cp -R "$stage/$binary/offline-packs/quanta-adaptive-grade/1" "$stage/packs/quanta-adaptive-grade/1"
 case "$3" in
   linux-x86_64) library=libonnxruntime.so.1.23.2 ;;
   macos-arm64) library=libonnxruntime.1.23.2.dylib ;;

@@ -1,6 +1,6 @@
 # Grade, depth, and style feasibility
 
-These probes exercise original trained graphs and renderer kernels against frozen inputs. The native transport probe also covers the public grade command and portable revision storage. Browser runtime measurements below come from a dedicated Chromium harness. Depth and style are feasibility prototypes.
+These probes exercise original trained graphs and renderer kernels against frozen inputs. The native transport probe also covers the public grade command and portable revision storage. Browser runtime measurements below come from a dedicated Chromium harness. Depth remains a feasibility prototype.
 
 ## Reproduce
 
@@ -75,9 +75,36 @@ The depth replay kernel interpolates at normalized destination pixel centers wit
 
 The Magenta prediction graph takes a nonlinear sRGB 256 × 256 RGB reference and emits a 100-component style embedding. The transfer graph uses a 384 × 384 content input and that embedding. Both use channels-last float32 input and output with FP16 weights. The upstream TFLite assets embed an Apache-2.0 license declaration. [Manifest](../../packaging/model-packs/quanta-magenta-style/manifest.json)
 
-The dense prototype reflects the full-resolution source edges and uses 384 × 384 tiles on a 256-pixel stride. It weights overlapping transfers by a normalized raised-cosine window. Inference on independent tiles may change texture scale and local contrast compared with a resized whole-frame preview. Real photographic seams and export budgets are open. The current benchmark allocates whole output arrays. A production path needs to accumulate and materialize one bounded row band at a time.
+The dense prototype reflects the full-resolution source edges and uses 384 × 384 tiles on a 256-pixel stride. It weights overlapping transfers by a normalized raised-cosine window. Inference on independent tiles may change texture scale and local contrast compared with a resized whole-frame preview. Real photographic seams and export budgets are open. The native-scale implementation allocates one bounded source, accumulator and result grid, with one 384-pixel inference tile in flight. It materializes source-grid patches rather than resizing the preview.
 
-The accepted dense artifact is interleaved RGB UNORM16 little-endian on the original content grid. It costs six bytes per pixel before tile deduplication, up to 144 MB at 24 MP. The Rust kernel requires the recorded frame digest to match the current one and preserves straight alpha. Changing strength and mask needs only that frame and accepted pixel artifact.
+The first feasibility prototype retained interleaved RGB UNORM16 on the original content grid. The public ONNX workflow below uses shared repair-patch objects containing linear RGB float32 and unit coverage. Replay binds the patches to the recorded source and ordered upstream render operations. It preserves straight alpha and allows strength and mask changes.
+
+### Reproduce the ONNX style pack and native-scale workflow
+
+Use a separate Python environment for the converter. It verifies the pinned upstream weights, uses constant folding, and canonicalizes graph names and initializer order before checking the two resulting asset hashes.
+
+```sh
+python3.12 -m venv "$work/style-venv"
+"$work/style-venv/bin/pip" install -r "$probe/style-conversion-requirements.txt"
+"$work/style-venv/bin/python" "$probe/style_convert.py" "$work/models"
+python "$probe/style_onnx_probe.py" "$work/models"
+node "$probe/browser/run.mjs" "$work/models" style-onnx
+```
+
+The public `style-preview` command returns an ephemeral 384-pixel PNG assembled from one model tile. It supports strength and a retained mask. The `style` command runs native-scale inference, assembles the overlapped result, and retains typed patches in the shared repair-patch store. It applies reference style ahead of geometry and output edits. Use a base from before those edits to generate a candidate. After acceptance, geometry and downstream output settings can change. Upstream changes fail with `stale_style_result` and require a fresh candidate.
+
+With the pack and runtime installed, the native transport probe can use an orientation chart or a 1024 × 998 derived photographic frame.
+
+```sh
+python "$probe/native_style_transport.py" target/debug/quanta target/debug/quanta-mcp "$work/style-small"
+python "$probe/native_style_transport.py" target/debug/quanta target/debug/quanta-mcp "$work/style-dense" --dense-edge 1024
+```
+
+On Linux Chromium, the cold public preview took 3.405 s and the warmed four-tile candidate took 3.579 s. The preview left the revision list and head unchanged. The browser-authored result replayed exactly in CLI and MCP. Offline Chromium also reopened CLI-authored and MCP-authored style branches with no style pack, reproducing their native pixel digests.
+
+The 1024 × 998 Chromium run completed an offline preview in 1.785 s and a warmed sixteen-tile candidate in 5.386 s. The Chromium process tree reached 1,379,502 KiB PSS during the complete scenario, including a different reference, a repeated reference, archive creation, and model-free replay. The archive replay and exported PNG matched the native readers. Set `QUANTA_TEST_STYLE_SOURCE` to `$work/style-dense/dense-source.png` when running the viewer's `model-style.mjs` qualification.
+
+The near-1 MP native probe materialized sixteen non-overlapping authoritative patches per reference. A 384-pixel preview took 4.36 s and a complete 1024 × 998 style took 8.96 s. The largest native child RSS was 216,976 KiB. The masked branch preserved all 762,408 zero-coverage RGBA pixels and all alpha samples bit for bit. Model-disabled replay exported and accepted a strength change after deletion of both reference files. The fully developed storage path is currently bounded to 1024 pixels per source axis and a 32 MiB shared repair/style patch budget per project. [Style pack installation](../../packaging/model-packs/quanta-magenta-style-onnx/README.md)
 
 ## Findings
 
@@ -87,6 +114,6 @@ The tests ran on Linux x86-64 with an AMD EPYC 9V74 virtual CPU and Chromium 156
 | --- | --- | --- |
 | F3 | The paired adaptive grade converted to a 2,377,934-byte ONNX graph. PyTorch and native ONNX Runtime differed by at most 4.18×10⁻⁷ on the frozen pair. Native and Chromium differed by at most 1.67×10⁻⁶. A standalone browser run took 3.33 s to initialize and 60–64 ms to infer. The subject-only CLI/MCP replay preserved all 89,394 protected RGBA pixels bit for bit and agreed with the independent evaluator within 1.90×10⁻⁷. | First cold grade within 2 s on the reference laptop, browser release flow, calibrated clipping and real portrait/skin review. |
 | F6 | MiDaS passed CPU/WASM parity with normalized max error 5.44×10⁻⁷. It failed the frozen astronaut ordering metric with a subject/background median gap of −0.0566 against a minimum of +0.10. The signed INT8 Depth Anything export could not initialize native ORT because its patch projection uses an unsupported signed ConvInteger kernel. The related UINT8 graph ran, with a +0.0460 median gap and 0.1525 normalized max CPU/WASM error against a 0.002 limit. | Qualifying model choice, photographic mask boundary and blur halos, and public depth workflows. |
-| F8 | Magenta ran two references on LiteRT CPU and Chromium TFLite WASM. The output shift between references averaged 0.416 on the unit RGB scale. CPU/WASM mean error stayed below 3×10⁻⁶ and max below 2.76×10⁻⁵. The 640 × 448 synthetic seam test had a worst boundary ratio of 1.007 against a 1.8 limit. The browser transfer took 3.84–5.05 s in the combined probe. | Worker integration, photographic seam/quality gates, consumer preview and dense export performance, storage, and replay in public surfaces. |
+| F8 | Magenta ran two references on LiteRT CPU and Chromium TFLite WASM. The output shift between references averaged 0.416 on the unit RGB scale. CPU/WASM mean error stayed below 3×10⁻⁶ and max below 2.76×10⁻⁵. The 640 × 448 synthetic seam test had a worst boundary ratio of 1.007 against a 1.8 limit. The browser transfer took 3.84–5.05 s in the combined probe. | Photographic seam and quality gates, consumer preview and export performance, and qualification at the larger camera-size input profiles. |
 
 The standalone grade's full-strength output put 22,113 of 299,520 photo components at an RGB8 endpoint. The gentle candidate substantially reduced this count to 366. This scene checks large tonal changes and subject coverage. A tone and color holdout with skin and saturated subjects remains required. [Frozen gates](gates.json)

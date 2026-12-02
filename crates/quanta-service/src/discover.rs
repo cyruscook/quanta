@@ -33,6 +33,8 @@ pub fn discover(manifest: Option<&Manifest>, request: DiscoverRequest) -> Result
         recipes.retain(|recipe| {
             (recipe.intent != PhotographicIntent::MakeSilhouette
                 || revision.recipe.renderer_version == RENDERER_VERSION)
+                && (recipe.intent != PhotographicIntent::ReferenceImageStylization
+                    || crate::style::validate_source_recipe(&revision.recipe).is_ok())
                 && (recipe.intent != PhotographicIntent::RollOffHighlights
                     || !revision
                         .recipe
@@ -69,7 +71,7 @@ pub fn discover(manifest: Option<&Manifest>, request: DiscoverRequest) -> Result
     })
 }
 
-pub(crate) fn intent_recipes() -> [IntentRecipe; 12] {
+pub(crate) fn intent_recipes() -> [IntentRecipe; 13] {
     [
         warm_highlights(),
         quiet_greens(),
@@ -83,7 +85,51 @@ pub(crate) fn intent_recipes() -> [IntentRecipe; 12] {
         repair_fine_defects(),
         even_blemish_tone(),
         adaptive_photographic_grade(),
+        reference_image_stylization(),
     ]
+}
+
+fn reference_image_stylization() -> IntentRecipe {
+    let mut inputs = inputs();
+    inputs.insert(
+        "reference",
+        "Local photograph or illustration to supply the style",
+    );
+    IntentRecipe {
+        intent: PhotographicIntent::ReferenceImageStylization,
+        title: "Blend the style of a reference image",
+        description: "Choose a display-referred revision before geometry or output edits, up to 1024 pixels per axis. Compare the candidate with its base at native scale. Inspect skin, fine lines, flat backgrounds and transitions between tiles. Adjust strength or attach a retained subject mask.",
+        operation: operation_schema("reference_style", 1)
+            .expect("registered reference style operation"),
+        mask_type: None,
+        inputs,
+        steps: vec![
+            step(
+                Command::Style,
+                json!({
+                    "document": "$document", "revision": "$base_revision", "reference": "$reference",
+                    "id": "reference_style", "strength": 0.7,
+                }),
+                [("styled_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$styled_revision"),
+        ],
+        half_strength: vec![
+            step(
+                Command::Apply,
+                json!({
+                    "document": "$document", "base_revision": "$styled_revision", "edits": [{
+                        "action": "set", "node_id": "reference_style",
+                        "params": {"strength": 0.35}
+                    }]
+                }),
+                [("half_revision", "/revision/id")],
+            ),
+            compare("$base_revision", "$half_revision"),
+        ],
+        texture_preserving: Vec::new(),
+        save: save_selected(),
+    }
 }
 
 fn adaptive_photographic_grade() -> IntentRecipe {

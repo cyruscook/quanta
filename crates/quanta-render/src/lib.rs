@@ -15,7 +15,9 @@ mod raw_highlight;
 mod relative_depth;
 mod remove;
 mod repair;
+mod repair_texture;
 pub mod restoration;
+pub use pixels::srgb_to_linear as decode_srgb_sample;
 mod selection;
 mod style_tiles;
 mod styled_rgb;
@@ -59,13 +61,15 @@ pub use measure::{
     BlackMeasurement, ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage,
     Measurement, compare, measure, measure_observation, measure_with_checkpoints,
 };
+pub use pixels::{linear_to_srgb, srgb_to_linear};
 pub use raw_highlight::scratch_bytes as raw_highlight_scratch_bytes;
 pub use relative_depth::{DepthRange, RelativeDepth};
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 pub use repair::REPAIR_SCRATCH_BYTES_PER_PIXEL;
+pub use repair_texture::{TextureAxis, TexturePeriod, repair_texture_period};
 pub use restoration::{DenoiseTile, RepairWindow, artifact_bytes, composite_patch, denoise_tiles};
 pub use selection::SELECTION_SCRATCH_BYTES_PER_PIXEL;
-pub use style_tiles::{STYLE_TILE_EDGE, STYLE_TILE_STRIDE, StyleTiles};
+pub use style_tiles::{STYLE_TILE_EDGE, STYLE_TILE_STRIDE, StyleTiles, blend_style_preview};
 pub use styled_rgb::StyledRgb;
 pub use tone_equalizer::TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL;
 pub use view::FilmicRgbSettings;
@@ -1085,7 +1089,7 @@ impl<'a> Pipeline<'a> {
             )
             .map_err(|error| error.node(&node.id));
         }
-        if node.kind == "reference_style" {
+        if quanta_core::tiled_pixel_operation(&node.kind) {
             let strength = number(node, "strength")? as f32;
             for digest in quanta_core::style_patch_digests(node) {
                 let patch = restoration::load(&self.resources, digest, node)?;

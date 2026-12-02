@@ -1,0 +1,101 @@
+{
+  "jetty_scratch": {
+    "mae": 4.8629,
+    "gradient_rms_ratio": 0.7954,
+    "method": "migan-places2-256-v1",
+    "ms": 4094.440430999839,
+    "request": {
+      "revision": "a07b5f8137b480a8a7550e3969e482f80462582748eddeb577dc5990a25761bc",
+      "mask": "032b35605912f6aa89312c4aa8a9a58231111fbc26369607a733bc8039d35996",
+      "id": "repair",
+      "target": {
+        "x": 144,
+        "y": 79,
+        "width": 13,
+        "height": 208
+      },
+      "idempotency_key": "hybrid-test"
+    },
+    "receipt": {
+      "candidate": "5170d007a433ac087c53c772a9676f94f0a40db290576f2cbf98f3f05c6e49af",
+      "frame": "bb8e90012031a2fecb3c0c49b1e2ef85d65f70c0ec8845254e0b24cd08c6f225",
+      "input_key": "c33ce96324cb91228485b224851de46036c20bd32075112b0a1b2938442fb2df",
+      "input_revision": "a07b5f8137b480a8a7550e3969e482f80462582748eddeb577dc5990a25761bc",
+      "patch_sha256": "3d69cbdd1bad677a64a49d843ecbcdeba09faa99528df566e7af40df7ffe678e",
+      "provenance": {
+        "graph_sha256": "3cd5bb0789b1026c3ba94bc437aa8941283f2289767ff4e50c19477c45b61474",
+        "model": "migan-places2-256-v1",
+        "model_input_sha256": "76adc8d45be0c4403bf8e338085e385caae0cf6f6f22cc868044fe14aa8666ad",
+        "preprocessing": "native-context-mask-v1:d0041d7c95b53b7c5ea24b1cfe59196c08956edb0c2282ab75df112b964f83d8",
+        "runtime": "onnxruntime-cpu-api-23"
+      },
+      "version": 1
+    }
+  },
+  "rock_scratch": {
+    "mae": 27.5833,
+    "gradient_rms_ratio": 0.7999,
+    "method": "migan-places2-256-v1",
+    "ms": 3760.7099460001336,
+    "request": {
+      "revision": "f491dc2d87135467098575e67d4a4e7cf4fbf37d40913da7b1060e8f68f147b0",
+      "mask": "b243def67cc3542fac17920bc8477741dfdf852318ca65304fcb9f6d29d4b0f7",
+      "id": "repair",
+      "target": {
+        "x": 176,
+        "y": 148,
+        "width": 64,
+        "height": 6
+      },
+      "idempotency_key": "hybrid-test"
+    },
+    "receipt": {
+      "candidate": "d435b6bb4a5100a1f6d7be2e3ab2a81906d1c1a454b0f977d395adff4961ba5a",
+      "frame": "1c86010a123347b74ab57d4d42827c8c0bbf42da54f5841281d454ac314124ed",
+      "input_key": "218b67547f3ddc0c32bc0f3ca7f15f8c471cd98efde922d503d99e26f992793f",
+      "input_revision": "f491dc2d87135467098575e67d4a4e7cf4fbf37d40913da7b1060e8f68f147b0",
+      "patch_sha256": "6d93ddf31840e1feab2d73f073952b6c664e341a26bd64528d0ec1cd8f82fcea",
+      "provenance": {
+        "graph_sha256": "3cd5bb0789b1026c3ba94bc437aa8941283f2289767ff4e50c19477c45b61474",
+        "model": "migan-places2-256-v1",
+        "model_input_sha256": "c5c60f32f6256ef05aedef2cf4c0b6f7f6899181f0f1cc0e9f5d51ad9706cd1e",
+        "preprocessing": "native-context-mask-v1:5414c9db3ff076fcc2d9df02931b23bec8cae609ae0c13ef34c4990917c60b66",
+        "runtime": "onnxruntime-cpu-api-23"
+      },
+      "version": 1
+    }
+  },
+  "knit_scratch": {
+    "mae": 4.7577,
+    "gradient_rms_ratio": 0.8278,
+    "method": "periodic-neighbor-sampling-v1",
+    "ms": 379.6889430000192,
+    "request": {
+      "revision": "319b448c826b01f634e908f7aaef1398e14b1b3bf7abf2679dbae3d769e29182",
+      "mask": "bae987405ac23b940f4aaf23b8cb5c6e9d17d4557fb5f3f96525ca3c5faca2ec",
+      "id": "repair",
+      "target": {
+        "x": 156,
+        "y": 261,
+        "width": 10,
+        "height": 94
+      },
+      "idempotency_key": "hybrid-test"
+    },
+    "receipt": {
+      "candidate": "520d7d8ef9937a86cf27e30e7d47b747828cbf932e27ff5b75161f494301d66d",
+      "frame": "d5783f8b9cc9a65ea22930b4130ba474abc217d3da5ca243461935670a1371e1",
+      "input_key": "8724884678d8c3b2cbb96517d51293bb99f2d4b6073076f9882d92897b2fc1b8",
+      "input_revision": "319b448c826b01f634e908f7aaef1398e14b1b3bf7abf2679dbae3d769e29182",
+      "patch_sha256": "10634973f6983047996e5a94cfa7f11592cf74ab42b6462114cde37d68f790c1",
+      "provenance": {
+        "graph_sha256": "5143168cade83df0d250a3267a6cf764ad7f46bf94be4d9858419adef6bdb2bf",
+        "model": "periodic-neighbor-sampling-v1",
+        "model_input_sha256": "307a37847690f527f5d3d90be7d4fba8c6f02d9756b43feaf2ed7acc806f0f56",
+        "preprocessing": "native-context-mask-v1:871f26644e0507d5277f0f6638e1714bf6ba5cbe9dda59bd4338b595b2908577",
+        "runtime": "quanta-periodic-sampler-v1"
+      },
+      "version": 1
+    }
+  }
+}

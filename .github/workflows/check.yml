@@ -96,9 +96,8 @@ jobs:
           viewer="quanta-$version-viewer.zip"
           sha256sum -c "$viewer.sha256"
           gh release upload "$GITHUB_REF_NAME" "$viewer" "$viewer.sha256" --clobber
-          pack=quanta-adaptive-grade-1.zip
-          sha256sum -c "$pack.sha256"
-          gh release upload "$GITHUB_REF_NAME" "$pack" "$pack.sha256" --clobber
+          (cd packs && for sum in *.zip.sha256; do sha256sum -c "$sum"; done)
+          gh release upload "$GITHUB_REF_NAME" packs/*.zip packs/*.zip.sha256 --clobber
 
   apple-silicon:
     runs-on: macos-15

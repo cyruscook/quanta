@@ -1,0 +1,28 @@
+{
+  "compiled_commit": "f52705ef03b7319640e2acd4860409ccc49503e8",
+  "browser": "Chromium 156.0.8078.79",
+  "onnxruntime": "1.23.2",
+  "threads": 1,
+  "mode": "offline optimized viewer on the shared Linux host",
+  "fixtures": [
+    {
+      "fixture": "jetty_scratch",
+      "model": "migan-places2-256-v1",
+      "first_ms": 10990.710,
+      "warm_ms": 5101.195,
+      "fresh_max_abs_vs_native": 5.364418029785156e-7,
+      "retained_patch": "06bdbe00e63376959eb38c50718e14b860869ead2409902289a9a774e7d24ef2",
+      "replayed_pixel_digest_cli_and_mcp": "674df1f67a5ec2b8f516f31797665d72df45e592190368e5aa372ba2edad70af"
+    },
+    {
+      "fixture": "knit_scratch",
+      "model": "periodic-neighbor-sampling-v1",
+      "first_ms": 1830.186,
+      "warm_ms": 166.448,
+      "fresh_max_abs_vs_native": 0.0,
+      "retained_patch": "10634973f6983047996e5a94cfa7f11592cf74ab42b6462114cde37d68f790c1",
+      "replayed_pixel_digest_cli_and_mcp": "fe0a4c38a5e9bad5a14b08457809dcbda29509cf1ecd38beca27e6bb77f010f8"
+    }
+  ],
+  "idempotent_retry_matches_original": true
+}

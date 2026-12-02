@@ -6,7 +6,7 @@ const COMMAND_VERSION = 3;
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_PENDING = 16;
 const SHA256 = /^[0-9a-f]{64}$/;
-const commands = new Set(['open', 'describe', 'discover', 'render', 'segment', 'grade', 'apply', 'save', 'export', 'backup']);
+const commands = new Set(['open', 'describe', 'discover', 'render', 'segment', 'grade', 'depth', 'mask', 'style', 'style-preview', 'learned-denoise', 'generative-repair', 'apply', 'save', 'export', 'backup']);
 const exportFields = new Set([
   'document', 'revision', 'destination', 'profile', 'quality', 'format', 'bit_depth', 'jpeg_quality',
   'replace', 'alpha_handling', 'compression', 'metadata',
@@ -83,19 +83,19 @@ export function createAuthoring({ storage, renderer, enabled }) {
     return { result };
   }
 
-  async function run(command, request, { files = {}, signal } = {}) {
+  async function run(command, request, { files = {}, signal, onProgress } = {}) {
     signal?.throwIfAborted();
     requireCommand(enabled(), 'document_unavailable', 'Exit linked review to edit projects.');
     requireCommand(commands.has(command), 'unsupported_command', 'This browser command is unavailable.', 'command');
     requireCommand(request && typeof request === 'object' && !Array.isArray(request), 'invalid_request', 'Provide a JSON request.', 'request');
     requireCommand(files && typeof files === 'object' && !Array.isArray(files), 'invalid_request', 'Invalid file attachments.', 'files');
-    filesOnly(files, command === 'open' ? ['source'] : []);
+    filesOnly(files, command === 'open' ? ['source'] : ['style', 'style-preview'].includes(command) ? ['reference'] : []);
     if (command === 'open' && files.source != null) return open(request, files.source, signal);
     let project = storage.project;
     if (project?.mode === 'managed') project = await storage.refresh();
     signal?.throwIfAborted();
     if (command !== 'discover' || request.document != null) checkDocument(project, request);
-    const editable = ['render', 'segment', 'grade', 'apply', 'save'].includes(command);
+    const editable = ['render', 'segment', 'grade', 'depth', 'mask', 'style', 'style-preview', 'learned-denoise', 'generative-repair', 'apply', 'save'].includes(command);
     requireCommand(!editable || project.mode === 'managed', 'read_only_project', 'Make an editable copy before changing this project.', 'document');
     if (command === 'open') {
       requireCommand(request.source == null && request.relink !== true, 'invalid_request', 'The managed original is fixed when the project is created.', 'source');
@@ -137,7 +137,17 @@ export function createAuthoring({ storage, renderer, enabled }) {
         files: { image: new File([encoded.bytes], destination, { type: exportMime[format] }) },
       };
     }
-    const options = { project: command === 'discover' && request.document == null ? null : project, signal };
+    let referenceBytes;
+    if (['style', 'style-preview'].includes(command)) {
+      const reference = files.reference;
+      requireCommand(reference instanceof Blob && reference.size > 0 && typeof request.reference === 'string'
+        && request.reference.length > 0, 'source_unavailable', 'Attach a local reference image as files.reference.', 'reference');
+      requireCommand(reference.size <= 32 * 1024 * 1024, 'source_size_limit', 'The style reference exceeds the 32 MiB input limit.', 'reference');
+      referenceBytes = await reference.arrayBuffer();
+      signal?.throwIfAborted();
+    }
+    const options = { project: command === 'discover' && request.document == null ? null : project,
+      signal, onProgress, referenceBytes };
     for (let attempt = 0; ; attempt++) {
       const { result, publication, coverage_digest: digest, raster_files: rasters, bytes, pixelBytes, previewBytes } =
         await renderer.browserCommand(command, request, options);
@@ -201,7 +211,9 @@ export function createAuthoring({ storage, renderer, enabled }) {
         pending.set(id, controller);
         port1.postMessage({ id, type: 'progress', phase: 'running' });
         try {
-          const reply = await run(data.command, data.request, { files: data.files, signal: controller.signal });
+          const reply = await run(data.command, data.request, { files: data.files, signal: controller.signal,
+            onProgress: (progress) => port1.postMessage({ id, type: 'progress', ...progress }),
+          });
           if (isNew) projectId = reply.result.document;
           port1.postMessage({ id, type: 'result', ...reply });
         } finally {

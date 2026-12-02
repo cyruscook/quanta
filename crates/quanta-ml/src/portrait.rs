@@ -13,6 +13,8 @@ const SEGMENT_EDGE: usize = 256;
 const DETECTOR_EDGE: usize = 128;
 const CLASS_COUNT: usize = 6;
 const ANCHOR_COUNT: usize = 896;
+const CLASS_SUPPORT_CONFIDENCE: f32 = 0.55;
+const CLASS_SUPPORT_AREA_DENOMINATOR: usize = 50;
 const LANDMARK_COUNT: usize = 478;
 const FACE: &[usize] = &[
     10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152,
@@ -53,6 +55,7 @@ pub fn portrait_model() -> Model {
 
 pub struct PortraitInputs {
     pub segmenter: Vec<f32>,
+    pub person: Vec<f32>,
     pub detector: Vec<f32>,
 }
 
@@ -134,7 +137,7 @@ fn input_image(width: u32, height: u32, rgb8: &[u8]) -> Result<Image<'_>> {
 
 pub fn portrait_inputs(width: u32, height: u32, rgb8: &[u8]) -> Result<PortraitInputs> {
     let image = input_image(width, height, rgb8)?;
-    let segmenter = imageops::resize(
+    let segmenter: Vec<f32> = imageops::resize(
         &image,
         SEGMENT_EDGE as u32,
         SEGMENT_EDGE as u32,
@@ -144,6 +147,9 @@ pub fn portrait_inputs(width: u32, height: u32, rgb8: &[u8]) -> Result<PortraitI
     .into_iter()
     .map(|byte| f32::from(byte) / 255.0)
     .collect();
+    let person = (0..3)
+        .flat_map(|channel| segmenter.chunks_exact(3).map(move |pixel| pixel[channel]))
+        .collect();
     let (side, offset) = detector_transform(width, height);
     let image = imageops::resize(
         &image,
@@ -166,6 +172,7 @@ pub fn portrait_inputs(width: u32, height: u32, rgb8: &[u8]) -> Result<PortraitI
     }
     Ok(PortraitInputs {
         segmenter,
+        person,
         detector,
     })
 }
@@ -176,6 +183,57 @@ fn detector_transform(width: u32, height: u32) -> (f32, Point) {
         side,
         [(side - width as f32) / 2.0, (side - height as f32) / 2.0],
     )
+}
+
+fn detail_transform(width: u32, height: u32, point: [f64; 2]) -> (f32, Point) {
+    let side = (width.min(height) as f32 * 0.35).max(1.0);
+    (side, point.map(|coordinate| side / 2.0 - coordinate as f32))
+}
+
+pub fn portrait_has_support(logits: &[f32]) -> Result<bool> {
+    require_tensor(
+        logits,
+        SEGMENT_EDGE * SEGMENT_EDGE * CLASS_COUNT,
+        "Identity",
+    )?;
+    let count = logits
+        .chunks_exact(CLASS_COUNT)
+        .filter(|pixel| {
+            let max = pixel[1..5]
+                .iter()
+                .copied()
+                .fold(f32::NEG_INFINITY, f32::max);
+            pixel
+                .iter()
+                .map(|value| (value - max).exp())
+                .sum::<f32>()
+                .recip()
+                >= CLASS_SUPPORT_CONFIDENCE
+        })
+        .count();
+    Ok(count * CLASS_SUPPORT_AREA_DENOMINATOR >= SEGMENT_EDGE * SEGMENT_EDGE)
+}
+
+pub fn portrait_detail_input(
+    width: u32,
+    height: u32,
+    rgb8: &[u8],
+    point: [f64; 2],
+) -> Result<Vec<f32>> {
+    let image = input_image(width, height, rgb8)?;
+    let (side, offset) = detail_transform(width, height, point);
+    let scale = side / DETECTOR_EDGE as f32;
+    let mut output = Vec::with_capacity(DETECTOR_EDGE * DETECTOR_EDGE * 3);
+    for y in 0..DETECTOR_EDGE {
+        for x in 0..DETECTOR_EDGE {
+            let point = [
+                (x as f32 + 0.5) * scale - offset[0],
+                (y as f32 + 0.5) * scale - offset[1],
+            ];
+            output.extend(sample_rgb(&image, point).map(|value| value * 2.0 - 1.0));
+        }
+    }
+    Ok(output)
 }
 
 #[derive(Clone)]
@@ -220,6 +278,7 @@ pub fn portrait_crops(
     rgb8: &[u8],
     regressors: &[f32],
     logits: &[f32],
+    detail_point: Option<[f64; 2]>,
 ) -> Result<Vec<PortraitCrop>> {
     let image = input_image(width, height, rgb8)?;
     require_tensor(regressors, 16 * ANCHOR_COUNT, "regressors")?;
@@ -253,7 +312,10 @@ pub fn portrait_crops(
         })
         .collect();
     candidates.sort_by(|left, right| right.score.total_cmp(&left.score));
-    let (side, offset) = detector_transform(width, height);
+    let (side, offset) = detail_point.map_or_else(
+        || detector_transform(width, height),
+        |point| detail_transform(width, height, point),
+    );
     let mut crops = Vec::new();
     while let Some(best) = candidates.first().cloned() {
         let mut total = 0.0;
@@ -368,6 +430,7 @@ pub fn portrait_coverage(
     width: u32,
     height: u32,
     logits: &[f32],
+    alphas: &[f32],
     landmarks: &[PortraitLandmarks],
     face_point: [f64; 2],
 ) -> Result<PortraitInference> {
@@ -377,13 +440,20 @@ pub fn portrait_coverage(
         SEGMENT_EDGE * SEGMENT_EDGE * CLASS_COUNT,
         "Identity",
     )?;
-    let probabilities: Vec<[f32; CLASS_COUNT]> = logits
+    require_tensor(alphas, SEGMENT_EDGE * SEGMENT_EDGE, "alphas")?;
+    let probabilities: Vec<[f32; CLASS_COUNT + 1]> = logits
         .chunks_exact(CLASS_COUNT)
-        .map(|row| {
+        .zip(alphas)
+        .map(|(row, &alpha)| {
             let max = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let scaled: [f32; CLASS_COUNT] = std::array::from_fn(|index| (row[index] - max).exp());
             let sum: f32 = scaled.iter().sum();
-            scaled.map(|value| value / sum)
+            let mut pixel = [0.0; CLASS_COUNT + 1];
+            for (probability, value) in pixel.iter_mut().zip(scaled) {
+                *probability = value / sum;
+            }
+            pixel[CLASS_COUNT] = alpha;
+            pixel
         })
         .collect();
     let mut shapes = Vec::new();
@@ -432,9 +502,13 @@ pub fn portrait_coverage(
     let person_detected = !shapes.is_empty()
         || probabilities
             .iter()
-            .filter(|pixel| pixel[1..5].iter().any(|confidence| *confidence >= 0.55))
+            .filter(|pixel| {
+                pixel[1..5]
+                    .iter()
+                    .any(|confidence| *confidence >= CLASS_SUPPORT_CONFIDENCE)
+            })
             .count()
-            * 50
+            * CLASS_SUPPORT_AREA_DENOMINATOR
             >= probabilities.len();
     if !person_detected {
         return Ok(PortraitInference {
@@ -489,12 +563,9 @@ pub fn portrait_coverage(
     for y in 0..height {
         for x in 0..width {
             let point = [x as f32 + 0.5, y as f32 + 0.5];
-            let [background, hair, body, face, clothing, _] =
+            let [_, hair, body, face, clothing, _, person] =
                 sample_classes(&probabilities, point, width, height);
-            for (mask, value) in masks[..4]
-                .iter_mut()
-                .zip([1.0 - background, hair, body, clothing])
-            {
+            for (mask, value) in masks[..4].iter_mut().zip([person, hair, body, clothing]) {
                 mask.bytes.push(quantize(value));
             }
             if let Some((outline, feather, left, right, outer, inner)) = &features {
@@ -524,11 +595,11 @@ pub fn portrait_coverage(
 }
 
 fn sample_classes(
-    values: &[[f32; CLASS_COUNT]],
+    values: &[[f32; CLASS_COUNT + 1]],
     point: Point,
     width: u32,
     height: u32,
-) -> [f32; CLASS_COUNT] {
+) -> [f32; CLASS_COUNT + 1] {
     let maximum = (SEGMENT_EDGE - 1) as f32;
     let x = (point[0] * SEGMENT_EDGE as f32 / width as f32 - 0.5).clamp(0.0, maximum);
     let y = (point[1] * SEGMENT_EDGE as f32 / height as f32 - 0.5).clamp(0.0, maximum);
@@ -565,7 +636,8 @@ mod tests {
     #[test]
     fn background_or_other_does_not_create_a_person_mask() {
         let logits = [4.0_f32, 0.0, 0.0, 0.0, 0.0, 4.3].repeat(SEGMENT_EDGE * SEGMENT_EDGE);
-        let portrait = portrait_coverage(2, 3, &logits, &[], [0.5, 0.5]).unwrap();
+        let alphas = vec![1.0; SEGMENT_EDGE * SEGMENT_EDGE];
+        let portrait = portrait_coverage(2, 3, &logits, &alphas, &[], [0.5, 0.5]).unwrap();
         assert!(!portrait.person_detected);
         assert!(portrait.faces.is_empty());
         assert_eq!(portrait.masks.len(), 4);

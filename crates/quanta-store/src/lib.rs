@@ -27,6 +27,7 @@ mod catalog;
 mod files;
 mod grade;
 pub mod portable;
+mod relative_depth;
 mod repair_patch;
 mod review;
 #[cfg(feature = "native")]
@@ -63,6 +64,8 @@ pub struct Manifest {
     pub(crate) grade_luts: grade::Luts,
     #[serde(skip)]
     pub(crate) repair_patches: repair_patch::Patches,
+    #[serde(skip)]
+    pub(crate) relative_depth_maps: relative_depth::Maps,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reviews: BTreeMap<String, Review>,
 }
@@ -118,6 +121,7 @@ impl Manifest {
             inferences: BTreeMap::new(),
             grade_luts: Default::default(),
             repair_patches: Default::default(),
+            relative_depth_maps: Default::default(),
             reviews: BTreeMap::new(),
         })
     }
@@ -225,7 +229,7 @@ impl Manifest {
             self.validate_repair_patch(recipe, node, digest)?;
             dependencies.pins.insert(digest.into());
         }
-        if node.kind == "reference_style" {
+        if quanta_core::tiled_pixel_operation(&node.kind) {
             self.validate_style_patches(recipe, node)?;
             dependencies
                 .pins
@@ -320,7 +324,9 @@ impl Manifest {
             }
             dependencies.pins.insert(id.into());
             pending.extend(mask.kind.child_masks().map(|(_, child)| child));
-            if let MaskKind::Raster { digest, .. } = &mask.kind {
+            if let MaskKind::Raster { digest, .. } | MaskKind::RelativeDepthRange { digest, .. } =
+                &mask.kind
+            {
                 dependencies.pins.insert(digest.clone());
             }
             if let Some(upstream) = mask.kind.upstream_revision() {

@@ -10,14 +10,14 @@ use quanta_core::{Error, Result, digest_json, sha256};
 use quanta_ml::{
     ModelPackManifest, load_pack_files, open_cpu_session, run_cpu_f32, run_cpu_f32_inputs,
 };
-use quanta_render::{STYLE_TILE_EDGE, StyleTiles};
+use quanta_render::{STYLE_TILE_EDGE, StyleTiles, blend_style_preview};
 
 use crate::{
-    Service,
+    Service, artifacts,
     evaluation::Work,
     grade::GradePackAvailability,
     grade_native::{Installation, pack_availability},
-    style::{self, StyleRequest, StyleResult},
+    style::{self, StylePreviewRequest, StylePreviewResult, StyleRequest, StyleResult},
 };
 
 const MAX_EMBEDDINGS: usize = 16;
@@ -107,76 +107,8 @@ impl Service {
             evaluation.render(&request.revision, &spec)?
         };
         let frame = rendered.frame.clone();
-        let (reference_digest, embedding_digest, linear_rgb) = {
-            let _reservation = self
-                .engine
-                .reserve_model(pack.limits.working_set_bytes, &self.cancellation)?;
-            let source = StyleTiles::new(frame.width, frame.height, rendered.pixels.clone())?;
-            let reference_bytes = read_reference(&request.reference)?;
-            let reference_digest = sha256(&reference_bytes);
-            let embedding_key = digest_json(&(&reference_digest, pack.digest()));
-            let assets = load_pack_files(pack, &installation.pack_directory)?;
-            let embedding = if let Some(embedding) = self.style_embeddings.lookup(&embedding_key) {
-                embedding
-            } else {
-                let reference = style::reference(&reference_bytes)?;
-                let mut prediction = open_cpu_session(
-                    &installation.runtime,
-                    pack,
-                    &assets,
-                    style::PREDICTION_GRAPH,
-                )?;
-                let edge = style::REFERENCE_EDGE as usize;
-                let (shape, embedding) = run_cpu_f32(
-                    &mut prediction,
-                    style::REFERENCE_INPUT,
-                    &[1, edge, edge, 3],
-                    reference.data,
-                    style::EMBEDDING,
-                )?;
-                if shape != [1, 1, 1, 100] {
-                    return Err(Error::new(
-                        "inference_failed",
-                        "Style prediction returned an invalid embedding",
-                    ));
-                }
-                self.style_embeddings.insert(embedding_key, &embedding);
-                embedding
-            };
-            let encoded: Vec<u8> = embedding
-                .iter()
-                .flat_map(|sample| sample.to_le_bytes())
-                .collect();
-            let embedding_digest = sha256(&encoded);
-            let mut transfer =
-                open_cpu_session(&installation.runtime, pack, &assets, style::TRANSFER_GRAPH)?;
-            let mut tiles = source;
-            while let Some(data) = tiles.next_input() {
-                if self.cancellation.is_cancelled() {
-                    return Err(cancelled());
-                }
-                let (shape, output) = run_cpu_f32_inputs(
-                    &mut transfer,
-                    [
-                        (style::CONTENT_INPUT, CONTENT_DIMS.as_slice(), data),
-                        (
-                            style::EMBEDDING,
-                            EMBEDDING_DIMS.as_slice(),
-                            embedding.clone(),
-                        ),
-                    ],
-                    style::TRANSFER_OUTPUT,
-                )?;
-                if shape != [1, STYLE_TILE_EDGE as i64, STYLE_TILE_EDGE as i64, 3] {
-                    return Err(Error::new(
-                        "inference_failed",
-                        "Style transfer returned an invalid output shape",
-                    ));
-                }
-                tiles.accept(&output)?;
-            }
-            (reference_digest, embedding_digest, tiles.finish()?)
-        };
+        let source = StyleTiles::new(frame.width, frame.height, rendered.pixels.clone())?;
+        let predicted = self.predict_style(source, &request.reference, &installation)?;
         store.transact(|current| {
             if self.cancellation.is_cancelled() {
                 return Err(cancelled());
@@ -193,11 +125,150 @@ impl Service {
                 current,
                 &request,
                 &frame,
-                reference_digest,
-                embedding_digest,
-                linear_rgb,
+                predicted.reference_digest,
+                predicted.embedding_digest,
+                predicted.linear_rgb,
                 "onnxruntime-cpu-api-23".into(),
             )
         })
     }
+
+    pub(crate) fn style_preview(&self, request: StylePreviewRequest) -> Result<StylePreviewResult> {
+        let (store, project) = self.open_snapshot(&request.document)?;
+        style::validate_preview(&project, &request)?;
+        let installation = Installation::resolve(manifest())?;
+        let spec = style::preview_spec();
+        let (rendered, coverage) = {
+            let evaluation = self.evaluation_for(
+                &store,
+                &project,
+                &[&request.revision],
+                &spec,
+                request.mask.as_deref(),
+                Work::Render { preview: true },
+            )?;
+            let rendered = evaluation.render(&request.revision, &spec)?;
+            let coverage = request
+                .mask
+                .map(|mask| {
+                    evaluation.render(
+                        &request.revision,
+                        &quanta_render::RenderSpec {
+                            coverage: Some(mask),
+                            ..spec.clone()
+                        },
+                    )
+                })
+                .transpose()?;
+            (rendered, coverage)
+        };
+        let source = StyleTiles::preview(
+            rendered.frame.width,
+            rendered.frame.height,
+            rendered.pixels.clone(),
+        )?;
+        let predicted = self.predict_style(source, &request.reference, &installation)?;
+        if self.cancellation.is_cancelled() {
+            return Err(cancelled());
+        }
+        let pixels = blend_style_preview(
+            &rendered.pixels,
+            &predicted.linear_rgb,
+            coverage.as_ref().map(|frame| frame.pixels.as_slice()),
+            request.strength as f32,
+        )?;
+        let preview = artifacts::preview(&self.engine, store.root(), &rendered.frame, &pixels)?;
+        Ok(StylePreviewResult {
+            frame: rendered.frame.clone(),
+            preview,
+            reference_sha256: predicted.reference_digest,
+            model: style::PACK_ID.into(),
+            model_revision: style::PACK_REVISION.into(),
+        })
+    }
+
+    fn predict_style(
+        &self,
+        mut tiles: StyleTiles,
+        reference_path: &Path,
+        installation: &Installation,
+    ) -> Result<StylePrediction> {
+        let pack = manifest();
+        let _reservation = self
+            .engine
+            .reserve_model(pack.limits.working_set_bytes, &self.cancellation)?;
+        let reference_bytes = read_reference(reference_path)?;
+        let reference_digest = sha256(&reference_bytes);
+        let embedding_key = digest_json(&(&reference_digest, pack.digest()));
+        let assets = load_pack_files(pack, &installation.pack_directory)?;
+        let embedding = if let Some(embedding) = self.style_embeddings.lookup(&embedding_key) {
+            embedding
+        } else {
+            let reference = style::reference(&reference_bytes)?;
+            let mut prediction = open_cpu_session(
+                &installation.runtime,
+                pack,
+                &assets,
+                style::PREDICTION_GRAPH,
+            )?;
+            let edge = style::REFERENCE_EDGE as usize;
+            let (shape, embedding) = run_cpu_f32(
+                &mut prediction,
+                style::REFERENCE_INPUT,
+                &[1, edge, edge, 3],
+                reference.data,
+                style::EMBEDDING,
+            )?;
+            if shape != [1, 1, 1, 100] {
+                return Err(Error::new(
+                    "inference_failed",
+                    "Style prediction returned an invalid embedding",
+                ));
+            }
+            self.style_embeddings.insert(embedding_key, &embedding);
+            embedding
+        };
+        let encoded: Vec<u8> = embedding
+            .iter()
+            .flat_map(|sample| sample.to_le_bytes())
+            .collect();
+        let embedding_digest = sha256(&encoded);
+        let mut transfer =
+            open_cpu_session(&installation.runtime, pack, &assets, style::TRANSFER_GRAPH)?;
+        while let Some(data) = tiles.next_input() {
+            if self.cancellation.is_cancelled() {
+                return Err(cancelled());
+            }
+            let (shape, output) = run_cpu_f32_inputs(
+                &mut transfer,
+                [
+                    (style::CONTENT_INPUT, CONTENT_DIMS.as_slice(), data),
+                    (
+                        style::EMBEDDING,
+                        EMBEDDING_DIMS.as_slice(),
+                        embedding.clone(),
+                    ),
+                ],
+                style::TRANSFER_OUTPUT,
+            )?;
+            if shape != [1, STYLE_TILE_EDGE as i64, STYLE_TILE_EDGE as i64, 3] {
+                return Err(Error::new(
+                    "inference_failed",
+                    "Style transfer returned an invalid output shape",
+                ));
+            }
+            tiles.accept(&output)?;
+        }
+        Ok(StylePrediction {
+            reference_digest,
+            embedding_digest,
+            linear_rgb: tiles.finish()?,
+        })
+    }
+}
+
+struct StylePrediction {
+    reference_digest: String,
+    embedding_digest: String,
+    linear_rgb: Vec<[f32; 3]>,
 }

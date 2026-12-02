@@ -37,3 +37,12 @@ a detected face also yields face-skin, left-eye, right-eye, and lips. The
 receipt records the detected faces with frame bounds and a selected face ID.
 Use one of those mask IDs in `apply`, then compare and save the revision as
 usual. The portable project retains the accepted coverage.
+
+Use `style-preview` with the same attached reference, revision, strength and mask to inspect a 384-pixel result in `files.preview`. No candidate revision is created.
+
+Use `style` with the reference-style pack to create a native-scale look from a local JPEG or PNG. The request accepts `document`, `revision`, a new operation `id`, `reference` (the local file name), optional `strength` in [0, 1], and an optional `mask`. Attach the reference `File` in `files.reference`. Inference uses up to 1024 pixels per axis from a display-referred revision before geometry and output edits. The dispatcher reports per-tile progress and returns a candidate plus its inference receipt. Its retained source-grid tiles permit later replay and strength edits even after removing both the pack and reference.
+
+
+With the FFDNet color pack installed, `learned-denoise` takes a retained revision, an operation ID, `sigma` in 8-bit sRGB levels, optional `strength` and an optional retained mask. Review the candidate at native scale and save it separately. The editable strength blends in linear sRGB, and saved tiles replay without inference. The current command supports developed display-referred originals up to 1024 pixels per axis. Develop a RAW source and render a display-referred original before creating a denoising project.
+
+For a local generative repair, render a receipt on the native grid. On a large image, pass a native-grid `region` around the defect. Create a target brush or rectangle mask on that frame. Call `generative-repair` with `revision`, `mask`, the operation `id`, and a `target` rectangle in that frame’s local coordinates. Keep the target bounding box within 208 pixels per side. Install the verified MI-GAN pack for regions that need learned fill. Inspect the generated candidate and its reported repair method before saving it. To revise the blend, set the repair node’s `strength` through `apply`.

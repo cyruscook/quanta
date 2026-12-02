@@ -445,7 +445,7 @@ fn demosaic(plane: &RawPlane, cfa: [u8; 4], x: u32, y: u32) -> [f32; 3] {
     [0, 1, 2].map(|channel| sums[channel] / counts[channel])
 }
 
-pub(crate) fn srgb_to_linear(value: f32) -> f32 {
+pub fn srgb_to_linear(value: f32) -> f32 {
     if value <= 0.04045 {
         value / 12.92
     } else {
@@ -453,7 +453,7 @@ pub(crate) fn srgb_to_linear(value: f32) -> f32 {
     }
 }
 
-pub(crate) fn linear_to_srgb(value: f32) -> f32 {
+pub fn linear_to_srgb(value: f32) -> f32 {
     if value <= 0.0031308 {
         12.92 * value
     } else {

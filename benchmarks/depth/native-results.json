@@ -1,0 +1,515 @@
+{
+  "dav2-f32-518": {
+    "graph_sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+    "graph_bytes": 99060839,
+    "input_name": "pixel_values",
+    "output_name": "predicted_depth",
+    "native_cold_seconds": 0.361476145999859,
+    "cases": [
+      {
+        "case": "lunar-astronaut",
+        "source_sha256": "5a2b0b3268a9eb79fb73b407fb4a3091ad9e3dda025c83f827409a84cbed1f69",
+        "source_size": [
+          320,
+          312
+        ],
+        "prediction_size": [
+          518,
+          504
+        ],
+        "native_inference_seconds": 2.0568166200000633,
+        "raw_inverse_depth_range": [
+          0.0,
+          6.767920017242432
+        ],
+        "astronaut_subject_background_gap": 0.050694823265075684,
+        "astronaut_ordering_pass": false,
+        "native_repeat_seconds": 2.0068181579999873,
+        "native_repeat_exact": true
+      },
+      {
+        "case": "Jadeplant",
+        "source_sha256": "f8248440b1c3421e01343983a0724db70e64af32235e9d145d1c808615417a76",
+        "source_size": [
+          659,
+          497
+        ],
+        "prediction_size": [
+          518,
+          392
+        ],
+        "native_inference_seconds": 1.914128434000304,
+        "raw_inverse_depth_range": [
+          0.0,
+          4.144722938537598
+        ],
+        "valid_disparities": 322967,
+        "eligible_order_pairs": 37748,
+        "pair_order_accuracy": 0.9553883649464873,
+        "depth_edge_precision": 0.8980220909324429,
+        "depth_edge_recall": 0.6124267730275458,
+        "depth_edge_f1": 0.7282242840255119,
+        "near_range_iou": 0.49810979428067814,
+        "pair_order_pass": true,
+        "depth_edge_pass": true,
+        "near_range_pass": false
+      },
+      {
+        "case": "Motorcycle",
+        "source_sha256": "a7b3988b02447c190309b0503da3db036d0c6c0380c3b9b6acda3d66594f5312",
+        "source_size": [
+          741,
+          497
+        ],
+        "prediction_size": [
+          518,
+          350
+        ],
+        "native_inference_seconds": 0.8992297129998406,
+        "raw_inverse_depth_range": [
+          0.4014852046966553,
+          4.88120174407959
+        ],
+        "valid_disparities": 360593,
+        "eligible_order_pairs": 37720,
+        "pair_order_accuracy": 0.9728791092258748,
+        "depth_edge_precision": 0.8057779701363341,
+        "depth_edge_recall": 0.4161918764932917,
+        "depth_edge_f1": 0.548881376006068,
+        "near_range_iou": 0.6550924863450681,
+        "pair_order_pass": true,
+        "depth_edge_pass": true,
+        "near_range_pass": false
+      },
+      {
+        "case": "Piano",
+        "source_sha256": "22dee69c42fb2e7bab34415cfda2aa20b88032b6449a043ae793b5a7438e4c5d",
+        "source_size": [
+          707,
+          481
+        ],
+        "prediction_size": [
+          518,
+          350
+        ],
+        "native_inference_seconds": 1.7132914859998891,
+        "raw_inverse_depth_range": [
+          0.7859820127487183,
+          6.40766716003418
+        ],
+        "valid_disparities": 321854,
+        "eligible_order_pairs": 35503,
+        "pair_order_accuracy": 0.9905360110413205,
+        "depth_edge_precision": 0.9128942287062862,
+        "depth_edge_recall": 0.6051080550098232,
+        "depth_edge_f1": 0.727798181976202,
+        "near_range_iou": 0.776830076184167,
+        "pair_order_pass": true,
+        "depth_edge_pass": true,
+        "near_range_pass": true
+      },
+      {
+        "case": "Pipes",
+        "source_sha256": "e891bc253b5a73a3c258fa571ef302f1f531ffcd59b505f7aa5760168a51fde1",
+        "source_size": [
+          735,
+          485
+        ],
+        "prediction_size": [
+          518,
+          336
+        ],
+        "native_inference_seconds": 0.8827836939999543,
+        "raw_inverse_depth_range": [
+          0.11017531156539917,
+          3.3295536041259766
+        ],
+        "valid_disparities": 343922,
+        "eligible_order_pairs": 36254,
+        "pair_order_accuracy": 0.9375793015943068,
+        "depth_edge_precision": 0.8768009075439591,
+        "depth_edge_recall": 0.5658494105037514,
+        "depth_edge_f1": 0.6878136308655991,
+        "near_range_iou": 0.6172338799741375,
+        "pair_order_pass": true,
+        "depth_edge_pass": true,
+        "near_range_pass": false
+      },
+      {
+        "case": "Vintage",
+        "source_sha256": "7042ff4a715e683ee57a7cf42caec57121a0fab68f86440f2014b5c8685864c5",
+        "source_size": [
+          722,
+          480
+        ],
+        "prediction_size": [
+          518,
+          350
+        ],
+        "native_inference_seconds": 1.810594605999995,
+        "raw_inverse_depth_range": [
+          0.12438918650150299,
+          8.106555938720703
+        ],
+        "valid_disparities": 338239,
+        "eligible_order_pairs": 34192,
+        "pair_order_accuracy": 0.9933025269068788,
+        "depth_edge_precision": 0.9101034208432777,
+        "depth_edge_recall": 0.7382012466607302,
+        "depth_edge_f1": 0.815188469828281,
+        "near_range_iou": 0.8656113401635388,
+        "pair_order_pass": true,
+        "depth_edge_pass": true,
+        "near_range_pass": true
+      }
+    ],
+    "browser_input_shape": [
+      1,
+      3,
+      504,
+      518
+    ]
+  },
+  "dav2-f32-266": {
+    "graph_sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+    "graph_bytes": 99060839,
+    "input_name": "pixel_values",
+    "output_name": "predicted_depth",
+    "native_cold_seconds": 0.19031570000015563,
+    "cases": [
+      {
+        "case": "lunar-astronaut",
+        "source_sha256": "5a2b0b3268a9eb79fb73b407fb4a3091ad9e3dda025c83f827409a84cbed1f69",
+        "source_size": [
+          320,
+          312
+        ],
+        "prediction_size": [
+          266,
+          266
+        ],
+        "native_inference_seconds": 0.3354485609997937,
+        "raw_inverse_depth_range": [
+          0.0,
+          6.3170671463012695
+        ],
+        "astronaut_subject_background_gap": 0.02513599395751953,
+        "astronaut_ordering_pass": false,
+        "native_repeat_seconds": 0.8199169879999317,
+        "native_repeat_exact": true
+      },
+      {
+        "case": "Jadeplant",
+        "source_sha256": "f8248440b1c3421e01343983a0724db70e64af32235e9d145d1c808615417a76",
+        "source_size": [
+          659,
+          497
+        ],
+        "prediction_size": [
+          266,
+          196
+        ],
+        "native_inference_seconds": 0.24706598000011581,
+        "raw_inverse_depth_range": [
+          0.0822746753692627,
+          2.95986270904541
+        ],
+        "valid_disparities": 322967,
+        "eligible_order_pairs": 37748,
+        "pair_order_accuracy": 0.9178234608456077,
+        "depth_edge_precision": 0.7049653129628186,
+        "depth_edge_recall": 0.2934687772653621,
+        "depth_edge_f1": 0.41441956045873873,
+        "near_range_iou": 0.43314511387462146,
+        "pair_order_pass": true,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      },
+      {
+        "case": "Motorcycle",
+        "source_sha256": "a7b3988b02447c190309b0503da3db036d0c6c0380c3b9b6acda3d66594f5312",
+        "source_size": [
+          741,
+          497
+        ],
+        "prediction_size": [
+          266,
+          182
+        ],
+        "native_inference_seconds": 0.224023028999909,
+        "raw_inverse_depth_range": [
+          0.11590605974197388,
+          3.699584484100342
+        ],
+        "valid_disparities": 360593,
+        "eligible_order_pairs": 37720,
+        "pair_order_accuracy": 0.9231442205726406,
+        "depth_edge_precision": 0.4613281878115453,
+        "depth_edge_recall": 0.1530968571953685,
+        "depth_edge_f1": 0.22989914315353976,
+        "near_range_iou": 0.34930167728416545,
+        "pair_order_pass": true,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      },
+      {
+        "case": "Piano",
+        "source_sha256": "22dee69c42fb2e7bab34415cfda2aa20b88032b6449a043ae793b5a7438e4c5d",
+        "source_size": [
+          707,
+          481
+        ],
+        "prediction_size": [
+          266,
+          182
+        ],
+        "native_inference_seconds": 0.19556170299983933,
+        "raw_inverse_depth_range": [
+          0.8539968132972717,
+          3.9356372356414795
+        ],
+        "valid_disparities": 321854,
+        "eligible_order_pairs": 35503,
+        "pair_order_accuracy": 0.9573275497845253,
+        "depth_edge_precision": 0.8390119250425895,
+        "depth_edge_recall": 0.3669941060903733,
+        "depth_edge_f1": 0.5106316610057167,
+        "near_range_iou": 0.6244637359309544,
+        "pair_order_pass": true,
+        "depth_edge_pass": true,
+        "near_range_pass": false
+      },
+      {
+        "case": "Pipes",
+        "source_sha256": "e891bc253b5a73a3c258fa571ef302f1f531ffcd59b505f7aa5760168a51fde1",
+        "source_size": [
+          735,
+          485
+        ],
+        "prediction_size": [
+          266,
+          182
+        ],
+        "native_inference_seconds": 0.20598300499977995,
+        "raw_inverse_depth_range": [
+          0.42323970794677734,
+          2.96738338470459
+        ],
+        "valid_disparities": 343922,
+        "eligible_order_pairs": 36254,
+        "pair_order_accuracy": 0.7957190930655927,
+        "depth_edge_precision": 0.7358690418873375,
+        "depth_edge_recall": 0.24571275455519828,
+        "depth_edge_f1": 0.3684102739666434,
+        "near_range_iou": 0.37099747864823657,
+        "pair_order_pass": false,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      },
+      {
+        "case": "Vintage",
+        "source_sha256": "7042ff4a715e683ee57a7cf42caec57121a0fab68f86440f2014b5c8685864c5",
+        "source_size": [
+          722,
+          480
+        ],
+        "prediction_size": [
+          266,
+          182
+        ],
+        "native_inference_seconds": 0.20677056400018046,
+        "raw_inverse_depth_range": [
+          0.16909119486808777,
+          5.891317844390869
+        ],
+        "valid_disparities": 338239,
+        "eligible_order_pairs": 34192,
+        "pair_order_accuracy": 0.9960224613944783,
+        "depth_edge_precision": 0.4804177545691906,
+        "depth_edge_recall": 0.23063223508459482,
+        "depth_edge_f1": 0.3116512822525006,
+        "near_range_iou": 0.8722980266253356,
+        "pair_order_pass": true,
+        "depth_edge_pass": false,
+        "near_range_pass": true
+      }
+    ],
+    "browser_input_shape": [
+      1,
+      3,
+      266,
+      266
+    ]
+  },
+  "fastdepth-f32": {
+    "graph_sha256": "7a9f571d9496555bbcc9c46dcb77f1357fb84d3f2608cd38af91fe66c96dfe85",
+    "graph_bytes": 5420430,
+    "input_name": "input.1",
+    "output_name": "424",
+    "native_cold_seconds": 0.018499984000300174,
+    "cases": [
+      {
+        "case": "lunar-astronaut",
+        "source_sha256": "5a2b0b3268a9eb79fb73b407fb4a3091ad9e3dda025c83f827409a84cbed1f69",
+        "source_size": [
+          320,
+          312
+        ],
+        "prediction_size": [
+          224,
+          224
+        ],
+        "native_inference_seconds": 0.010353820000091218,
+        "raw_inverse_depth_range": [
+          0.3116707503795624,
+          0.8486204147338867
+        ],
+        "astronaut_subject_background_gap": -0.0610480010509491,
+        "astronaut_ordering_pass": false,
+        "native_repeat_seconds": 0.00922887000024275,
+        "native_repeat_exact": true
+      },
+      {
+        "case": "Jadeplant",
+        "source_sha256": "f8248440b1c3421e01343983a0724db70e64af32235e9d145d1c808615417a76",
+        "source_size": [
+          659,
+          497
+        ],
+        "prediction_size": [
+          224,
+          224
+        ],
+        "native_inference_seconds": 0.010418255999866233,
+        "raw_inverse_depth_range": [
+          0.2879929542541504,
+          0.6237105131149292
+        ],
+        "valid_disparities": 322967,
+        "eligible_order_pairs": 37748,
+        "pair_order_accuracy": 0.7058122284624351,
+        "depth_edge_precision": 0.7292746113989638,
+        "depth_edge_recall": 0.020441231459553785,
+        "depth_edge_f1": 0.03976779007988919,
+        "near_range_iou": 0.20783859084874437,
+        "pair_order_pass": false,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      },
+      {
+        "case": "Motorcycle",
+        "source_sha256": "a7b3988b02447c190309b0503da3db036d0c6c0380c3b9b6acda3d66594f5312",
+        "source_size": [
+          741,
+          497
+        ],
+        "prediction_size": [
+          224,
+          224
+        ],
+        "native_inference_seconds": 0.011864842000250064,
+        "raw_inverse_depth_range": [
+          0.23828163743019104,
+          0.9043236374855042
+        ],
+        "valid_disparities": 360593,
+        "eligible_order_pairs": 37720,
+        "pair_order_accuracy": 0.8708112407211028,
+        "depth_edge_precision": 0.3621621621621622,
+        "depth_edge_recall": 0.004594743613306377,
+        "depth_edge_f1": 0.009074361002459558,
+        "near_range_iou": 0.4068843088867864,
+        "pair_order_pass": false,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      },
+      {
+        "case": "Piano",
+        "source_sha256": "22dee69c42fb2e7bab34415cfda2aa20b88032b6449a043ae793b5a7438e4c5d",
+        "source_size": [
+          707,
+          481
+        ],
+        "prediction_size": [
+          224,
+          224
+        ],
+        "native_inference_seconds": 0.011705019999681099,
+        "raw_inverse_depth_range": [
+          0.38655078411102295,
+          0.6632705330848694
+        ],
+        "valid_disparities": 321854,
+        "eligible_order_pairs": 35503,
+        "pair_order_accuracy": 0.860941328901783,
+        "depth_edge_precision": 0.3892543859649123,
+        "depth_edge_recall": 0.03870333988212181,
+        "depth_edge_f1": 0.07040622888996051,
+        "near_range_iou": 0.5147065744270318,
+        "pair_order_pass": false,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      },
+      {
+        "case": "Pipes",
+        "source_sha256": "e891bc253b5a73a3c258fa571ef302f1f531ffcd59b505f7aa5760168a51fde1",
+        "source_size": [
+          735,
+          485
+        ],
+        "prediction_size": [
+          224,
+          224
+        ],
+        "native_inference_seconds": 0.009618499000225711,
+        "raw_inverse_depth_range": [
+          0.2554275393486023,
+          0.9041267037391663
+        ],
+        "valid_disparities": 343922,
+        "eligible_order_pairs": 36254,
+        "pair_order_accuracy": 0.712169691620235,
+        "depth_edge_precision": 0.8151001540832049,
+        "depth_edge_recall": 0.026058413719185422,
+        "depth_edge_f1": 0.05050229017618901,
+        "near_range_iou": 0.2011280493128678,
+        "pair_order_pass": false,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      },
+      {
+        "case": "Vintage",
+        "source_sha256": "7042ff4a715e683ee57a7cf42caec57121a0fab68f86440f2014b5c8685864c5",
+        "source_size": [
+          722,
+          480
+        ],
+        "prediction_size": [
+          224,
+          224
+        ],
+        "native_inference_seconds": 0.010050253999907,
+        "raw_inverse_depth_range": [
+          0.27476227283477783,
+          1.0396873950958252
+        ],
+        "valid_disparities": 338239,
+        "eligible_order_pairs": 34192,
+        "pair_order_accuracy": 0.914424426766495,
+        "depth_edge_precision": 0.07692307692307693,
+        "depth_edge_recall": 0.0026714158504007124,
+        "depth_edge_f1": 0.005163511187607573,
+        "near_range_iou": 0.44907729711782535,
+        "pair_order_pass": true,
+        "depth_edge_pass": false,
+        "near_range_pass": false
+      }
+    ],
+    "browser_input_shape": [
+      1,
+      3,
+      224,
+      224
+    ]
+  }
+}

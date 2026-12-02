@@ -166,10 +166,10 @@ export class RenderClient {
     return this.#wait(job, signal);
   }
 
-  async browserCommand(command, request, { signal, project, projectId, sourceBytes } = {}) {
+  async browserCommand(command, request, { signal, project, projectId, sourceBytes, referenceBytes, onProgress } = {}) {
     if (signal?.aborted) throw abortError();
     const revision = request.revision;
-    const usesRenderer = command === 'render' || command === 'segment' || command === 'grade';
+    const usesRenderer = ['render', 'segment', 'grade', 'depth', 'style', 'style-preview', 'learned-denoise', 'generative-repair'].includes(command);
     if (usesRenderer && this.#projectFor(revision) !== project) throw abortError();
     const publication = project?.publication;
     const gradeLuts = {};
@@ -184,17 +184,24 @@ export class RenderClient {
       const bytes = await project.reader.readBlob(digest);
       repairPatches[digest] = base64(bytes);
     }
+    const relativeDepthMaps = {};
+    for (const digest of Object.keys(publication?.relativeDepthMaps ?? {})) {
+      signal?.throwIfAborted();
+      const bytes = await project.reader.readBlob(digest);
+      relativeDepthMaps[digest] = base64(bytes);
+    }
     const payload = {
       command,
       requestJson: JSON.stringify(request),
       root: publication?.root ?? '',
-      objects: JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts, repair_patches: repairPatches }),
+      objects: JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts, repair_patches: repairPatches, relative_depth_maps: relativeDepthMaps }),
       projectId,
       sourceBytes,
+      referenceBytes,
     };
     const job = {
       type: 'browserCommand', key: Symbol(), project, revision, priority: 'command',
-      payload, usesRenderer, waiters: new Set(),
+      payload, usesRenderer, onProgress, waiters: new Set(),
     };
     this.#jobs.set(job.key, job);
     return this.#wait(job, signal);
@@ -279,6 +286,10 @@ export class RenderClient {
     worker.addEventListener('message', ({ data }) => {
       const pending = this.#pending;
       if (this.#worker !== worker || !pending || data?.id !== pending.id) return;
+      if (data.progress) {
+        this.#active?.onProgress?.(data.progress);
+        return;
+      }
       this.#pending = undefined;
       clearTimeout(pending.timeout);
       if (!data.error) {
@@ -299,7 +310,7 @@ export class RenderClient {
     return new Promise((resolve, reject) => {
       const exporting = this.#active.type === 'export';
       const dimensions = this.#active.type === 'exportDimensions';
-      const seconds = exporting ? 240 : 90;
+      const seconds = exporting || this.#active.payload?.command === 'style' ? 240 : 90;
       const operation = exporting ? 'export' : dimensions ? 'export dimensions check'
         : this.#active.type === 'browserCommand' ? 'editing command' : 'preview';
       const timeout = setTimeout(() => this.#stopWorker(renderError(exporting ? 'export_timeout' : 'render_timeout',

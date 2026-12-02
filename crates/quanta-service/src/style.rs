@@ -24,6 +24,41 @@ pub struct StyleRequest {
     pub mask: Option<String>,
 }
 
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StylePreviewRequest {
+    pub document: PathBuf,
+    pub revision: String,
+    pub reference: PathBuf,
+    #[serde(default = "default_strength")]
+    #[schemars(range(min = 0, max = 1))]
+    pub strength: f64,
+    pub mask: Option<String>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct StylePreviewResult {
+    pub frame: quanta_core::Frame,
+    pub preview: crate::PreviewArtifact,
+    pub reference_sha256: String,
+    pub model: String,
+    pub model_revision: String,
+}
+
+pub fn preview_spec() -> RenderSpec {
+    RenderSpec {
+        long_edge: Some(quanta_render::STYLE_TILE_EDGE as u32),
+        profile: OutputProfile::Srgb,
+        ..RenderSpec::default()
+    }
+}
+
+pub fn validate_preview(manifest: &Manifest, request: &StylePreviewRequest) -> Result<()> {
+    let recipe = &manifest.revision(&request.revision)?.recipe;
+    recipe.require_renderer()?;
+    validate_strength_and_mask(manifest, request.strength, request.mask.as_deref())
+}
+
 fn default_strength() -> f64 {
     0.7
 }
@@ -38,19 +73,28 @@ pub fn source_spec() -> RenderSpec {
 pub fn validate_source(manifest: &Manifest, request: &StyleRequest) -> Result<()> {
     let recipe = &manifest.revision(&request.revision)?.recipe;
     validate_source_recipe(recipe)?;
-    if !(0.0..=1.0).contains(&request.strength) {
-        return Err(
-            Error::new("invalid_parameter", "Style strength must be in [0, 1]").field("strength"),
-        );
-    }
-    if let Some(mask) = &request.mask {
-        manifest.mask(mask)?;
-    }
+    validate_strength_and_mask(manifest, request.strength, request.mask.as_deref())?;
     recipe.patch(&[edit(request, &["0".repeat(64)])])?;
     Ok(())
 }
 
-fn validate_source_recipe(recipe: &Recipe) -> Result<()> {
+fn validate_strength_and_mask(
+    manifest: &Manifest,
+    strength: f64,
+    mask: Option<&str>,
+) -> Result<()> {
+    if !(0.0..=1.0).contains(&strength) {
+        return Err(
+            Error::new("invalid_parameter", "Style strength must be in [0, 1]").field("strength"),
+        );
+    }
+    if let Some(mask) = mask {
+        manifest.mask(mask)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_source_recipe(recipe: &Recipe) -> Result<()> {
     recipe.require_renderer()?;
     let source = &recipe.source.interpretation;
     if source.domain != InputDomain::DisplayReferred {
