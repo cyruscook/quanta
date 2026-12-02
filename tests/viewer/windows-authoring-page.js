@@ -182,6 +182,14 @@
     }
   }
 
+  async function findModelPack(id) {
+    return (await window.quanta.models.status()).find(model => model.id === id);
+  }
+
+  function packIsUninstalled(pack) {
+    return pack?.status === (pack?.download_url ? 'downloadable' : 'missing');
+  }
+
   async function renderGrade(pack, authored) {
     const fromBase64 = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
     const manifestBytes = fromBase64(pack.manifest);
@@ -191,8 +199,7 @@
     check(graphBytes.length === graph.bytes && await fileDigest(graphBytes) === graph.sha256,
       'The test did not supply the reviewed grade graph');
     const manifestDigest = await fileDigest(manifestBytes);
-    const status = async () => (await window.quanta.models.status()).find(model => model.id === manifest.id)?.status;
-    check(await status() === 'missing', 'The browser profile already contained the model');
+    check(packIsUninstalled(await findModelPack(manifest.id)), 'Expected the model pack to be available for installation');
 
     const files = [
       new File([manifestBytes], 'manifest.json', { type: 'application/json' }),
@@ -206,7 +213,7 @@
     } finally {
       delete input.files;
     }
-    await until(async () => await status() === 'installed' && !element('show-grade').hidden,
+    await until(async () => (await findModelPack(manifest.id))?.status === 'installed' && !element('show-grade').hidden,
       'offline installation of the reviewed grade pack');
     const installMs = performance.now() - installStart;
 
@@ -270,8 +277,8 @@
     const agent = client();
     try {
       if (expected.grade) {
-        const before = (await window.quanta.models.status()).find(model => model.id === expected.grade.pack);
-        check(before?.status === 'missing', 'The grade pack survived its removal');
+        const before = await findModelPack(expected.grade.pack);
+        check(packIsUninstalled(before), 'The grade pack survived its removal or left the registry');
         const missing = await agent.call('grade', { document: doc, revision: expected.candidate, id: 'model_deleted' });
         check(missing.type === 'error' && missing.error.code === 'model_unavailable', 'A new grade ran without weights');
       }
