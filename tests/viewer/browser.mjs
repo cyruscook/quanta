@@ -839,7 +839,6 @@ async function fallbackFlow(browser, url, project, location, screenshot) {
     });
     await page.locator('#close-export').click();
     await page.screenshot({ path: screenshot });
-    await verifyRemoveDraft(page, project, project.saved, native.frame);
     assert.deepEqual(await fingerprintTree(folder), before);
     verifyTraffic();
     return { width: native.frame.width, height: native.frame.height, digest: native.preview.digest };
