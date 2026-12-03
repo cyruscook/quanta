@@ -245,6 +245,54 @@ export function Dialogs(props: {
           <textarea id="export-request" rows={6} readonly hidden></textarea>
         </form>
       </dialog>
+      <dialog id="manual-edit-dialog" aria-labelledby="manual-edit-heading">
+        <header class="dialog-heading">
+          <h2 id="manual-edit-heading">Adjust exposure and crop</h2>
+          <form method="dialog">
+            <button type="submit">Close</button>
+          </form>
+        </header>
+        <p>Drag on the photograph to crop, or enter full-resolution pixel coordinates.</p>
+        <div id="manual-edit-stage" class="manual-edit-stage" hidden>
+          <canvas id="manual-edit-canvas" aria-label="Selected revision for cropping"></canvas>
+          <div id="manual-crop-box" aria-hidden="true" hidden></div>
+        </div>
+        <form id="manual-edit-form" class="manual-edit-form">
+          <label>
+            Exposure (EV){" "}
+            <input
+              id="manual-exposure"
+              type="number"
+              min="-6"
+              max="6"
+              step="any"
+              value="0"
+              required
+            />
+          </label>
+          <label>
+            <input id="manual-crop-enabled" type="checkbox" /> Crop
+          </label>
+          <div class="manual-edit-fields">
+            <label>
+              Left <input id="manual-crop-x" type="number" min="0" step="1" />
+            </label>
+            <label>
+              Top <input id="manual-crop-y" type="number" min="0" step="1" />
+            </label>
+            <label>
+              Width <input id="manual-crop-width" type="number" min="1" step="1" />
+            </label>
+            <label>
+              Height <input id="manual-crop-height" type="number" min="1" step="1" />
+            </label>
+          </div>
+          <p id="manual-edit-status" role="status"></p>
+          <button id="manual-edit-apply" type="submit" class="primary" disabled>
+            Compare adjustment
+          </button>
+        </form>
+      </dialog>
       <dialog id="selection-dialog" aria-labelledby="selection-heading">
         <header class="dialog-heading">
           <h2 id="selection-heading">Select subject</h2>

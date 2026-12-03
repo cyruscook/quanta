@@ -109,6 +109,14 @@ export function PhotoReview({
           Fullscreen
         </button>
         <button
+          id="show-manual-edit"
+          type="button"
+          aria-haspopup="dialog"
+          hidden={!authoring.editable}
+        >
+          Adjust exposure and crop…
+        </button>
+        <button
           id="show-selection"
           type="button"
           aria-haspopup="dialog"

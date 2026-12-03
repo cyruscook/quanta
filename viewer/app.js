@@ -4,6 +4,7 @@ import { readReviewLink } from "./review-link.js";
 import { createReviewSession } from "./review-session";
 import { createAuthoring, downloadFile } from "./author.js";
 import { installModelFiles, installModelPack, modelPackStatus, modelRegistry } from "./model-packs.js";
+import { bindManualEditor } from "./manual-edit.js";
 import { projectFolderName } from "./project-archive.js";
 import {
   revisionLineage, revisionPrefixes, revisionSummary, sameGeometry,
@@ -84,6 +85,16 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
   let installedGrade = false;
   let gradeDownload;
   const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
+  const updateManualEditor = bindManualEditor({
+    author, renderer, byId, signal: listeners.signal,
+    current: () => state.project?.mode === "managed" && state.selected && !state.reviewLink
+      ? { key: state.project.key, document: state.project.manifest.project_id, revision: state.selected } : null,
+    applied: (id) => {
+      selectRevision(id, false, true);
+      if (!state.sideBySide) toggleComparison();
+      announce("Candidate ready to compare.");
+    },
+  });
   Object.defineProperty(window, "quanta", { configurable: true, value: Object.freeze({ connect: author.connect,
     project: () => !state.reviewLink && !state.reviewLinkError ? storage.project?.manifest.project_id ?? null : null,
     models: Object.freeze({ install: installPack, status: modelPackStatus }),
@@ -207,6 +218,7 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
     const { project, review, reviewLink, reviewLinkError, selected } = state;
     const local = !reviewLink && !reviewLinkError;
     const editable = local && project?.mode === "managed";
+    updateManualEditor(editable ? project.key : undefined);
     const portable = Boolean(local && project && !project.source.linked && project.source.state === "ready");
     if (selectionSession && selectionSession.key !== project?.key) byId("selection-dialog").close();
     if (gradeSession && gradeSession.key !== project?.key) byId("grade-dialog").close();

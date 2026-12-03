@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import { createEffect, createSignal, type JSX } from "solid-js";
 import type { ViewerActions, ViewerView } from "./view-state";
 
 export function ProjectEntry({
@@ -11,6 +11,52 @@ export function ProjectEntry({
   identityControls?: JSX.Element;
 }) {
   let projectTools!: HTMLDialogElement;
+  let storageDialog!: HTMLDialogElement;
+  const [space, setSpace] = createSignal<{ usage?: number; quota?: number; persistent?: boolean }>(
+    {},
+  );
+  const [storageStatus, setStorageStatus] = createSignal("");
+  const canPersist = typeof navigator.storage?.persist === "function";
+  const lowSpace = () => {
+    const { usage, quota } = space();
+    return usage !== undefined && quota !== undefined && quota > 0 && usage / quota >= 0.8;
+  };
+  const mib = (bytes: number) =>
+    new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024));
+  async function readSpace() {
+    const [estimate, persistent] = await Promise.all([
+      navigator.storage?.estimate?.().catch(() => undefined),
+      navigator.storage?.persisted?.().catch(() => undefined),
+    ]);
+    setSpace({ usage: estimate?.usage, quota: estimate?.quota, persistent });
+  }
+  createEffect(() => {
+    if (view.authoring.canCreate) {
+      void view.project.name;
+      void view.project.update;
+      void readSpace();
+    }
+  });
+  function openStorage() {
+    if (projectTools.open) projectTools.close();
+    storageDialog.showModal();
+    void readSpace();
+  }
+  async function requestPersistence() {
+    if (!canPersist) return;
+    setStorageStatus("");
+    try {
+      const granted = await navigator.storage.persist();
+      setStorageStatus(
+        granted
+          ? "This browser granted persistent storage."
+          : "This browser did not grant persistent storage.",
+      );
+      await readSpace();
+    } catch {
+      setStorageStatus("This browser could not change its storage setting.");
+    }
+  }
   function chooseTool(action: () => void) {
     projectTools.close();
     action();
@@ -106,6 +152,51 @@ export function ProjectEntry({
         </div>
       </header>
 
+      <dialog ref={(element) => (storageDialog = element)} aria-labelledby="browser-storage-title">
+        <header class="dialog-heading">
+          <h2 id="browser-storage-title">Browser storage</h2>
+          <form method="dialog">
+            <button type="submit" autofocus>
+              Close
+            </button>
+          </form>
+        </header>
+        <p>
+          {space().usage !== undefined && space().quota
+            ? `${mib(space().usage ?? 0)} MiB used of an estimated ${mib(space().quota ?? 0)} MiB for this site.`
+            : "This browser did not report a storage estimate."}
+        </p>
+        <p hidden={!lowSpace()}>
+          Browser storage is nearly full. Export a project backup before clearing site data or
+          importing more photographs.
+        </p>
+        <p>
+          {space().persistent
+            ? "Persistent storage is active."
+            : "This browser can evict local data when it needs space."}{" "}
+          Keep a project backup before changing browser profiles, devices or site addresses.
+        </p>
+        <div class="tool-actions">
+          <button
+            type="button"
+            hidden={!canPersist || space().persistent}
+            onClick={() => void requestPersistence()}
+          >
+            Request persistent storage
+          </button>
+          <button
+            type="button"
+            hidden={!view.authoring.canDownload}
+            onClick={() => {
+              storageDialog.close();
+              actions().downloadProject();
+            }}
+          >
+            Export project backup
+          </button>
+        </div>
+        <p role="status">{storageStatus()}</p>
+      </dialog>
       <dialog
         ref={(element) => (projectTools = element)}
         id="project-tools-dialog"
@@ -207,7 +298,13 @@ export function ProjectEntry({
             </a>
           </div>
         </section>
+        <p role="status" hidden={!lowSpace()}>
+          Browser storage is nearly full. Export a project backup.
+        </p>
         <div class="tool-actions tool-help">
+          <button type="button" hidden={!view.authoring.canCreate} onClick={openStorage}>
+            Browser storage
+          </button>
           <a href="../docs/">Documentation</a>
           <button type="button" onClick={() => chooseTool(actions().openHelp)}>
             Viewer help
@@ -285,7 +382,13 @@ export function ProjectEntry({
               >
                 {view.welcome.importing ? "Opening file…" : "Import photograph"}
               </button>
+              <button type="button" hidden={!view.authoring.canCreate} onClick={openStorage}>
+                Browser storage
+              </button>
             </div>
+            <p role="status" hidden={!view.authoring.canCreate || !lowSpace()}>
+              Browser storage is nearly full. Back up existing projects before clearing site data.
+            </p>
             <div
               class="welcome-group"
               hidden={

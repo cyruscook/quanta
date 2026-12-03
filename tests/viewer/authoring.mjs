@@ -58,6 +58,11 @@ async function run(browser, name) {
     const grantedExport = ['chromium', 'chrome', 'edge'].includes(name);
     if (grantedExport) await page.addInitScript(() => {
       // Exercise the browser's actual writable handles with an already granted test directory.
+      Object.defineProperties(navigator.storage, {
+        estimate: { value: async () => ({ usage: 90 * 1024 * 1024, quota: 100 * 1024 * 1024 }) },
+        persisted: { value: async () => Boolean(window.__persistedProjectStorage) },
+        persist: { value: async () => { window.__persistedProjectStorage = true; return true; } },
+      });
       window.showDirectoryPicker = ({ mode }) => {
         window.__exportPickerMode = mode;
         return navigator.storage.getDirectory();
@@ -200,9 +205,56 @@ async function run(browser, name) {
     const reference = join(temp, `${name}-native.png`);
     cli(native, 'export', { document: portable, revision: saved, destination: reference, format: 'png' });
     assert.equal(digest(await readFile(image)), digest(await readFile(reference)));
+    await page.locator('#export-dialog').press('Escape');
+    await page.locator('#show-manual-edit').click();
+    const editor = page.locator('#manual-edit-dialog');
+    await editor.locator('#manual-edit-stage').waitFor();
+    const crop = editor.locator('#manual-edit-canvas');
+    const cropBounds = await crop.boundingBox();
+    await page.mouse.move(cropBounds.x + cropBounds.width / 4, cropBounds.y + cropBounds.height / 4);
+    await page.mouse.down();
+    await page.mouse.move(cropBounds.x + cropBounds.width * 0.75, cropBounds.y + cropBounds.height * 0.75);
+    await page.mouse.up();
+    assert.equal(await editor.locator('#manual-crop-enabled').isChecked(), true);
+    await editor.locator('#manual-exposure').fill('0.25');
+    for (const [name, value] of [['x', 8], ['y', 12], ['width', 16], ['height', 24]]) {
+      await editor.locator(`#manual-crop-${name}`).fill(String(value));
+    }
+    await editor.locator('#manual-edit-apply').click();
+    await editor.waitFor({ state: 'hidden' });
+    const preview = page.locator('#comparison-photo-b canvas');
+    await page.waitForFunction(prior => {
+      const shown = document.querySelector('#comparison-photo-b canvas');
+      return shown?.dataset.revision && shown.dataset.revision !== prior;
+    }, saved);
+    const cropCandidate = await preview.getAttribute('data-revision');
+    const cropped = await ok(page, 'describe', { document, revision: cropCandidate });
+    assert.equal(cropped.head, saved);
+    assert.deepEqual(cropped.revision.recipe.operations.find(node => node.type === 'crop').params,
+      { x: 8, y: 12, width: 16, height: 24 });
+    await page.locator('#save-project').click();
+    await page.locator('#save-project:disabled').waitFor();
+    assert.equal((await ok(page, 'describe', { document })).head, cropCandidate);
+    if (grantedExport) {
+      await page.locator('#project-tools').click();
+      await page.getByRole('button', { name: 'Browser storage' }).click();
+      const storage = page.getByRole('dialog', { name: 'Browser storage' });
+      await storage.getByText('Browser storage is nearly full.', { exact: false }).waitFor();
+      await storage.getByRole('button', { name: 'Request persistent storage' }).click();
+      await storage.getByText('Persistent storage is active.', { exact: false }).waitFor();
+      const backupPromise = page.waitForEvent('download');
+      await storage.getByRole('button', { name: 'Export project backup' }).click();
+      const cropArchive = join(temp, `${name}-offline-crop.zip`);
+      await (await backupPromise).saveAs(cropArchive);
+      const cropDir = join(temp, `${name}-offline-crop`);
+      execFileSync('unzip', ['-q', cropArchive, '-d', cropDir]);
+      const reopened = cli(native, 'describe', { document: join(cropDir, 'portrait-6.quanta') });
+      assert.equal(reopened.head, cropCandidate);
+      assert.deepEqual([reopened.resolved_plan.output_grid.width, reopened.resolved_plan.output_grid.height], [16, 24]);
+    }
     assert.deepEqual(errors, []);
     assertLocalRequests(network, url);
-    console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, read-only native project replay and offline export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
+    console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, read-only native project replay, offline crop and export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
   } finally {
     setServing(true);
     await context.close();
