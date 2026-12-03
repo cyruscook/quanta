@@ -1,6 +1,25 @@
+import type { ViewingOptions, ZoomDirection, ZoomView } from "./PreviewZoom";
+import type { ComparisonActions, ComparisonView } from "./ComparisonControls";
+import type { ReviewActions, ReviewView, SummaryView } from "./review-session";
 import { createStore } from "solid-js/store";
 
 export interface ViewerActions {
+  dispose: () => void;
+  viewPhoto: {
+    zoom: (fullscreen: boolean, direction: ZoomDirection) => void;
+    setProof: (proof: string) => void;
+    togglePixelInspection: () => void;
+    closeFullscreen: () => void;
+  };
+  rail: {
+    setFullTree: (fullTree: boolean) => void;
+    goUp: () => void;
+    roots: () => void;
+    selectParent: () => void;
+    toggle: () => void;
+  };
+  review: ReviewActions;
+  comparison: ComparisonActions;
   openFolder: () => void;
   createProject: () => void;
   openArchive: () => void;
@@ -36,6 +55,17 @@ interface RevisionParent {
   name: string;
   prefix: string;
   hasParent: boolean;
+}
+
+function initialZoom(): ZoomView {
+  return {
+    canZoomOut: false,
+    canZoomIn: false,
+    canFit: false,
+    isFit: false,
+    level: "—",
+    visible: true,
+  };
 }
 
 export function createViewerView() {
@@ -97,6 +127,46 @@ export function createViewerView() {
       label: "",
       commit: "",
     },
+    zoom: { preview: initialZoom(), fullscreen: initialZoom() },
+    viewing: {
+      surround: "neutral",
+      alpha: "neutral",
+      alphaColor: "#777777",
+    } satisfies ViewingOptions,
+    comparison: {
+      a: { role: "Baseline", label: "", prefix: "" },
+      b: { role: "Candidate", label: "", prefix: "" },
+      mode: "b",
+      parent: { enabled: false, selected: false },
+      saved: { enabled: false, selected: false },
+      baseline: "",
+      alternatives: [],
+    } as ComparisonView,
+    feedback: {
+      title: "",
+      itemTitle: "",
+      position: "",
+      index: 0,
+      items: [],
+      submitted: false,
+      saving: false,
+      status: "",
+      comment: "",
+      recordedComment: "",
+      draftStatus: "",
+      error: "",
+      invalid: false,
+      canSubmit: false,
+    } as ReviewView,
+    summary: {
+      entries: [],
+      title: "Submit feedback",
+      description: "",
+      submitted: false,
+      saving: false,
+      submitLabel: "Submit feedback",
+      error: "",
+    } as SummaryView,
     toast: "",
   });
 }

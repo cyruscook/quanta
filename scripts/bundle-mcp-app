@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+(cd viewer && node_modules/.bin/vp build --config mcp/vite.config.ts)
+bundle=viewer/mcp/generated/review-app.js
+if [[ ${1:-} == --check ]]; then
+  if ! cmp -s "$bundle" target/mcp-app/review-app.js; then
+    echo 'The embedded MCP app is stale. Run scripts/bundle-mcp-app and commit the bundle.' >&2
+    exit 1
+  fi
+else
+  mkdir -p "$(dirname "$bundle")"
+  cp target/mcp-app/review-app.js "$bundle"
+fi

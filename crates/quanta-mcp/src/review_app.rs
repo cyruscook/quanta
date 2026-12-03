@@ -152,20 +152,10 @@ fn bundled_html() -> &'static str {
     const WORDMARK: &[u8] = include_bytes!("../../../viewer/site/assets/Quanta-Wordmark.svg");
     const WORDMARK_DARK: &[u8] =
         include_bytes!("../../../viewer/site/assets/Quanta-Wordmark-Dark.svg");
-    const BRIDGE: &str = include_str!("../../../viewer/mcp/bridge.js");
-    const MODEL: &str = include_str!("../../../viewer/mcp/review-model.js");
-    const PROJECT: &str = include_str!("../../../viewer/mcp/project.js");
-    const APP: &str = include_str!("../../../viewer/mcp/app.js");
+    const APP: &str = include_str!("../../../viewer/mcp/generated/review-app.js");
     static BUNDLE: OnceLock<String> = OnceLock::new();
     BUNDLE.get_or_init(|| {
         // Inline assets for hosts that load the app as an isolated HTML resource.
-        let app = APP
-            .lines()
-            .filter(|line| {
-                !(line.starts_with("import ") && line.ends_with("from \"./review-model.js\";"))
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
         let style = STYLE
             .replace(
                 "../site/assets/Quanta-Wordmark.svg",
@@ -192,16 +182,8 @@ fn bundled_html() -> &'static str {
             ),
         )
         .replace(
-            "<script src=\"./project.js\"></script>",
-            &format!("<script>\n{PROJECT}\n</script>"),
-        )
-        .replace(
-            "<script src=\"./bridge.js\"></script>",
-            &format!("<script>\n{BRIDGE}\n</script>"),
-        )
-        .replace(
-            "<script type=\"module\" src=\"./app.js\"></script>",
-            &format!("<script type=\"module\">\n{MODEL}\n{app}\n</script>"),
+            "<script type=\"module\" src=\"./main.tsx\"></script>",
+            &format!("<script type=\"module\">\n{APP}\n</script>"),
         )
     })
 }

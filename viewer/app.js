@@ -1,7 +1,7 @@
 import { ProjectStorage } from "./storage.js";
 import { RenderClient, drawFrame } from "./render-client.js";
 import { readReviewLink } from "./review-link.js";
-import { createReviewSession } from "./review-session.js";
+import { createReviewSession } from "./review-session";
 import { createAuthoring, downloadFile } from "./author.js";
 import { installModelFiles, installModelPack, modelPackStatus, modelRegistry } from "./model-packs.js";
 import { projectFolderName } from "./project-archive.js";
@@ -11,6 +11,7 @@ import {
 
 /** @param {import("./view-state").SetViewerView} setView */
 export function startViewer(setView) {
+  const listeners = new AbortController();
   const byId = (id) => document.getElementById(id);
   const storage = new ProjectStorage();
   const renderer = new RenderClient();
@@ -80,7 +81,7 @@ export function startViewer(setView) {
   let installedGrade = false;
   let gradeDownload;
   const author = createAuthoring({ storage, renderer, enabled: () => !state.reviewLink && !state.reviewLinkError });
-  Object.defineProperty(window, "quanta", { value: Object.freeze({ connect: author.connect,
+  Object.defineProperty(window, "quanta", { configurable: true, value: Object.freeze({ connect: author.connect,
     project: () => !state.reviewLink && !state.reviewLinkError ? storage.project?.manifest.project_id ?? null : null,
     models: Object.freeze({ install: installPack, status: modelPackStatus }),
   }) });
@@ -96,6 +97,7 @@ export function startViewer(setView) {
   let watchedThumbs;
   const reviewSession = createReviewSession({
     storage,
+    setView,
     describeItem: ({ candidate_revision: id }, { manifest: { revisions } }) => revisionSummary(revisions[id], revisions),
     showItem: (item) => {
       setReviewItem(item);
@@ -632,15 +634,13 @@ export function startViewer(setView) {
     byId(labelId).title = label;
   }
 
-  function renderRevisionReference(side, role, revision) {
-    const label = revision?.label?.trim() ?? "";
-    const reference = revision ? prefix(revision.id) : "—";
-    writeRevisionCaption(`name-${side}`, role, label);
-    write(`id-${side}`, reference);
-    byId(`id-${side}`).title = revision?.id ?? "";
-    byId(`view-${side}`).setAttribute("aria-label", [
-      side.toUpperCase(), role, label, revision ? `revision ${reference}` : "",
-    ].filter(Boolean).join(", "));
+  function revisionReference(role, revision) {
+    return {
+      role,
+      label: revision?.label?.trim() ?? "",
+      prefix: revision ? prefix(revision.id) : "—",
+      id: revision?.id,
+    };
   }
 
   function renderReviewControls() {
@@ -652,33 +652,17 @@ export function startViewer(setView) {
     const isParent = Boolean(baseline && baseline.id === selected.parent);
     const isSaved = baseline?.id === head;
     const baselineText = [isParent ? "Parent" : "", isSaved ? "Saved" : ""].filter(Boolean).join(" / ");
-    renderRevisionReference("a", state.review ? "Compared against" : baselineText || (baseline ? "Baseline" : "No baseline"), baseline);
-    renderRevisionReference("b", state.review ? "Revision" : selected.id === head ? "Selected · Saved" : "Selected", selected);
-    byId("view-a").disabled = !baseline;
-    byId("copy-a").disabled = !baseline;
     if (!baseline) state.sideBySide = false;
-    byId("side-by-side").disabled = !baseline;
-    pressed("side-by-side", state.sideBySide);
-    pressed("view-a", !state.sideBySide && state.side === "a");
-    pressed("view-b", !state.sideBySide && state.side === "b");
-    pressed("review-view-pair", state.sideBySide);
-    pressed("review-view-baseline", !state.sideBySide && state.side === "a");
-    pressed("review-view-candidate", !state.sideBySide && state.side === "b");
-    if (state.review) return;
-    byId("compare-parent").disabled = !selected.parent;
-    byId("compare-saved").disabled = selected.id === head;
-    pressed("compare-parent", isParent);
-    pressed("compare-saved", isSaved);
-
-    const other = byId("baseline");
-    const options = [new Option("Other baseline…", "")];
-    for (const { id } of state.tree.order) {
-      if (id !== selected.id) options.push(new Option(`${prefix(id)} · ${revisionSummary(revisions[id], revisions)}`, id));
-    }
-    other.replaceChildren(...options);
-    other.options[0].disabled = true;
-    other.value = state.baseline && !isParent && !isSaved ? state.baseline : "";
-    other.disabled = options.length <= 1;
+    setView("comparison", {
+      a: revisionReference(state.review ? "Compared against" : baselineText || (baseline ? "Baseline" : "No baseline"), baseline),
+      b: revisionReference(state.review ? "Revision" : selected.id === head ? "Selected · Saved" : "Selected", selected),
+      mode: state.sideBySide ? "pair" : state.side,
+      parent: { enabled: Boolean(selected.parent), selected: isParent },
+      saved: { enabled: selected.id !== head, selected: isSaved },
+      baseline: state.baseline && !isParent && !isSaved ? state.baseline : "",
+      alternatives: state.review ? [] : state.tree.order.filter(({ id }) => id !== selected.id)
+        .map(({ id }) => ({ id, label: `${prefix(id)} · ${revisionSummary(revisions[id], revisions)}` })),
+    });
   }
 
   function clearPair() {
@@ -902,18 +886,18 @@ export function startViewer(setView) {
   }
 
   function renderZoomControls() {
-    show("fullscreen-preview-zoom", pixelArea.hidden);
     for (const fullscreen of [false, true]) {
-      const prefix = fullscreen ? "fullscreen-" : "";
       const scales = activeZoomPhotos(fullscreen).map((element) => previewZoom.get(element).scale);
       const scale = scales[0];
-      const fit = scales.length > 0 && scales.every((value) => value === 1);
-      byId(`${prefix}zoom-out`).toggleAttribute("disabled", !scales.some((value) => value > 1));
-      byId(`${prefix}zoom-in`).toggleAttribute("disabled", !scales.some((value) => value < maxZoom));
-      byId(`${prefix}zoom-fit`).toggleAttribute("disabled", !scales.length);
-      pressed(`${prefix}zoom-fit`, fit);
-      write(`${prefix}zoom-level`, scale === undefined ? "—"
-        : scales.every((value) => value === scale) ? `${Number(scale.toFixed(2))}×` : "Mixed");
+      setView("zoom", fullscreen ? "fullscreen" : "preview", {
+        visible: !fullscreen || pixelArea.hidden,
+        canZoomOut: scales.some((value) => value > 1),
+        canZoomIn: scales.some((value) => value < maxZoom),
+        canFit: scales.length > 0,
+        isFit: scales.length > 0 && scales.every((value) => value === 1),
+        level: scale === undefined ? "—"
+          : scales.every((value) => value === scale) ? `${Number(scale.toFixed(2))}×` : "Mixed",
+      });
     }
   }
 
@@ -1883,58 +1867,18 @@ export function startViewer(setView) {
     event.currentTarget.value = "";
     if (files.length) void fileAction(() => storage.importSnapshot(files));
   });
-  byId("all-revisions").addEventListener("click", () => {
-    if (state.fullTree) return;
-    state.fullTree = true;
+  function setFullTree(fullTree) {
+    if (state.fullTree === fullTree) return;
+    state.fullTree = fullTree;
     buildRail(true);
     revisionButton(state.selected)?.scrollIntoView({ block: "nearest" });
-  });
-  byId("revision-level").addEventListener("click", () => {
-    if (!state.fullTree) return;
-    state.fullTree = false;
-    buildRail(true);
-    revisionButton(state.selected)?.scrollIntoView({ block: "nearest" });
-  });
-  byId("revision-up").addEventListener("click", goUpLevel);
-  byId("revision-roots").addEventListener("click", () => browseLevel(null));
-  byId("revision-level-parent").addEventListener("click", () => selectRevision(state.railParent));
-  byId("view-a").addEventListener("click", () => switchSide("a"));
-  byId("view-b").addEventListener("click", () => switchSide("b"));
-  byId("side-by-side").addEventListener("click", toggleComparison);
-  byId("review-view-pair").addEventListener("click", () => { if (!state.sideBySide) toggleComparison(); });
-  byId("review-view-baseline").addEventListener("click", () => switchSide("a"));
-  byId("review-view-candidate").addEventListener("click", () => switchSide("b"));
-  byId("review-fullscreen").addEventListener("click", openFullscreen);
-  byId("copy-a").addEventListener("click", () => copyRevision(state.baseline));
-  byId("copy-b").addEventListener("click", () => copyRevision(state.selected));
-  byId("compare-parent").addEventListener("click", () => chooseBaseline(availableRevisions()[state.selected].parent));
-  byId("compare-saved").addEventListener("click", () => chooseBaseline(state.project.manifest.head));
-  byId("baseline").addEventListener("change", (event) => chooseBaseline(event.currentTarget.value));
-  byId("surround").addEventListener("change", ({ currentTarget }) => {
-    byId("viewport").dataset.surround = currentTarget.value;
-    byId("fullscreen-viewport").dataset.surround = currentTarget.value;
-  });
-  byId("print-proof").addEventListener("change", ({currentTarget}) => {
-    state.proof = currentTarget.value || undefined;
+  }
+  function setProof(proof) {
+    state.proof = proof || undefined;
     clearPair();
     closePixelInspection();
     requestPair();
-  });
-  const alphaMode = byId("alpha");
-  const alphaColor = byId("alpha-color");
-  const updateAlphaBackground = () => {
-    alphaColor.hidden = alphaMode.value !== "custom";
-    for (const element of [photo, comparisonPanes.a.photo, comparisonPanes.b.photo, fullscreenPane.photo]) {
-      element.dataset.alpha = alphaMode.value;
-      element.style.setProperty("--custom-alpha-background", alphaColor.value);
-    }
-  };
-  alphaMode.addEventListener("change", updateAlphaBackground);
-  alphaColor.addEventListener("input", updateAlphaBackground);
-  updateAlphaBackground();
-  byId("fullscreen-view").addEventListener("click", openFullscreen);
-  byId("actual-pixels").addEventListener("click", togglePixelInspection);
-  byId("exit-fullscreen").addEventListener("click", closeFullscreen);
+  }
   fullscreenDialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     closeFullscreen();
@@ -1946,11 +1890,7 @@ export function startViewer(setView) {
     } else if (nativeFullscreen) {
       finishFullscreen();
     }
-  });
-  byId("toggle-history").addEventListener("click", () => {
-    state.railOpen = !state.railOpen;
-    renderPanels();
-  });
+  }, { signal: listeners.signal });
   byId("export-dialog").addEventListener("close", () => {
     if (!byId("export-dialog").open) closeExport();
   });
@@ -2001,12 +1941,12 @@ export function startViewer(setView) {
       return;
     }
     event.preventDefault();
-  });
+  }, { signal: listeners.signal });
 
   compact.addEventListener("change", ({ matches }) => {
     if (matches) state.railOpen = false;
     renderPanels();
-  });
+  }, { signal: listeners.signal });
   const previewResize = new ResizeObserver(layoutChanged);
   for (const { area, photo: image } of previewPanes) {
     previewResize.observe(area);
@@ -2019,19 +1959,14 @@ export function startViewer(setView) {
       event.preventDefault();
     });
   }
-  for (const fullscreen of [false, true]) {
-    const prefix = fullscreen ? "fullscreen-" : "";
-    for (const direction of ["out", "fit", "in"]) {
-      byId(`${prefix}zoom-${direction}`).addEventListener("click", () => stepPreviewZoom(fullscreen, direction));
-    }
-  }
   enablePhotoDrag(pixelArea, (dx, dy) => pixelArea.scrollBy(-dx, -dy),
     (event) => event.pointerType !== "touch" && event.target instanceof HTMLImageElement);
-  new ResizeObserver(updatePixelPan).observe(pixelArea);
+  const pixelResize = new ResizeObserver(updatePixelPan);
+  pixelResize.observe(pixelArea);
   renderZoomControls();
-  storage.watch(useProject);
+  const stopWatching = storage.watch(useProject);
   renderPanels();
-  window.addEventListener("hashchange", syncReviewLink);
+  window.addEventListener("hashchange", syncReviewLink, { signal: listeners.signal });
   syncReviewLink();
   modelRegistry().then(({ packs }) => {
     modelPacksAvailable = packs.length > 0;
@@ -2059,6 +1994,52 @@ export function startViewer(setView) {
   }
 
   return {
+    dispose() {
+      listeners.abort();
+      stopWatching();
+      previewResize.disconnect();
+      pixelResize.disconnect();
+      watchedThumbs?.disconnect();
+      clearTimeout(resizeTimer);
+      clearTimeout(toastTimer);
+      railGeneration?.abort();
+      state.pair?.controller.abort();
+      state.fullscreenPreview?.controller.abort();
+      pixelInspection?.controller.abort();
+      selectionSession?.controller.abort();
+      gradeSession?.controller.abort();
+      folderExport?.abort();
+      closeExport();
+      renderer.dispose();
+      delete window.quanta;
+    },
+    rail: {
+      setFullTree,
+      goUp: goUpLevel,
+      roots: () => browseLevel(null),
+      selectParent: () => selectRevision(state.railParent),
+      toggle: () => {
+        state.railOpen = !state.railOpen;
+        renderPanels();
+      },
+    },
+    viewPhoto: {
+      zoom: stepPreviewZoom,
+      setProof,
+      togglePixelInspection,
+      closeFullscreen,
+    },
+    review: reviewSession.actions,
+    comparison: {
+      selectSide: switchSide,
+      copySide: (side) => copyRevision(side === "a" ? state.baseline : state.selected),
+      togglePair: toggleComparison,
+      showPair: () => { if (!state.sideBySide) toggleComparison(); },
+      compareParent: () => chooseBaseline(availableRevisions()[state.selected].parent),
+      compareSaved: () => chooseBaseline(state.project.manifest.head),
+      compareRevision: chooseBaseline,
+      openFullscreen,
+    },
     createProject: () => byId("new-project-input").click(),
     openArchive: () => byId("archive-input").click(),
     chooseModel: () => byId("model-input").click(),

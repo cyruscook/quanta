@@ -1,5 +1,5 @@
-import { MAX_COMMENT_BYTES, commentByteLength } from './mcp/review-model.js';
-export { MAX_COMMENT_BYTES } from './mcp/review-model.js';
+import { MAX_COMMENT_BYTES, commentByteLength } from './review/feedback.ts';
+export { MAX_COMMENT_BYTES } from './review/feedback.ts';
 
 const MANIFEST = 'manifest.json';
 const READ = { mode: 'read' };

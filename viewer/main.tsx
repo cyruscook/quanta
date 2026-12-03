@@ -1,4 +1,4 @@
-import { onMount } from "solid-js";
+import { onCleanup, onMount } from "solid-js";
 import { render } from "solid-js/web";
 import { Dialogs } from "./Dialogs";
 import { PhotoReview } from "./PhotoReview";
@@ -12,7 +12,10 @@ import "./styles.css";
 function Viewer() {
   const [view, setView] = createViewerView();
   let actions: ViewerActions;
-  onMount(() => { actions = startViewer(setView); });
+  onMount(() => {
+    actions = startViewer(setView);
+    onCleanup(actions.dispose);
+  });
 
   return (
     <>
@@ -27,12 +30,38 @@ function Viewer() {
         }}
       >
         <RevisionHistory panels={view.panels} rail={view.rail} actions={() => actions} />
-        <PhotoReview panels={view.panels} build={view.build} authoring={view.authoring} />
-        <ReviewFeedback panels={view.panels} />
+        <PhotoReview
+          panels={view.panels}
+          build={view.build}
+          authoring={view.authoring}
+          feedback={view.feedback}
+          comparison={view.comparison}
+          zoom={view.zoom}
+          viewing={view.viewing}
+          setViewing={(options) => setView("viewing", options)}
+          viewPhoto={() => actions.viewPhoto}
+          actions={() => actions.comparison}
+          toggleHistory={() => actions.rail.toggle()}
+        />
+        <ReviewFeedback
+          active={view.panels.reviewing}
+          review={view.feedback}
+          actions={() => actions.review}
+        />
       </main>
-      <Dialogs />
-      <span id="preview-pan-help" hidden>Use the arrow keys to pan the zoomed photograph.</span>
-      <div id="toast" class="toast" role="status" aria-live="polite" hidden={!view.toast}>{view.toast}</div>
+      <Dialogs
+        summary={view.summary}
+        reviewActions={() => actions.review}
+        zoom={view.zoom.fullscreen}
+        viewing={view.viewing}
+        viewPhoto={() => actions.viewPhoto}
+      />
+      <span id="preview-pan-help" hidden>
+        Use the arrow keys to pan the zoomed photograph.
+      </span>
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden={!view.toast}>
+        {view.toast}
+      </div>
     </>
   );
 }

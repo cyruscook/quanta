@@ -11,6 +11,7 @@
     "build": "../scripts/build-viewer",
     "bundle": "vp build",
     "preview": "vp preview",
+    "check": "vp check --deny-warnings *.ts *.tsx mcp/*.ts mcp/*.tsx review/*.ts review/*.tsx site/*.tsx",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

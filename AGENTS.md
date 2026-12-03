@@ -42,6 +42,10 @@ jq -n --arg document "$doc" --arg revision "$candidate" --arg prior "$head" \
 
 Start `target/debug/quanta-mcp` as a stdio MCP server. Discover tools with `tools/list`. For example, `quanta_apply` accepts the JSON body used by `quanta apply --json -`. Paths refer to the server's filesystem. To inspect supported operations, input interpretation, model availability, revisions and export formats, call `describe` with the document path. Include an operation name to retrieve its parameter schema.
 
+Run `npm ci --prefix viewer` and `npm --prefix viewer run check` to check the frontend. Run
+`scripts/build-viewer` to build the site. After changing the embedded MCP app, run
+`scripts/bundle-mcp-app` and commit its generated bundle so Rust can build without Node.js.
+
 ## Qualify a release
 
 Support the current major release. Quanta provides no backward compatibility or migration tooling for earlier major releases.

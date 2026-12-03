@@ -22,8 +22,10 @@ jobs:
           cache-dependency-path: viewer/package-lock.json
       - name: Install the frontend toolchain
         run: npm ci --prefix viewer
-      - name: Type-check the viewer source
-        run: npm --prefix viewer run typecheck
+      - name: Check frontend formatting, lint, and types
+        run: npm --prefix viewer run check
+      - name: Verify the embedded MCP app bundle
+        run: scripts/bundle-mcp-app --check
       - name: Install the pinned WebAssembly tools
         run: |
           rustup target add wasm32-unknown-unknown
