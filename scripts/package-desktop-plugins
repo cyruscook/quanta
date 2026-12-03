@@ -80,15 +80,16 @@ def main():
 
     with bundle("claude", "mcpb") as archive:
         write_payload(archive)
-        launcher = "server/launch.cjs"
-        archive.write(templates / "claude/launch.cjs", launcher)
+        launcher = "server/launch.sh"
+        archive.write(templates / "claude/launch.sh", launcher)
         manifest = load_manifest("claude/manifest.json")
         manifest["long_description"] = f"This build runs on {system}."
         manifest["compatibility"] = {"platforms": [os_name]}
+        # The system shell keeps the native server off Claude's built-in Node transport.
         manifest["server"] = {
-            "type": "node",
+            "type": "binary",
             "entry_point": launcher,
-            "mcp_config": {"command": "node", "args": [f"${{__dirname}}/{launcher}", library]},
+            "mcp_config": {"command": "/bin/sh", "args": [f"${{__dirname}}/{launcher}", library]},
         }
         write_json(archive, "manifest.json", manifest)
 

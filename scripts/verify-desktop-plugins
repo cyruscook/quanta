@@ -62,15 +62,26 @@ def main():
         verify_payload(claude)
         manifest = json.loads((claude / "manifest.json").read_text())
         assert manifest["name"] == "quanta" and manifest["version"] == args.version
-        assert manifest["manifest_version"] == "0.3" and manifest["server"]["type"] == "node"
+        assert manifest["manifest_version"] == "0.3" and manifest["server"]["type"] == "binary"
         assert manifest["compatibility"]["platforms"] == [
             "darwin" if args.platform == "macos-arm64" else "linux"
         ]
-        assert (claude / manifest["server"]["entry_point"]).is_file()
+        entry = manifest["server"]["entry_point"]
+        library = (
+            "libonnxruntime.1.23.2.dylib" if args.platform == "macos-arm64"
+            else "libonnxruntime.so.1.23.2"
+        )
+        assert manifest["server"]["mcp_config"] == {
+            "command": "/bin/sh", "args": [f"${{__dirname}}/{entry}", library],
+        }
+        compare(args.source / "packaging/desktop-plugins/claude/launch.sh", claude / entry)
         assert (claude / manifest["icon"]).is_file()
         # Rehearse clients that extract the archive with owner read/write permissions.
-        (claude / "server/quanta-mcp").chmod(0o600)
+        (claude / entry).chmod(0o600)
+        server = claude / "server/quanta-mcp"
+        server.chmod(0o600)
         smoke(claude)
+        assert os.access(server, os.X_OK)
 
         if args.platform == "macos-arm64":
             chatgpt = work / "ChatGPT Work" / "quanta"
