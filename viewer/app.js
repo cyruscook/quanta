@@ -9,11 +9,14 @@ import {
   revisionLineage, revisionPrefixes, revisionSummary, sameGeometry,
 } from "./review.js";
 
-/** @param {import("./view-state").SetViewerView} setView */
-export function startViewer(setView) {
+/**
+ * @param {import("./view-state").SetViewerView} setView
+ * @param {Pick<IDBFactory, "open"> | undefined} indexedDB
+ */
+export function startViewer(setView, indexedDB = globalThis.indexedDB) {
   const listeners = new AbortController();
   const byId = (id) => document.getElementById(id);
-  const storage = new ProjectStorage();
+  const storage = new ProjectStorage({ indexedDB });
   const renderer = new RenderClient();
   const compact = matchMedia("(max-width: 760px)");
   const photo = byId("photo");

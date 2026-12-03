@@ -1,11 +1,14 @@
+import type { JSX } from "solid-js";
 import type { ViewerActions, ViewerView } from "./view-state";
 
 export function ProjectEntry({
   view,
   actions,
+  identityControls,
 }: {
   view: ViewerView;
   actions: () => ViewerActions;
+  identityControls?: JSX.Element;
 }) {
   let projectTools!: HTMLDialogElement;
   function chooseTool(action: () => void) {
@@ -31,6 +34,7 @@ export function ProjectEntry({
           {view.project.update}
         </div>
         <div class="top-actions">
+          {identityControls}
           <button
             id="leave-review"
             onClick={() => actions().leaveReview()}

@@ -4,7 +4,7 @@ Quanta's free command-line program edits, compares, saves and exports photos fro
 
 ## Install
 
-Download the matching standalone CLI archive for Linux x86-64 or macOS arm64 and its `.sha256` file from the releases page. Verify it with `shasum -a 256 -c ARCHIVE.tar.gz.sha256`, extract it, and put the `quanta` executable on your PATH. Keep the corresponding sources and notices from the archive. The Homebrew tap also offers Quanta. [Releases](https://github.com/cyruscook/quanta/releases) · [Homebrew tap](https://github.com/cyruscook/homebrew-tap)
+Download the matching standalone CLI archive for Linux x86-64 or macOS arm64 and its `.sha256` file from the releases page. Verify it with `shasum -a 256 -c ARCHIVE.tar.gz.sha256`, extract it, and put the `quanta` executable on your PATH. Keep the corresponding sources and notices from the archive. For Homebrew, use `brew install cyruscook/tap/quanta-cli` once the tap includes this release. [Releases](https://github.com/cyruscook/quanta/releases) · [Homebrew tap](https://github.com/cyruscook/homebrew-tap)
 
 Copy the accompanying `skills/quanta` folder to a compatible agent's skills directory for workflow examples. Check the running binary with `quanta --version` and get the complete JSON contracts with `quanta --schemas`.
 

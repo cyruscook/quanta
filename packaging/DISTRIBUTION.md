@@ -55,7 +55,7 @@ The standalone clean-install check uses an EXIF-oriented JPEG to create two cand
 
 The release gate runs cargo-audit against the locked dependency graph, records the advisory database revision, and fails on known vulnerabilities. The Quanta 6 audit reports two informational warnings. Chrono 0.4.45, a dependency of rawler 0.8.0, is unmaintained. SHA-2 0.11.2, a dependency of rmcp 3.12.0, is yanked. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
 
-Once the release is public, update Homebrew using the verified archive URLs and their published SHA-256 sidecars. Install the standalone CLI archive and run the local workflow in the formula test. Keep the prior MCP-capable version available during the hosted cutover. Continue qualifying legacy desktop packages until the hosted service passes live parity and both real host gates. [Homebrew tap](https://github.com/cyruscook/homebrew-tap)
+Once the release is public, update Homebrew using the verified archive URLs and their published SHA-256 sidecars. The `quanta-cli` formula installs the standalone CLI and tests its local workflow. Update the existing `quanta` formula from the legacy archives during the hosted cutover. Continue qualifying legacy desktop packages until the hosted service passes live parity and both real host gates. [Homebrew tap](https://github.com/cyruscook/homebrew-tap)
 
 ## Offline adaptive grade pack
 

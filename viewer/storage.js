@@ -740,6 +740,8 @@ export class ProjectStorage {
   #pickDirectory;
   #indexedDB;
 
+  /** @param {{ pollInterval?: number, pickDirectory?: typeof globalThis.showDirectoryPicker,
+   * indexedDB?: Pick<IDBFactory, "open"> }} [options] */
   constructor({ pollInterval = 3000, pickDirectory = globalThis.showDirectoryPicker?.bind(globalThis),
     indexedDB = globalThis.indexedDB } = {}) {
     this.#pollInterval = pollInterval;

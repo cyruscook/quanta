@@ -68,6 +68,7 @@ def main():
             assert width < height and pixels, "expected the EXIF-oriented portrait"
             return receipt["digest"]
 
+        frame = cli(project, "render", revision=warm, long_edge=160)
         digest = export(project, "original.png")
         review = cli(project, "review-create", items=[{
             "baseline_revision": base, "candidate_revision": warm,
@@ -80,7 +81,11 @@ def main():
             environment["QUANTA_TEST_CLOCK_OFFSET"] = "90000"
         verified = cli(snapshot, "verify")
         assert verified["source_verified"] and verified["revisions"] == 3, verified
-        assert cli(snapshot, "open")["head"] == warm
+        reopened = cli(snapshot, "open")
+        assert reopened["head"] == warm and verified["project_id"] == manifest["project_id"]
+        replay = cli(snapshot, "render", revision=warm, long_edge=160)
+        assert replay["frame"] == frame["frame"]
+        assert replay["pixel_digest"] == frame["pixel_digest"]
         compare(snapshot)
         later_review = cli(snapshot, "review-create", items=[{
             "baseline_revision": base, "candidate_revision": neutral,
@@ -89,6 +94,15 @@ def main():
             elapsed = later_review["review"]["created_at_ms"] - review["review"]["created_at_ms"]
             assert elapsed >= 25 * 60 * 60 * 1000, elapsed
         assert export(snapshot, "restored.png") == digest
+        refinement = cli(snapshot, "apply", base_revision=warm, edits=[{
+            "action": "set", "node_id": "exposure", "params": {"ev": 0.2},
+        }])["revision"]["id"]
+        cli(snapshot, "compare", revision=warm, other_revision=refinement, mode="aligned", long_edge=160)
+        cli(snapshot, "save", revision=refinement, expected_head=warm)
+        final_snapshot = work / "retained.quanta"
+        cli(snapshot, "backup", destination=str(final_snapshot))
+        assert cli(final_snapshot, "verify")["revisions"] == 4
+        assert cli(final_snapshot, "open")["head"] == refinement
         print(f"Installed local CLI saved, verified and reopened a format-3 project. PNG SHA-256 {digest}")
 
 
