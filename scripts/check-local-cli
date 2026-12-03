@@ -18,17 +18,22 @@ def main():
     parser.add_argument("--offline-runner", nargs=argparse.REMAINDER, default=[])
     args = parser.parse_args()
     fixture = args.source.resolve() / "tests/fixtures/orientation/portrait-6.jpg"
-    binary = [*args.offline_runner, str(args.binary.resolve())]
+    binary = str(args.binary.resolve())
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         # Prevent access to pre-existing Quanta config, credentials and packs.
-        keep = ("PATH", "DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "QUANTA_TEST_NETWORK_LOG")
+        keep = ("PATH", "QUANTA_TEST_NETWORK_LOG")
         environment = {key: os.environ[key] for key in keep if key in os.environ}
         environment.update(HOME=temp, XDG_CONFIG_HOME=temp, XDG_CACHE_HOME=temp,
                            QUANTA_DISABLE_INFERENCE="1")
 
         def cli(document, command, **request):
-            return call_cli(binary, document, command, env=environment, **request)
+            argv = [binary]
+            if args.offline_runner:
+                # Put the test environment inside the namespace. Sudo may clear its caller's environment.
+                assignments = [f"{key}={value}" for key, value in environment.items()]
+                argv = [*args.offline_runner, *assignments, binary]
+            return call_cli(argv, document, command, env=environment, **request)
 
         original = work / "original.jpg"
         shutil.copyfile(fixture, original)

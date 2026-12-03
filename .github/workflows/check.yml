@@ -155,6 +155,7 @@ jobs:
   cli-assets:
     needs: source-assets
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
@@ -187,6 +188,7 @@ jobs:
   cli-clean-install:
     needs: cli-assets
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
