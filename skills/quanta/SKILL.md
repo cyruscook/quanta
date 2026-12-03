@@ -11,7 +11,7 @@ Use `quanta --schemas` for request and response fields. Once a document is open,
 
 ## Edit a local project in the Viewer
 
-For browser-only work, use the version 3 `window.quanta.connect()` command port. Attach the original as a local `File` when creating a project. For a native project with an embedded original, open its folder and choose **Make editable copy**. Use the browser project ID for `document` in later requests. Run `render`, `segment` with `cpu-point-v2`, `apply` and `save`; compare candidate revisions in the Viewer before committing the head. Use **Export project** to transfer the `.quanta` directory to a native CLI or MCP session. [Browser command examples](../../viewer/AGENT.md)
+For browser-only work, use the version 3 `window.quanta.connect()` command port. Attach the original as a local `File` when creating a project. Use native Quanta to edit a project opened from a folder or project archive. Use the browser project ID for `document` in later requests. Run `render`, `segment` with `cpu-point-v2`, `apply` and `save`; compare candidate revisions in the Viewer before committing the head. Use **Export project** to transfer the `.quanta` directory to a native CLI or MCP session. [Browser command examples](../../viewer/AGENT.md)
 
 The Viewer accepts JPEG, still PNG, supported TIFF and original CR2 or DNG files in verified camera modes. Check the Viewer’s 128 MiB and 24 megapixel source limits and its render budget before attempting an export. Use native Quanta to develop and export a supported RAF, and include a native preview when sharing the revision for browser review. [Source modes and limits](../../docs/compatibility.md)
 

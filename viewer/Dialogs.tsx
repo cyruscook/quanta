@@ -47,18 +47,13 @@ export function Dialogs() {
           <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Select a revision in the current view</dd></div>
           <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Go up a level or browse children from a revision row</dd></div>
           <div><dt><kbd>A</kbd> <kbd>B</kbd> <kbd>Space</kbd></dt><dd>View either side or switch between them</dd></div>
-          <div><dt><kbd>F</kbd> <kbd>Esc</kbd></dt><dd>Enter or exit clean view</dd></div>
-          <div><dt><kbd>M</kbd></dt><dd>Open Masks or hide the visible mask</dd></div>
         </dl>
         <h3>Zoom and pan</h3>
         <p>Use the zoom buttons or scroll over a preview to magnify it. The zoom readout is relative to Fit. Drag a zoomed photograph to pan, or focus it and use the arrow keys.</p>
         <h3>Color viewing</h3>
         <p>For critical color work, use a calibrated, profiled display. Keep room lighting stable, avoid glare and turn off screen tinting while judging color.</p>
         <h3>Snapshot import</h3>
-        <p>Open a copied <code>.quanta</code> folder or a project archive exported by the viewer. Make an editable copy to save changes in browser storage.</p>
-        <h3>Remove an object</h3>
-        <p>Choose Remove on a rendered revision to mark the target and optional donors, protection and continuation lines. Add a donor region to assign specific donors to part of the target. Copy the request to your agent, then compare the resulting candidate with its parent.</p>
-        <p>To refine a removal, trace on the parent and give your agent the existing Remove node ID from Changes.</p>
+        <p>Open a copied <code>.quanta</code> folder or a project archive exported by the viewer.</p>
       </dialog>
       <dialog id="copy-dialog" aria-labelledby="copy-heading">
         <header class="dialog-heading"><h2 id="copy-heading">Copy revision ID</h2><form method="dialog"><button type="submit">Close</button></form></header>
@@ -115,7 +110,7 @@ export function Dialogs() {
           <h2 id="selection-heading">Select subject</h2>
           <form method="dialog"><button type="submit">Close</button></form>
         </header>
-        <div class="remove-tools">
+        <div class="dialog-tools">
           <label>Click mode <select id="selection-mode">
             <option value="include">Include</option>
             <option value="exclude">Exclude</option>
@@ -128,7 +123,7 @@ export function Dialogs() {
         </div>
         <p id="selection-instructions">Click to place an include or exclude point. Use the arrow keys and Space to place points with the keyboard.</p>
         <p id="selection-status" role="status"></p>
-        <form id="selection-form" class="remove-actions">
+        <form id="selection-form" class="dialog-actions">
           <label>Exposure (EV) <input id="selection-exposure" type="number" min="-6" max="6" value="0.35" step="any" required /></label>
           <button id="selection-apply" type="submit" class="primary" disabled>Apply masked exposure</button>
         </form>
@@ -138,55 +133,12 @@ export function Dialogs() {
           <h2 id="grade-heading">Suggest grade</h2>
           <form method="dialog"><button type="submit">Close</button></form>
         </header>
-        <form id="grade-form" class="remove-actions">
+        <form id="grade-form" class="dialog-actions">
           <label>Strength <input id="grade-strength" type="number" min="0" max="1" value="0.45" step="any" required /></label>
           <label>Mask <select id="grade-mask"></select></label>
           <button id="grade-submit" class="primary" type="submit">Create candidate</button>
         </form>
         <p id="grade-status" role="status"></p>
-      </dialog>
-      <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-revision">
-        <header class="dialog-heading">
-          <h2 id="remove-heading">Draft a removal</h2>
-          <form method="dialog"><button type="submit">Close</button></form>
-        </header>
-        <p id="remove-revision"></p>
-        <div class="remove-tools">
-          <label id="remove-region-label" hidden>Edit <select id="remove-region" aria-describedby="remove-region-help"></select></label>
-          <button id="remove-add-region" type="button">Add donor region</button>
-          <button id="remove-delete-region" type="button" hidden>Delete region</button>
-          <p id="remove-region-help" hidden>Where region targets overlap, the first region in the list supplies the donors.</p>
-        </div>
-        <div class="remove-tools">
-          <label>Draw <select id="remove-tool" autofocus>
-            <option value="target">Target</option>
-            <option value="sampling">Global donors</option>
-            <option value="protection">Protection</option>
-            <option value="guide">Continuation line</option>
-          </select></label>
-          <p id="remove-tool-help"></p>
-        </div>
-        <div class="remove-stage" id="remove-stage">
-          <div class="photo" id="remove-photo" data-alpha="checkerboard">
-            <canvas id="remove-image" aria-hidden="true"></canvas>
-            <canvas id="remove-overlay" tabindex={0} aria-label="Draw on the photograph" aria-describedby="remove-drawing-help remove-tool-help"></canvas>
-          </div>
-        </div>
-        <p id="remove-drawing-help">Click points or drag to trace, then finish each outline. On the canvas, use the arrow keys to move and Space to add a point.</p>
-        <p id="remove-cursor" class="visually-hidden" role="status"></p>
-        <div class="remove-actions">
-          <button id="remove-finish" type="button">Finish shape</button>
-          <button id="remove-undo" type="button">Undo</button>
-          <button id="remove-clear" type="button">Clear tool</button>
-          <label title="0 disables grain matching. 1 uses full grain matching.">Grain <input id="remove-grain" type="number" min="0" max="1" step="any" value="1" required /></label>
-        </div>
-        <p id="remove-status" role="status"></p>
-        <div class="remove-actions">
-          <button id="copy-remove" class="primary" type="button">Copy agent request</button>
-          <p id="remove-copy-status" role="status"></p>
-        </div>
-        <label class="visually-hidden" for="remove-request">Agent removal request</label>
-        <textarea id="remove-request" rows={6} readonly hidden></textarea>
       </dialog>
     </>
   );

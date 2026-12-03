@@ -631,7 +631,7 @@ function managedFiles(indexedDB, projectId, name) {
 
 async function snapshotEntries(files, record, source) {
   if (record.storage.mode === 'linked') {
-    fail('linked_source', 'Bundle linked originals with quanta backup before importing an editable copy.');
+    fail('linked_source', 'Bundle linked originals with quanta backup before exporting this project.');
   }
   if (!source?.file) throw source?.error ?? new ProjectAccessError('source_unavailable', 'The project original is missing.');
   const entries = new Map([[MANIFEST, new Blob([record.raw])]]);
@@ -1007,20 +1007,6 @@ export class ProjectStorage {
     }
     if (project && this.#project?.key !== project.key) fail('document_changed', 'The editable project is no longer open.');
     return this.#writeManaged(name, root, staged, project?.publication.root ?? null, signal);
-  }
-
-  async makeEditable({ signal } = {}) {
-    const project = this.#project;
-    if (!project || project.mode === 'managed') return project;
-    const staged = await this.portableEntries();
-    signal?.throwIfAborted();
-    if (project !== this.#project) fail('document_changed', 'The project changed while it was being copied.');
-    const id = project.manifest.project_id;
-    const existing = await managedRead(this.#indexedDB, [id, MANIFEST]);
-    if (existing != null && existing !== project.publication.root) {
-      fail('document_changed', 'A different version of this project is already stored in this browser.');
-    }
-    return this.#writeManaged(project.name, project.publication.root, staged, existing ?? null, signal);
   }
 
   async importArchive(name, entries) {

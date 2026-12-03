@@ -2,13 +2,11 @@ import { ProjectStorage } from "./storage.js";
 import { RenderClient, drawFrame } from "./render-client.js";
 import { readReviewLink } from "./review-link.js";
 import { createReviewSession } from "./review-session.js";
-import { createRemoveAuthor } from "./remove-author.js";
 import { createAuthoring, downloadFile } from "./author.js";
 import { installModelFiles, installModelPack, modelPackStatus, modelRegistry } from "./model-packs.js";
 import { projectFolderName } from "./project-archive.js";
 import {
-  maskPixels, operationLabel, recipeChanges, revisionLineage,
-  revisionPrefixes, revisionSummary, sameGeometry,
+  revisionLineage, revisionPrefixes, revisionSummary, sameGeometry,
 } from "./review.js";
 
 /** @param {import("./view-state").SetViewerView} setView */
@@ -16,7 +14,6 @@ export function startViewer(setView) {
   const byId = (id) => document.getElementById(id);
   const storage = new ProjectStorage();
   const renderer = new RenderClient();
-  const removeAuthor = createRemoveAuthor();
   const compact = matchMedia("(max-width: 760px)");
   const photo = byId("photo");
   const photoInner = byId("photo-inner");
@@ -62,17 +59,12 @@ export function startViewer(setView) {
     fullTree: false,
     railParent: null,
     railOpen: false,
-    inspectorOpen: false,
-    clean: false,
-    tab: "changes",
-    mask: null,
     prefixes: new Map(),
     firstSeen: new Map(),
     tree: revisionLineage({}),
     pair: null,
     visible: null,
     visiblePair: null,
-    maskRequest: null,
     longEdge: 1440,
   };
   let resizeTimer;
@@ -211,7 +203,6 @@ export function startViewer(setView) {
     const local = !reviewLink && !reviewLinkError;
     const editable = local && project?.mode === "managed";
     const portable = Boolean(local && project && !project.source.linked && project.source.state === "ready");
-    removeAuthor.checkProject(project);
     if (selectionSession && selectionSession.key !== project?.key) byId("selection-dialog").close();
     if (gradeSession && gradeSession.key !== project?.key) byId("grade-dialog").close();
     if (exportSession) {
@@ -236,7 +227,6 @@ export function startViewer(setView) {
     setView("authoring", {
       canCreate: local,
       canOpenArchive: !reviewLinkError,
-      canMakeEditable: portable && !editable,
       editable,
       canSave: Boolean(selected && selected !== project?.manifest.head),
       canDownload: portable,
@@ -274,8 +264,6 @@ export function startViewer(setView) {
     state.railParent = parentRevision(candidate);
     state.side = "b";
     state.sideBySide = true;
-    state.mask = null;
-    clearMask();
   }
 
   function useProject(project, status) {
@@ -312,7 +300,6 @@ export function startViewer(setView) {
     const reviewChanged = previousReview?.id !== review?.id;
     if (reviewChanged) {
       if (state.fullscreenSide) closeFullscreen();
-      state.clean = false;
       if (!review) {
         state.baseline = parentRevision(state.selected);
         state.sideBySide = false;
@@ -327,7 +314,7 @@ export function startViewer(setView) {
         renderPanels();
         renderReviewControls();
         if (review) reviewSession.render();
-        else if (project) { buildRail(true); renderInspector(); }
+        else if (project) buildRail(true);
         if (linkedItem) fitReviewPair();
         requestPair();
       }
@@ -358,7 +345,6 @@ export function startViewer(setView) {
       state.railParent = parentRevision(state.selected);
       state.baseline = parentRevision(state.selected);
       state.side = "b";
-      state.mask = null;
     } else if (!revisions[state.baseline]) {
       if (state.baseline) state.baseline = revisions[state.selected].parent;
       if (!state.baseline) state.side = "b";
@@ -379,15 +365,11 @@ export function startViewer(setView) {
     } else if (!sameProject) {
       setView("project", "update", "");
     }
-    if (state.mask && !project.manifest.masks?.[state.mask]) state.mask = null;
 
     renderTop();
     renderPanels();
     if (review && (linkedItem || manifestChanged)) reviewSession.render();
-    if (manifestChanged || sourceChanged || reviewChanged || linkedItem) {
-      renderReviewControls();
-      if (!review) renderInspector();
-    }
+    if (manifestChanged || sourceChanged || reviewChanged || linkedItem) renderReviewControls();
     if (!review) {
       if (!sameProject || historyChanged || sourceChanged || reviewChanged) buildRail(!sameProject);
       else if (manifestChanged) updateRail(true);
@@ -611,9 +593,7 @@ export function startViewer(setView) {
       state.baseline = parent;
       state.side = "b";
       setView("authoring", "canSave", id !== state.project.manifest.head);
-      hideMask();
       renderReviewControls();
-      renderInspector();
       requestPair();
     } else if (!state.sideBySide) {
       switchSide("b");
@@ -631,7 +611,6 @@ export function startViewer(setView) {
     if (!state.baseline) state.side = "b";
     if (changed) {
       renderReviewControls();
-      renderInspector();
       requestPair();
     }
   }
@@ -642,7 +621,6 @@ export function startViewer(setView) {
     state.sideBySide = false;
     state.side = side;
     renderReviewControls();
-    renderMaskControls();
     renderVisible();
   }
 
@@ -703,144 +681,11 @@ export function startViewer(setView) {
     other.disabled = options.length <= 1;
   }
 
-  function renderInspector() {
-    const revisions = availableRevisions();
-    const selected = revisions[state.selected];
-    if (!selected) return;
-    const baseline = revisions[state.baseline];
-    setView("changes", {
-      context: baseline
-        ? `Recorded recipe differences · ${prefix(baseline.id)} → ${prefix(selected.id)}`
-        : `Recorded recipe for ${prefix(selected.id)}`,
-      emptyMessage: baseline ? "No recorded recipe differences." : "No recorded operations.",
-      operations: recipeChanges(baseline?.recipe, selected.recipe),
-    });
-    renderMaskControls();
-  }
-
-  function renderMaskControls() {
-    const manifest = state.project?.manifest;
-    if (!manifest) return;
-    const id = state.side === "a" ? state.baseline : state.selected;
-    const revision = manifest.revisions[id];
-    const used = new Map();
-    for (const node of revision?.recipe.operations ?? []) {
-      const references = [[node.mask, node.id]];
-      if (node.type === "remove") {
-        const { sampling_mask, protection_mask, donor_regions } = node.params ?? {};
-        references.push([sampling_mask, `${node.id} donors`], [protection_mask, `${node.id} protection`]);
-        if (Array.isArray(donor_regions)) {
-          donor_regions.forEach((region, index) => {
-            const role = `${node.id} region ${index + 1}`;
-            references.push([region?.target_mask, `${role} target`], [region?.sampling_mask, `${role} donors`]);
-          });
-        }
-      }
-      for (const [mask, role] of references) {
-        if (!mask) continue;
-        if (!used.has(mask)) used.set(mask, []);
-        used.get(mask).push(role);
-      }
-    }
-    const masks = manifest.masks ?? {};
-    const ids = Object.keys(masks).sort();
-    const maskPrefixes = revisionPrefixes(masks);
-    const menu = byId("mask-select");
-    const options = [new Option(ids.length ? "Choose a mask…" : "No masks stored", "")];
-    const linked = make("optgroup");
-    linked.label = "Used in this revision";
-    const stored = make("optgroup");
-    stored.label = "Other stored masks";
-    for (const id of ids) {
-      const type = operationLabel(masks[id].kind.type);
-      const option = new Option([type, ...(used.get(id) ?? []), maskPrefixes.get(id)].join(" · "), id);
-      (used.has(id) ? linked : stored).append(option);
-    }
-    if (linked.children.length) options.push(linked);
-    if (stored.children.length) options.push(stored);
-    menu.replaceChildren(...options);
-    menu.value = state.mask ?? "";
-    menu.disabled = !ids.length;
-    const mask = masks[state.mask];
-    write("mask-context", `Inspect masks on ${prefix(id)}.`);
-    write("mask-type", mask ? `${operationLabel(mask.kind.type)} · ${maskPrefixes.get(state.mask)}` : "");
-    byId("mask-style").disabled = !mask;
-    byId("hide-mask").disabled = !mask;
-    show("mask-opacity-label", mask && byId("mask-style").value === "tint");
-  }
-
-  function hideMask() {
-    state.mask = null;
-    clearMask();
-    renderMaskControls();
-  }
-
-  function clearMask() {
-    state.maskRequest?.controller.abort();
-    state.maskRequest = null;
-    photo.querySelector("[data-overlay]")?.remove();
-    write("mask-status", "");
-  }
-
-  function updateMask() {
-    const current = state.visible;
-    const activeId = state.side === "a" ? state.baseline : state.selected;
-    if (!state.mask || state.clean || state.sideBySide || state.fullscreenSide || !current
-        || current.id !== activeId || current !== state.pair?.slots[state.side]) {
-      if (state.maskRequest) clearMask();
-      return;
-    }
-    const key = `${current.id}/${current.longEdge}/${state.mask}`;
-    if (state.maskRequest?.key === key) return;
-    clearMask();
-    const controller = new AbortController();
-    const request = { key, controller, frame: null };
-    state.maskRequest = request;
-    write("mask-status", "Rendering mask…");
-    renderer.render(current.id, { long_edge: current.longEdge, coverage: state.mask }, { signal: controller.signal })
-      .then((frame) => {
-        if (request !== state.maskRequest) return;
-        if (!sameGeometry(frame.receipt?.frame, current.frame.receipt?.frame)) {
-          throw new Error("The stored mask and this preview have different geometry.");
-        }
-        request.frame = frame;
-        write("mask-status", "");
-        paintMask();
-      })
-      .catch((error) => {
-        if (request === state.maskRequest) write("mask-status", errorMessage(error));
-      });
-  }
-
-  function paintMask() {
-    const frame = state.maskRequest?.frame;
-    if (!frame || state.clean || state.sideBySide || state.fullscreenSide) return;
-    const mode = byId("mask-style").value;
-    const opacity = Number(byId("mask-opacity").value) / 100;
-    let canvas = photo.querySelector("[data-overlay]");
-    if (!canvas) {
-      canvas = make("canvas");
-      canvas.dataset.overlay = "";
-      canvas.setAttribute("aria-hidden", "true");
-      photo.append(canvas);
-    }
-    canvas.style.opacity = mode === "tint" ? String(opacity) : "";
-    if (canvas.dataset.overlay === mode) return;
-    try {
-      drawFrame(canvas, mode === "coverage" ? frame : maskPixels(frame, mode));
-      canvas.dataset.overlay = mode;
-    } catch (error) {
-      canvas.remove();
-      write("mask-status", errorMessage(error));
-    }
-  }
-
   function clearPair() {
     state.pair?.controller.abort();
     state.pair = null;
     state.visible = null;
     state.visiblePair = null;
-    clearMask();
     clearFullscreenPreview();
     photo.replaceChildren();
     photo.hidden = true;
@@ -1052,7 +897,7 @@ export function startViewer(setView) {
   function activeZoomPhotos(fullscreen) {
     if (fullscreen && (!state.fullscreenSide || !pixelArea.hidden)) return [];
     const photos = fullscreen ? [fullscreenPane.photo]
-      : state.sideBySide && !state.clean ? [comparisonPanes.a.photo, comparisonPanes.b.photo] : [photo];
+      : state.sideBySide ? [comparisonPanes.a.photo, comparisonPanes.b.photo] : [photo];
     return photos.filter((image) => !image.hidden && previewZoom.has(image));
   }
 
@@ -1178,21 +1023,11 @@ export function startViewer(setView) {
     return state.fullscreenSide === "a" && state.baseline ? "a" : "b";
   }
 
-  function removalSlot() {
-    const side = state.sideBySide && !state.clean ? "b" : state.side;
-    const id = side === "a" ? state.baseline : state.selected;
-    const pair = state.pair;
-    const slot = (pair?.refit ?? pair?.slots)?.[side];
-    if (slot?.id === id && slot.frame.receipt?.settings?.renderer_version === "2.0.0") return slot;
-    return null;
-  }
-
   function renderVisible() {
     const { pair, side, storageStatus } = state;
     const activeId = side === "a" ? state.baseline : state.selected;
     if (!activeId) return;
     const slots = pair?.refit && !pair.settled ? pair.refit : pair?.slots;
-    byId("show-remove").disabled = !removalSlot();
     if (state.fullscreenSide) {
       const viewingSide = fullscreenSide();
       renderPaneCaption("fullscreen-caption", viewingSide);
@@ -1209,7 +1044,7 @@ export function startViewer(setView) {
     }
 
     const stale = ["permission", "stale"].includes(storageStatus.state);
-    const compare = state.sideBySide && !state.clean;
+    const compare = state.sideBySide;
     if (!compare && !byId("comparison-photos").hidden) {
       for (const { photo } of Object.values(comparisonPanes)) {
         resetPreviewZoom(photo);
@@ -1249,7 +1084,6 @@ export function startViewer(setView) {
           stopPhotoDrag(photo);
         }
         if (changedPhoto) {
-          clearMask();
           state.visible = displayed;
           photo.replaceChildren(displayed.canvas);
           photo.hidden = false;
@@ -1285,7 +1119,6 @@ export function startViewer(setView) {
     if (current && (errorText || loadText)) statusText += ` · ${errorText || loadText}`;
     updatePreviewStatus(statusText, failure ? "error" : loading ? "loading" : stale || older ? "stale" : "ready", current?.id);
     renderComparisonGeometry(pair, slots);
-    updateMask();
     renderZoomControls();
   }
 
@@ -1303,7 +1136,7 @@ export function startViewer(setView) {
   }
 
   function fitEdge() {
-    const area = state.fullscreenSide ? fullscreenPane.area : state.sideBySide && !state.clean ? comparisonPanes.b.area : photoInner;
+    const area = state.fullscreenSide ? fullscreenPane.area : state.sideBySide ? comparisonPanes.b.area : photoInner;
     const bounds = Math.max(area.clientWidth, area.clientHeight);
     if (!bounds) return state.longEdge;
     const density = Math.min(2, window.devicePixelRatio || 1);
@@ -1317,7 +1150,7 @@ export function startViewer(setView) {
   }
 
   function layoutChanged() {
-    if (state.fullscreenSide || (state.sideBySide && !state.clean)) renderVisible();
+    if (state.fullscreenSide || state.sideBySide) renderVisible();
     else fitPhoto(photo, photoInner, state.visible?.frame);
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
@@ -1361,31 +1194,16 @@ export function startViewer(setView) {
   }
 
   function renderPanels() {
-    const { railOpen, inspectorOpen, clean, review, tab } = state;
+    const { railOpen, review } = state;
     setView("panels", {
-      history: railOpen && !clean && !review,
-      inspector: inspectorOpen && !clean && !review,
-      clean,
+      history: railOpen && !review,
       reviewing: Boolean(review),
-      masks: tab === "masks",
     });
-  }
-
-  function toggleClean() {
-    if (!state.project) return;
-    state.clean = !state.clean;
-    if (state.clean) {
-      clearMask();
-      byId("clean-view").focus({ preventScroll: true });
-    }
-    renderPanels();
-    renderVisible();
   }
 
   function toggleComparison() {
     if (!state.baseline) return;
     state.sideBySide = !state.sideBySide;
-    if (state.sideBySide) clearMask();
     renderReviewControls();
     renderVisible();
   }
@@ -1465,8 +1283,7 @@ export function startViewer(setView) {
   function openFullscreen() {
     if (!state.selected || fullscreenDialog.open) return;
     for (const pane of previewPanes) stopPhotoDrag(pane.photo);
-    state.fullscreenSide = state.sideBySide && !state.clean ? "b" : state.side;
-    clearMask();
+    state.fullscreenSide = state.sideBySide ? "b" : state.side;
     renderVisible();
     fullscreenDialog.showModal();
     renderVisible();
@@ -1497,11 +1314,6 @@ export function startViewer(setView) {
     fullscreenPane.photo.hidden = true;
     renderVisible();
     byId(state.review ? "review-fullscreen" : "fullscreen-view").focus({ preventScroll: true });
-  }
-
-  function setInspectorView(tab) {
-    state.tab = tab;
-    renderPanels();
   }
 
   async function copyRevision(id) {
@@ -1911,7 +1723,6 @@ export function startViewer(setView) {
     const options = [new Option("Entire image", "")];
     for (const id of Object.keys(state.project.manifest.masks)) options.push(new Option(`Mask ${id.slice(0, 10)}`, id));
     byId("grade-mask").replaceChildren(...options);
-    byId("grade-mask").value = state.mask ?? "";
     byId("grade-submit").disabled = false;
     write("grade-status", "");
     gradeDialog.showModal();
@@ -2121,12 +1932,7 @@ export function startViewer(setView) {
   alphaMode.addEventListener("change", updateAlphaBackground);
   alphaColor.addEventListener("input", updateAlphaBackground);
   updateAlphaBackground();
-  byId("clean-view").addEventListener("click", toggleClean);
   byId("fullscreen-view").addEventListener("click", openFullscreen);
-  byId("show-remove").addEventListener("click", () => {
-    const slot = removalSlot();
-    if (slot) removeAuthor.open(state.project, slot, `Revision ${prefix(slot.id)}`);
-  });
   byId("actual-pixels").addEventListener("click", togglePixelInspection);
   byId("exit-fullscreen").addEventListener("click", closeFullscreen);
   fullscreenDialog.addEventListener("cancel", (event) => {
@@ -2143,30 +1949,8 @@ export function startViewer(setView) {
   });
   byId("toggle-history").addEventListener("click", () => {
     state.railOpen = !state.railOpen;
-    if (compact.matches && state.railOpen) state.inspectorOpen = false;
     renderPanels();
   });
-  byId("toggle-inspector").addEventListener("click", () => {
-    state.inspectorOpen = !state.inspectorOpen;
-    if (compact.matches && state.inspectorOpen) state.railOpen = false;
-    renderPanels();
-  });
-  byId("show-changes").addEventListener("click", () => setInspectorView("changes"));
-  byId("show-masks").addEventListener("click", () => setInspectorView("masks"));
-  byId("mask-select").addEventListener("change", ({ currentTarget }) => {
-    state.mask = currentTarget.value || null;
-    renderMaskControls();
-    updateMask();
-  });
-  byId("mask-style").addEventListener("change", () => {
-    renderMaskControls();
-    paintMask();
-  });
-  byId("mask-opacity").addEventListener("input", ({ currentTarget }) => {
-    write("mask-opacity-value", `${currentTarget.value}%`);
-    paintMask();
-  });
-  byId("hide-mask").addEventListener("click", hideMask);
   byId("export-dialog").addEventListener("close", () => {
     if (!byId("export-dialog").open) closeExport();
   });
@@ -2190,24 +1974,12 @@ export function startViewer(setView) {
         || document.querySelector("dialog[open]") || origin?.closest("select, input, textarea, [contenteditable]")) return;
     const key = event.key.toLowerCase();
     const focusedRevision = origin?.closest(".revision-card")?.dataset.revision;
-    if (key === "escape" && state.clean) {
-      toggleClean();
-    } else if (key === "f" && !state.review) {
-      toggleClean();
-    } else if (key === "a" || key === "b") {
+    if (key === "a" || key === "b") {
       switchSide(key);
     } else if (key === " " && !origin?.closest("button, a")) {
       switchSide(state.side === "a" ? "b" : "a");
     } else if (state.review) {
       return;
-    } else if (key === "m" && !state.clean) {
-      if (state.mask) hideMask();
-      else {
-        state.inspectorOpen = true;
-        if (compact.matches) state.railOpen = false;
-        setInspectorView("masks");
-        byId("mask-select").focus();
-      }
     } else if (focusedRevision && key === "arrowleft") {
       if (!state.fullTree) goUpLevel();
       else {
@@ -2224,7 +1996,7 @@ export function startViewer(setView) {
       const target = key === "home" ? 0 : key === "end" ? last
         : key === "arrowup" ? (index === -1 ? last : index - 1) : index + 1;
       const candidate = candidates[target];
-      if (candidate) selectRevision(candidate.id, state.railOpen && !state.clean);
+      if (candidate) selectRevision(candidate.id, state.railOpen);
     } else {
       return;
     }
@@ -2232,10 +2004,7 @@ export function startViewer(setView) {
   });
 
   compact.addEventListener("change", ({ matches }) => {
-    if (matches) {
-      state.railOpen = false;
-      state.inspectorOpen = false;
-    }
+    if (matches) state.railOpen = false;
     renderPanels();
   });
   const previewResize = new ResizeObserver(layoutChanged);
@@ -2293,7 +2062,6 @@ export function startViewer(setView) {
     createProject: () => byId("new-project-input").click(),
     openArchive: () => byId("archive-input").click(),
     chooseModel: () => byId("model-input").click(),
-    makeEditable: () => fileAction(() => storage.makeEditable()),
     saveProject,
     downloadProject,
     exportToFolder,

@@ -140,11 +140,12 @@ async function portableReplay(browser, directory) {
         await reverse.goto(url);
         await pickFiles(reverse, '#welcome-import', portable);
         await reverse.locator(`#photo canvas[data-revision="${nativeRevision}"]`).waitFor();
-        await reverse.locator('#edit-copy').click();
-        await waitManaged(reverse);
-        const nativeResult = cli(binary, 'render', { document: portable, revision: nativeRevision, long_edge: 96, targets: ['receipt'] });
-        assert.equal((await browserResult(reverse, 'render', { document, revision: nativeRevision, long_edge: 96, targets: ['receipt'] })).pixel_digest,
-          nativeResult.pixel_digest);
+        const encoding = { format: 'png', compression: 'none' };
+        const replay = await callBrowser(reverse, 'export', { document, revision: nativeRevision, destination: 'native-grade.png', ...encoding });
+        assert.equal(replay.type, 'result', JSON.stringify(replay.error));
+        const nativeExport = join(directory, 'native-grade.png');
+        cli(binary, 'export', { document: portable, revision: nativeRevision, destination: nativeExport, ...encoding });
+        assert.equal(replay.files.image.digest, digest(await readFile(nativeExport)));
       } finally { await reopened.close(); }
     }
     assertLocalRequests(requests, url);

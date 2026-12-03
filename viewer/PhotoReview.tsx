@@ -3,7 +3,7 @@ import type { ViewerView } from "./view-state";
 export function PhotoReview({ panels, build, authoring }: Pick<ViewerView, "panels" | "build" | "authoring">) {
   return (
     <section class="review" aria-label="Photograph review">
-      <header class="review-focus" id="review-focus" hidden={!panels.reviewing || panels.clean}>
+      <header class="review-focus" id="review-focus" hidden={!panels.reviewing}>
         <div class="review-focus-copy">
           <p id="review-title"></p>
           <h2 id="review-item-title"></h2>
@@ -87,12 +87,9 @@ export function PhotoReview({ panels, build, authoring }: Pick<ViewerView, "pane
       </div>
       <div class="view-toolbar" id="view-toolbar">
         <button id="fullscreen-view" type="button" aria-haspopup="dialog">Fullscreen</button>
-        <button id="clean-view" type="button">{panels.clean ? "Exit clean view" : <>Clean view <kbd aria-hidden="true">F</kbd></>}</button>
         <button id="show-selection" type="button" aria-haspopup="dialog" hidden={!authoring.editable}>Select subject…</button>
         <button id="show-grade" type="button" aria-haspopup="dialog" hidden={!authoring.canGrade}>Suggest grade…</button>
-        <button id="show-remove" type="button" aria-haspopup="dialog" disabled>Remove…</button>
         <button id="toggle-history" type="button" aria-controls="history" hidden={panels.reviewing} aria-expanded={panels.history}>{panels.history ? "Hide revisions" : "Show revisions"}</button>
-        <button id="toggle-inspector" type="button" aria-controls="inspector" hidden={panels.reviewing} aria-expanded={panels.inspector}>{panels.inspector ? "Hide inspector" : "Show inspector"}</button>
         <label class="compact-control">Proof
           <select id="print-proof" aria-label="Print proof">
             <option value="">Off</option><option value="fogra39_coated">FOGRA39 coated</option>

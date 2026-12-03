@@ -175,10 +175,13 @@ async function run(browser, name) {
       await reverse.reload();
       await pick(reverse, '#welcome-import', portable);
       await reverse.locator('#photo canvas[data-revision="' + follow + '"]').waitFor();
-      await reverse.locator('#edit-copy').click();
-      await managed(reverse);
-      const result = await ok(reverse, 'render', { document, revision: follow, targets: ['receipt'] });
-      assert.equal(result.pixel_digest, cli(native, 'render', { document: portable, revision: follow, targets: ['receipt'] }).pixel_digest);
+      const replay = await call(reverse, 'export', { document, revision: follow, destination: 'replayed.png', format: 'png' });
+      assert.equal(replay.type, 'result', JSON.stringify(replay.error));
+      const nativeReplay = join(extract, 'native-replay.png');
+      cli(native, 'export', { document: portable, revision: follow, destination: nativeReplay, format: 'png' });
+      assert.equal(replay.files.image.digest, digest(await readFile(nativeReplay)));
+      const mutation = await call(reverse, 'save', { document, revision: saved, expected_head: follow });
+      assert.equal(mutation.error?.code, 'read_only_project');
     } finally { await independent.close(); }
 
     await page.waitForFunction(() => navigator.serviceWorker?.controller);
@@ -199,7 +202,7 @@ async function run(browser, name) {
     assert.equal(digest(await readFile(image)), digest(await readFile(reference)));
     assert.deepEqual(errors, []);
     assertLocalRequests(network, url);
-    console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, reverse edit and offline export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
+    console.log(`${name} ${browser.version()}: browser import, CPU V2 correction, compare, save, multi-tab CAS, quota rollback, CLI/MCP reopen, read-only native project replay and offline export${grantedExport ? ', plus granted-folder write and native replay' : ''} passed`);
   } finally {
     setServing(true);
     await context.close();

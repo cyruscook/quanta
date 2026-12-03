@@ -47,69 +47,38 @@ function canonical(value) {
   return Array.isArray(value) ? value.map(canonical) : value;
 }
 
-export function sameValue(left, right) {
+function sameValue(left, right) {
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
 
-export function operationLabel(kind) {
+function operationLabel(kind) {
   return kind.replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
-function changedFields(before, after) {
-  const names = new Set([...Object.keys(before), ...Object.keys(after)]);
-  return [...names].sort()
-    .filter((name) => !sameValue(before[name], after[name]))
-    .map((name) => ({ name, before: before[name], after: after[name] }));
-}
-
-export function recipeChanges(baseline, candidate) {
+function recipeChanges(baseline, candidate) {
   const before = baseline?.operations ?? [];
   const after = candidate.operations;
   const original = new Map(before.map((node) => [node.id, node]));
   const edited = new Map(after.map((node) => [node.id, node]));
   const beforeCommon = before.filter((node) => edited.has(node.id)).map((node) => node.id);
   const afterCommon = after.filter((node) => original.has(node.id)).map((node) => node.id);
-  const reordered = !sameValue(beforeCommon, afterCommon);
   const changes = [];
 
   for (const node of after) {
     const previous = original.get(node.id);
-    const fields = changedFields(previous?.params ?? {}, node.params ?? {});
-    if (previous && previous.type !== node.type) fields.unshift({
-      name: "operation", before: previous.type, after: node.type,
-    });
-    if (previous && previous.version !== node.version) fields.push({
-      name: "operation version", before: previous.version, after: node.version,
-    });
-    if (previous?.mask !== node.mask) fields.push({
-      name: "mask", before: previous?.mask, after: node.mask,
-    });
-    if (!previous || fields.length) changes.push({
-      action: previous ? "Changed" : "Added", label: operationLabel(node.type), nodeId: node.id, fields,
-    });
+    if (!previous || previous.type !== node.type || previous.version !== node.version
+        || previous.mask !== node.mask || !sameValue(previous.params ?? {}, node.params ?? {})) {
+      changes.push({ action: previous ? "Changed" : "Added", label: operationLabel(node.type) });
+    }
   }
 
   for (const node of before) {
-    if (edited.has(node.id)) continue;
-    const fields = changedFields(node.params ?? {}, {});
-    if (node.mask) fields.push({ name: "mask", before: node.mask, after: undefined });
-    changes.push({
-      action: "Removed", label: operationLabel(node.type), nodeId: node.id,
-      fields,
-    });
+    if (!edited.has(node.id)) changes.push({ action: "Removed", label: operationLabel(node.type) });
   }
 
-  if (reordered) changes.push({
-    action: "Changed", label: "Operation order",
-    fields: [{ name: "node order", before: beforeCommon, after: afterCommon }],
-  });
-  if (baseline) {
-    const settings = ["baseline", "renderer_version", "dependencies"];
-    const fields = changedFields(
-      Object.fromEntries(settings.map((name) => [name, baseline[name]])),
-      Object.fromEntries(settings.map((name) => [name, candidate[name]])),
-    );
-    if (fields.length) changes.push({ action: "Changed", label: "Recipe settings", fields });
+  if (!sameValue(beforeCommon, afterCommon)) changes.push({ action: "Changed", label: "Operation order" });
+  if (baseline && ["baseline", "renderer_version", "dependencies"].some((name) => !sameValue(baseline[name], candidate[name]))) {
+    changes.push({ action: "Changed", label: "Recipe settings" });
   }
   return changes;
 }
@@ -130,36 +99,4 @@ export function sameGeometry(left, right) {
     && sameValue(left.geometry, right.geometry)
     && sameValue(left.region, right.region)
     && left.full_width === right.full_width && left.full_height === right.full_height;
-}
-
-export function maskPixels(frame, mode) {
-  const { pixels, width, height } = frame;
-  const result = new Uint8ClampedArray(pixels.length);
-  const stride = width * 4;
-
-  if (mode === "tint") {
-    for (let index = 0; index < result.length; index += 4) {
-      result[index] = 62;
-      result[index + 1] = 210;
-      result[index + 2] = 236;
-      result[index + 3] = pixels[index];
-    }
-  } else {
-    // Adjacent dark and light edges show the 50% boundary on either a bright or dark subject.
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const index = y * stride + x * 4;
-        const inside = pixels[index] >= 128;
-        const edge = (x > 0 ? pixels[index - 4] >= 128 : false) !== inside
-          || (x < width - 1 ? pixels[index + 4] >= 128 : false) !== inside
-          || (y > 0 ? pixels[index - stride] >= 128 : false) !== inside
-          || (y < height - 1 ? pixels[index + stride] >= 128 : false) !== inside;
-        if (edge) {
-          result[index] = result[index + 1] = result[index + 2] = inside ? 250 : 15;
-          result[index + 3] = 255;
-        }
-      }
-    }
-  }
-  return { pixels: result, width, height };
 }

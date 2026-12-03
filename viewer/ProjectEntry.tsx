@@ -19,7 +19,6 @@ export function ProjectEntry({ view, actions }: { view: ViewerView; actions: () 
           <button id="leave-review" onClick={() => actions().leaveReview()} type="button" hidden={!view.project.canLeaveReview}>Exit review</button>
           <button id="project-tools" type="button" aria-haspopup="dialog" aria-controls="project-tools-dialog" hidden={!view.project.isOpen || view.project.inReview} onClick={() => projectTools.showModal()}>Project tools</button>
           <button id="refresh" onClick={() => actions().refresh()} type="button" hidden={!view.project.canRefresh}>{view.project.refreshLabel}</button>
-          <button id="edit-copy" onClick={() => actions().makeEditable()} type="button" hidden={!view.authoring.canMakeEditable}>Make editable copy</button>
           <button id="save-project" onClick={() => actions().saveProject()} type="button" class="primary" hidden={!view.authoring.editable} disabled={!view.authoring.canSave}>Save revision</button>
           <button id="cancel-folder-export" onClick={() => actions().cancelFolderExport()} type="button" hidden={!view.authoring.exportingToFolder}>Cancel folder export</button>
           <button id="show-export" onClick={() => actions().openExport()} type="button" hidden={!view.project.canExport}>Export image</button>

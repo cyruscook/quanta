@@ -168,25 +168,12 @@ try {
   assert.equal(await modelStatus(reverse), 'downloadable', 'The reverse browser profile should have no weights');
   await pickFiles(reverse, '#welcome-import', nativeProject);
   await reverse.locator(`#photo canvas[data-revision="${nativeRevision}"]`).waitFor();
-  await reverse.locator('#edit-copy').click();
-  await waitManaged(reverse);
   const reversedDocument = await reverse.evaluate(() => window.quanta.project());
-  const render = { document: reversedDocument, revision: nativeRevision, ...renderSettings };
-  const nativePixels = cli(quanta, 'render', { ...render, document: nativeProject }, replayEnv).pixel_digest;
-  assert.equal((await browserResult(reverse, 'render', render)).pixel_digest, nativePixels);
-  const edits = [{ action: 'set', node_id: nativeRequest.id, params: { strength: 0.37 } }];
-  const { revision: edited } = await browserResult(reverse, 'apply', { document: reversedDocument, base_revision: nativeRevision, edits });
-  const nativeEdit = cli(quanta, 'apply', { document: nativeProject, base_revision: nativeRevision, edits }, replayEnv);
-  assert.equal(edited.id, nativeEdit.revision.id);
-  await browserResult(reverse, 'save', { document: reversedDocument, revision: edited.id, expected_head: nativeRevision });
-  await reverse.reload({ waitUntil: 'domcontentloaded' });
-  await waitManaged(reverse);
-  assert.equal((await browserResult(reverse, 'describe', { document: reversedDocument })).head, edited.id);
-  const editedPng = await exportBrowser(reverse, reversedDocument, edited.id);
-  const nativeEdited = join(output, 'native-project-browser-edited.png');
-  cli(quanta, 'export', { document: nativeProject, revision: edited.id, destination: nativeEdited, ...encoding }, replayEnv);
-  assert.equal(digest(await readFile(nativeEdited)), editedPng);
-  assert.notEqual(editedPng, browserPng);
+  const nativePixels = cli(quanta, 'render', { document: nativeProject, revision: nativeRevision, ...renderSettings }, replayEnv).pixel_digest;
+  const replayedPng = await exportBrowser(reverse, reversedDocument, nativeRevision);
+  const nativeExport = join(output, 'native-project-browser-replay.png');
+  cli(quanta, 'export', { document: nativeProject, revision: nativeRevision, destination: nativeExport, ...encoding }, replayEnv);
+  assert.equal(digest(await readFile(nativeExport)), replayedPng);
   assertLocalRequests(requests, url);
 
   const evidence = {
@@ -196,7 +183,7 @@ try {
     browserToNative: { revision, pixels: authored.pixel_digest, png: browserPng, lut: receipt.lut_sha256,
       defaultStrength: gradeStrength, gradeAndCompareMs, offlineReplayAfterPackRemoval: true },
     nativeToBrowser: { revision: nativeRevision, pixels: nativePixels, lut: nativeGrade.inference.lut_sha256,
-      freshLutMaxAbs, editedRevision: edited.id, editedPng },
+      freshLutMaxAbs, replayedPng },
   };
   const json = JSON.stringify(evidence, null, 2) + '\n';
   await writeFile(join(output, 'live-grade.json'), json);

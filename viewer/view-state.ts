@@ -5,7 +5,6 @@ export interface ViewerActions {
   createProject: () => void;
   openArchive: () => void;
   chooseModel: () => void;
-  makeEditable: () => void;
   saveProject: () => void;
   downloadProject: () => void;
   exportToFolder: () => void;
@@ -20,13 +19,6 @@ export interface ViewerActions {
   selectRevision: (id: string) => void;
   copyRevision: (id: string) => void;
   browseLevel: (id: string) => void;
-}
-
-interface RecipeChange {
-  action: string;
-  label: string;
-  nodeId?: string;
-  fields: { name: string; before: unknown; after: unknown }[];
 }
 
 interface RevisionRow {
@@ -66,7 +58,6 @@ export function createViewerView() {
     authoring: {
       canCreate: true,
       canOpenArchive: true,
-      canMakeEditable: false,
       editable: false,
       canSave: false,
       canDownload: false,
@@ -90,15 +81,7 @@ export function createViewerView() {
     },
     panels: {
       history: false,
-      inspector: false,
-      clean: false,
       reviewing: false,
-      masks: false,
-    },
-    changes: {
-      context: "",
-      emptyMessage: "",
-      operations: [] as RecipeChange[],
     },
     rail: {
       rows: [] as RevisionRow[],

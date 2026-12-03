@@ -25,7 +25,7 @@ Quanta 6.4 chooses edge-aware demosaicing when opening a new Bayer photograph. E
 
 ## Browser authoring and review
 
-Quanta 6.6 can create an editable project in the Viewer from a local photograph. Use the Viewer controls to select a subject, preview a masked exposure, compare revisions, save the selected revision and export. The local version 3 command port supports `open`, `describe`, `discover`, `render`, `segment`, `grade`, `apply`, `save`, `export` and `backup`. The Viewer stores edits and the embedded original in IndexedDB. Open a native project or a Viewer archive and choose **Make editable copy** to edit an embedded original. For linked-project review, select the external photograph when prompted. The Viewer checks its digest against the project. [Browser commands](../viewer/AGENT.md)
+Quanta Viewer can create an editable project in the Viewer from a local photograph. Use the Viewer controls to select a subject, preview a masked exposure, compare revisions, save the selected revision and export. The local version 3 command port supports `open`, `describe`, `discover`, `render`, `segment`, `grade`, `apply`, `save`, `export` and `backup`. The Viewer stores edits and the embedded original in IndexedDB. Open a native project or a Viewer archive to review and export revisions. For linked-project review, select the external photograph when prompted. The Viewer checks its digest against the project. [Browser commands](../viewer/AGENT.md)
 
 The 6.6 Viewer decodes JPEG, still PNG, supported TIFF, and supported Bayer and linear DNG originals. TIFF import supports one image with interleaved 8-bit or 16-bit RGB or straight-alpha RGBA in uncompressed or Deflate strips. For an untagged TIFF, supply an explicit `interpretation` in the `open` command.
 

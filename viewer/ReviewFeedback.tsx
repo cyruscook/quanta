@@ -2,7 +2,7 @@ import type { ViewerView } from "./view-state";
 
 export function ReviewFeedback({ panels }: Pick<ViewerView, "panels">) {
   return (
-    <aside class="review-feedback" id="review-feedback" aria-labelledby="review-feedback-heading" hidden={!panels.reviewing || panels.clean}>
+    <aside class="review-feedback" id="review-feedback" aria-labelledby="review-feedback-heading" hidden={!panels.reviewing}>
       <header class="review-feedback-header">
         <div class="review-feedback-kicker">
           <p id="review-position" aria-live="polite"></p>

@@ -95,7 +95,7 @@ export function createAuthoring({ storage, renderer, enabled }) {
     signal?.throwIfAborted();
     if (command !== 'discover' || request.document != null) checkDocument(project, request);
     const editable = ['render', 'segment', 'grade', 'apply', 'save'].includes(command);
-    requireCommand(!editable || project.mode === 'managed', 'read_only_project', 'Make an editable copy before changing this project.', 'document');
+    requireCommand(!editable || project.mode === 'managed', 'read_only_project', 'This command requires a browser project.', 'document');
     if (command === 'open') {
       requireCommand(request.source == null && request.relink !== true, 'invalid_request', 'The managed original is fixed when the project is created.', 'source');
       requireCommand(request.plane == null || request.plane === project.manifest.source.identity.plane,
