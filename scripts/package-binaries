@@ -3,6 +3,8 @@
 set -euo pipefail
 assets=$(cd "$1" && pwd)
 version=$2
+lane=${3:-cli}
+case "$lane" in cli|legacy) ;; *) echo "Unknown release lane: $lane" >&2; exit 2 ;; esac
 commit=$(git rev-parse HEAD)
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64) platform=linux-x86_64 ;;
@@ -11,6 +13,12 @@ case "$(uname -s)/$(uname -m)" in
 esac
 source="quanta-$version-source"
 package="quanta-$version-$platform"
+crates=(-p quanta-cli)
+if [[ $lane == cli ]]; then
+  package="quanta-$version-cli-$platform"
+else
+  crates+=(-p quanta-mcp)
+fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 (cd "$assets" && shasum -a 256 -c "$source.tar.gz.sha256")
@@ -22,19 +30,37 @@ cp -R "$stage/$source/skills/quanta" "$stage/$package/skills/"
   cd "$stage/$source"
   export CARGO_TARGET_DIR="$stage/build"
   export CARGO_NET_OFFLINE=true
-  cargo build --release --frozen -p quanta-cli -p quanta-mcp
+  cargo build --release --frozen "${crates[@]}"
   test "$("$CARGO_TARGET_DIR/release/quanta" --version)" = "quanta $version"
-  install -m755 "$CARGO_TARGET_DIR"/release/{quanta,quanta-mcp} "$stage/$package/"
+  install -m755 "$CARGO_TARGET_DIR/release/quanta" "$stage/$package/"
+  if [[ $lane == legacy ]]; then
+    install -m755 "$CARGO_TARGET_DIR/release/quanta-mcp" "$stage/$package/"
+  fi
   cp -R "packaging/runtime/$platform" "$stage/$package/runtime"
   mkdir -p "$stage/$package/offline-packs"
   cp -R packaging/model-packs/quanta-adaptive-grade "$stage/$package/offline-packs/"
   cp -r packaging/licenses "$stage/$package/"
-  cp packaging/BINARY-NOTICE.md "$stage/$package/"
+  if [[ $lane == cli ]]; then
+    cp packaging/CLI-NOTICE.md "$stage/$package/BINARY-NOTICE.md"
+  else
+    cp packaging/BINARY-NOTICE.md "$stage/$package/"
+  fi
   cp vendor/rawler-0.8.0/LICENSE "$stage/$package/RAWLER-LGPL-2.1.txt"
   cargo metadata --frozen --format-version 1 | python3 -c '
 import json,sys
-rows = sorted((p["name"],p["version"],p["license"] or "See package notice") for p in json.load(sys.stdin)["packages"] if p["source"])
-for row in rows: print("\t".join(row))' > "$stage/$package/DEPENDENCY-LICENSES.tsv"
+metadata = json.load(sys.stdin)
+packages = {p["id"]: p for p in metadata["packages"]}
+nodes = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
+pending = [p["id"] for p in packages.values() if not p["source"] and p["name"] in sys.argv[2::2]]
+reachable = set()
+while pending:
+    package = pending.pop()
+    if package not in reachable:
+        reachable.add(package)
+        pending.extend(nodes[package])
+rows = sorted((p["name"], p["version"], p["license"] or "See package notice")
+              for package_id in reachable if (p := packages[package_id])["source"])
+for row in rows: print("\t".join(row))' "${crates[@]}" > "$stage/$package/DEPENDENCY-LICENSES.tsv"
   {
     echo "commit=$commit"
     rustc -Vv
@@ -47,10 +73,13 @@ for row in rows: print("\t".join(row))' > "$stage/$package/DEPENDENCY-LICENSES.t
 )
 cp "$assets/$source.tar.gz" "$assets/$source.tar.gz.sha256" "$stage/$package/"
 COPYFILE_DISABLE=1 tar -C "$stage" -czf "$assets/$package.tar.gz" "$package"
-"$stage/$source/scripts/package-desktop-plugins" "$assets" "$version" "$platform" "$stage/$package"
-downloads=("$package.tar.gz" "quanta-$version-claude-$platform.mcpb")
-if [[ $platform == macos-arm64 ]]; then
-  downloads+=("quanta-$version-chatgpt-$platform.zip" "quanta-$version-chatgpt-marketplace-$platform.zip")
+downloads=("$package.tar.gz")
+if [[ $lane == legacy ]]; then
+  "$stage/$source/scripts/package-desktop-plugins" "$assets" "$version" "$platform" "$stage/$package"
+  downloads+=("quanta-$version-claude-$platform.mcpb")
+  if [[ $platform == macos-arm64 ]]; then
+    downloads+=("quanta-$version-chatgpt-$platform.zip" "quanta-$version-chatgpt-marketplace-$platform.zip")
+  fi
 fi
 (
   cd "$assets"

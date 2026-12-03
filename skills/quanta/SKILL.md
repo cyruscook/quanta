@@ -1,11 +1,11 @@
 ---
 name: quanta
-description: Develop a single photograph with the Quanta CLI, MCP server, or Viewer command port. Use when creating or reopening a Quanta document, trying recipe edits, measuring or comparing revisions, collecting review feedback, making local masks, or exporting a developed image.
+description: Develop a single local photograph with the free Quanta CLI, Viewer command port, or existing stdio MCP server. Use when creating or reopening a Quanta document, trying recipe edits, measuring or comparing revisions, collecting review feedback, making local masks, or exporting a developed image.
 ---
 
 # Develop a photograph with Quanta
 
-Send one JSON object per command. With the CLI, pipe the object to `quanta <command> --json -` and read the JSON reply from stdout. With the stdio server `quanta-mcp`, discover tools with `tools/list`, pass the same object to the corresponding tool (for example, `quanta_apply`), and read `structuredContent`. Paths must be accessible to the process running Quanta.
+For local editing, use the free Quanta CLI with a local document directory. It requires no account and works offline. Send one JSON object per command. With the CLI, pipe the object to `quanta <command> --json -` and read the JSON reply from stdout. With the stdio server `quanta-mcp`, discover tools with `tools/list`, pass the same object to the corresponding tool (for example, `quanta_apply`), and read `structuredContent`. Paths must be accessible to the process running Quanta. Hosted MCP uses a separate project and upload interface. [Local CLI guide](../../docs/local-cli.md)
 
 Use `quanta --schemas` for request and response fields. Once a document is open, use `describe` to discover its codec support, operation versions, renderer availability and installed models. Read `revision.recipe.operations` for editable nodes in order, including their IDs, types, versions, parameters and masks. Include an operation type and version to look up its stage, parameter units and limits. Read `resolved_plan` on supported revisions to see execution stages, signal conversions, grids and dependencies.
 
@@ -187,3 +187,5 @@ Discover `match_delivery_color` to review a skin or fabric patch in tagged sRGB,
 ```
 
 On a CLI failure or MCP `isError`, inspect `error.code`, `message` and any `field` or `node_id` before changing the request. For `renderer_unavailable`, inspect `error.details.required_renderer_version`.
+
+Use `backup` with the project and a new destination directory to take a verified snapshot. Supply `bundle_source: true` for a linked original. Run `verify` against the snapshot, then `open` it and check the saved head before transferring it. Transfer a copy to the hosted service only when the user requests an upload.

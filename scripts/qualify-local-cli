@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Exercise the installed program with isolated networking and a controlled wall clock.
+set -euo pipefail
+binary=$1
+source=$2
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+export QUANTA_TEST_NETWORK_LOG="$stage/network.log"
+runner=()
+case "$(uname -s)" in
+  Linux)
+    cc -Wall -Wextra -Werror -shared -fPIC "$source/scripts/local-cli-probe.c" -ldl -o "$stage/probe.so"
+    if unshare --user --map-root-user --net true 2>/dev/null; then
+      runner=(unshare --user --map-root-user --net)
+    else
+      runner=(sudo -n unshare --net --setgid "$(id -g)" --setuid "$(id -u)")
+    fi
+    runner+=(env "LD_PRELOAD=$stage/probe.so")
+    ;;
+  Darwin)
+    cc -Wall -Wextra -Werror -dynamiclib "$source/scripts/local-cli-probe.c" -o "$stage/probe.dylib"
+    printf '%s\n' '(version 1)' '(allow default)' '(deny network*)' > "$stage/offline.sb"
+    runner=(sandbox-exec -f "$stage/offline.sb" env "DYLD_INSERT_LIBRARIES=$stage/probe.dylib")
+    ;;
+  *) echo 'Unsupported release qualification host' >&2; exit 1 ;;
+esac
+"$source/scripts/check-local-cli" "$binary" "$source" --offline-runner "${runner[@]}"
+if [[ -s $QUANTA_TEST_NETWORK_LOG ]]; then
+  cat "$QUANTA_TEST_NETWORK_LOG" >&2
+  exit 1
+fi

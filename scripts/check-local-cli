@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Qualify the installed, offline CLI with a portable format-3 project."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+
+from local_cli_checks import cli as call_cli, decode_png
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--offline-runner", nargs=argparse.REMAINDER, default=[])
+    args = parser.parse_args()
+    fixture = args.source.resolve() / "tests/fixtures/orientation/portrait-6.jpg"
+    binary = [*args.offline_runner, str(args.binary.resolve())]
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        # Prevent access to pre-existing Quanta config, credentials and packs.
+        keep = ("PATH", "DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "QUANTA_TEST_NETWORK_LOG")
+        environment = {key: os.environ[key] for key in keep if key in os.environ}
+        environment.update(HOME=temp, XDG_CONFIG_HOME=temp, XDG_CACHE_HOME=temp,
+                           QUANTA_DISABLE_INFERENCE="1")
+
+        def cli(document, command, **request):
+            return call_cli(binary, document, command, env=environment, **request)
+
+        original = work / "original.jpg"
+        shutil.copyfile(fixture, original)
+        project = work / "photo.quanta"
+        opened = cli(project, "open", source=str(original))
+        base = opened["head"]
+        original.unlink()
+        manifest = json.loads((project / "manifest.json").read_text())
+        assert manifest["version"] == 3, manifest
+        candidates = []
+        for ev in (0.35, -0.25):
+            revision = cli(project, "apply", base_revision=base, edits=[{
+                "action": "insert",
+                "node": {"id": "exposure", "type": "exposure", "version": 1, "params": {"ev": ev}},
+            }])["revision"]
+            assert revision["parent"] == base
+            assert revision["recipe"]["renderer_version"] == "2.0.0"
+            candidates.append(revision["id"])
+        warm, neutral = candidates
+
+        def compare(document):
+            result = cli(document, "compare", revision=warm, other_revision=neutral,
+                         mode="aligned", long_edge=160)
+            for image in result["aligned_previews"].values():
+                assert Path(image["path"]).stat().st_size
+            assert result["revision"] == warm and result["other_revision"] == neutral
+
+        compare(project)
+        assert cli(project, "open")["head"] == base
+        cli(project, "save", revision=warm, expected_head=base)
+
+        def export(document, filename):
+            output = work / filename
+            receipt = cli(document, "export", revision=warm, destination=str(output), format="png")
+            assert receipt["digest"] == hashlib.sha256(output.read_bytes()).hexdigest()
+            width, height, pixels = decode_png(output)
+            assert width < height and pixels, "expected the EXIF-oriented portrait"
+            return receipt["digest"]
+
+        digest = export(project, "original.png")
+        review = cli(project, "review-create", items=[{
+            "baseline_revision": base, "candidate_revision": warm,
+        }])
+        snapshot = work / "backup.quanta"
+        cli(project, "backup", destination=str(snapshot))
+        shutil.rmtree(project)
+
+        if args.offline_runner:
+            environment["QUANTA_TEST_CLOCK_OFFSET"] = "90000"
+        verified = cli(snapshot, "verify")
+        assert verified["source_verified"] and verified["revisions"] == 3, verified
+        assert cli(snapshot, "open")["head"] == warm
+        compare(snapshot)
+        later_review = cli(snapshot, "review-create", items=[{
+            "baseline_revision": base, "candidate_revision": neutral,
+        }])
+        if args.offline_runner:
+            elapsed = later_review["review"]["created_at_ms"] - review["review"]["created_at_ms"]
+            assert elapsed >= 25 * 60 * 60 * 1000, elapsed
+        assert export(snapshot, "restored.png") == digest
+        print(f"Installed local CLI saved, verified and reopened a format-3 project. PNG SHA-256 {digest}")
+
+
+if __name__ == "__main__":
+    main()

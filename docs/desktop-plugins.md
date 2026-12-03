@@ -1,5 +1,7 @@
 # Edit and review in ChatGPT Desktop or Claude Desktop
 
+For account-free local editing, install the standalone [Quanta CLI](local-cli.md). The desktop packages below launch the existing local MCP executable. They remain available during hosted MCP qualification.
+
 Install Quanta once, then give your agent the local path to a photograph and the look you want. Quanta runs on your computer. The agent develops retained revisions in a `.quanta` project and opens an interactive review in the conversation. Your desktop host receives the rendered review images and the feedback you choose to share.
 
 Download the bundle for your host and computer from the same Quanta release. Each includes the native editing engine and its adaptive grading runtime. [Quanta releases](https://github.com/cyruscook/quanta/releases/latest)

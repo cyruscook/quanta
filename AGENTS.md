@@ -48,9 +48,11 @@ Run `npm ci --prefix viewer` and `npm --prefix viewer run check` to check the fr
 
 ## Qualify a release
 
+Use the [local CLI installation and usage guide](docs/local-cli.md) for the public CLI. Keep stdio MCP and the existing desktop distributions through live renderer parity and a real ChatGPT and Claude acceptance pass. Those legacy checks have their own release jobs.
+
 Support the current major release. Quanta provides no backward compatibility or migration tooling for earlier major releases.
 
-Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The tag workflow downloads the actual draft assets onto a fresh runner, tests both executables, and rebuilds from their corresponding sources. [Release qualification matrix](packaging/qualification/README.md)
+Run `scripts/check-release` on the reference target with the independent reader from `packaging/qualification/reader-requirements.txt`. Set `QUANTA_RAW_CACHE` to reuse verified camera downloads. The tag workflow downloads the actual draft assets on clean Linux and Apple Silicon runners. The standalone CLI check blocks networking, removes provider credentials and reopens the project with the clock advanced by 25 hours. Legacy verification separately exercises both executables and source rebuilding. [Release qualification matrix](packaging/qualification/README.md)
 
 ## Operations and intents
 

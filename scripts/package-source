@@ -41,7 +41,6 @@ test -s "$stage/$source_name/skills/quanta/SKILL.md"
   cp packaging/offline-config.toml .cargo/config.toml
   export CARGO_TARGET_DIR="$stage/build"
   export CARGO_NET_OFFLINE=true
-  cargo build --workspace --frozen
+  cargo build --frozen -p quanta-cli
 )
 archive "$source_name"
-scripts/package-binaries "$out" "$version"

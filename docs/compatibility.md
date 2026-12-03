@@ -11,7 +11,7 @@ Linux x86-64 with the pinned Rust toolchain is the reference target for exact pi
 | Renderer | Every recipe pins `recipe.renderer_version`. The active `2.0.0` renderer preserves the linear-light signal and photographic settings. |
 | Commands | Contract version 3 includes verification, snapshots, render targets, linked sources, graph inspection, and review commands. `quanta --schemas` and the MCP tool list publish the current request and response schemas. |
 
-The same JSON request works through CLI and MCP. CLI produces one JSON reply on stdout. MCP returns the same reply in `structuredContent` and may include an inline preview image. [Command schemas](../schemas/README.md)
+The same path-based JSON request works through the local CLI and existing stdio MCP. CLI produces one JSON reply on stdout. MCP returns the same reply in `structuredContent` and may include an inline preview image. [Command schemas](../schemas/README.md)
 
 ## Source modes
 
@@ -49,3 +49,9 @@ The Viewer has built-in `cpu-point-v2` selection. The optional adaptive grade pa
 ## Identities
 
 The recipe digest includes the source, renderer, normalized operation parameters and dependency digests. A revision ID also includes ancestry and authored node IDs. A frame identifies a revision and its observed geometry. Equal computational inputs can share results even when their revision and frame IDs differ. Each exact pixel digest hashes row-major little-endian RGBA float32. Encoded receipts identify the codec separately from the renderer. [Execution and cache controls](architecture.md)
+
+## Engine pin and portable data
+
+A downstream renderer pins the public commit or release, Cargo.lock, renderer ID and the operation schemas emitted by `quanta --schemas`. Retain an earlier build for replay while a new renderer is being validated. Run parity with the independent delivery reader on the Linux reference target, including original digest, revision and parent IDs, frame geometry, candidate and saved head, exact pixel digest and export receipt. Use codec-specific tolerances for qualified cross-runtime comparisons. [Release qualification](../packaging/qualification/README.md)
+
+Import a format-3 project from a verified native snapshot or a Viewer project ZIP. A linked original needs a separately selected file that matches the stored digest. Retain revisions, labels, the head, recipe and mask data, review definitions and valid `review/feedback-*.json` sidecars. A Viewer archive can omit native artifacts. Inspect missing optional previews and feedback before handing a snapshot off. Test native round trips with `quanta verify`, `quanta open` and an export of the same saved revision, and test Viewer import within its documented limits. [Backup and recovery](RECOVERY.md)
