@@ -129,6 +129,8 @@ jobs:
           test "$(uname -m)" = arm64
           cargo build --workspace --locked
           cargo test --workspace --locked
+      - name: Rehearse the standalone CLI with the macOS network sandbox
+        run: scripts/qualify-local-cli target/debug/quanta "$PWD"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: hosted-qualification-viewer
@@ -223,6 +225,7 @@ jobs:
           test "$("./$binary/quanta" --version)" = "quanta $version"
           test ! -e "$binary/quanta-mcp"
           diff -r "$source/skills/quanta" "$binary/skills/quanta"
+          "$source/scripts/check-local-cli" "./$binary/quanta" "$PWD/$source"
           "$source/scripts/qualify-local-cli" "./$binary/quanta" "$PWD/$source"
 
   legacy-linux-assets:

@@ -34,13 +34,22 @@ int PROBE(socket)(int domain, int type, int protocol) {
         errno = EACCES;
         return -1;
     }
+#ifdef __APPLE__
+    return socket(domain, type, protocol);
+#else
     int (*next)(int, int, int) = dlsym(RTLD_NEXT, "socket");
     return next(domain, type, protocol);
+#endif
 }
 
 int PROBE(clock_gettime)(clockid_t clock, struct timespec *value) {
+#ifdef __APPLE__
+    /* References from the interposing image resolve to the original symbols. */
+    int status = clock_gettime(clock, value);
+#else
     int (*next)(clockid_t, struct timespec *) = dlsym(RTLD_NEXT, "clock_gettime");
     int status = next(clock, value);
+#endif
     const char *offset = getenv("QUANTA_TEST_CLOCK_OFFSET");
     if (status == 0 && clock == CLOCK_REALTIME && offset) {
         value->tv_sec += strtol(offset, NULL, 10);
