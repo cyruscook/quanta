@@ -31,7 +31,7 @@ pub use export::{
 #[cfg(feature = "native")]
 pub use export::{
     ExportReceipt, PreparedExport, StagedExport, export, export_with_color, export_with_transfer,
-    protect_export_original, validate_export_destination,
+    protect_export_original, resolve_export_destination, validate_export_destination,
 };
 pub use proof::{FOGRA39_COATED_ICC_DIGEST, PRINT_PROOF_SCRATCH_BYTES, simulate_fogra39_coated};
 

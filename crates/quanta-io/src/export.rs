@@ -259,19 +259,28 @@ fn checked_paths(
             .field("source")
             .retryable(true)
     })?;
-    let file_name = destination.file_name().ok_or_else(|| {
-        Error::new("invalid_destination", "Export destination must name a file")
-            .field("destination")
-    })?;
+    let (publication_path, parent) = resolve_export_destination(destination)?;
+    check_destination(&source, &publication_path, replace)?;
+    Ok((source, publication_path, parent))
+}
+
+#[cfg(feature = "native")]
+pub fn resolve_export_destination(destination: &Path) -> QResult<(PathBuf, PathBuf)> {
+    // file_name() strips trailing separators and "/.", which can retarget a replacement.
+    let raw = destination.as_os_str().as_encoded_bytes();
+    let file_name = destination
+        .file_name()
+        .filter(|name| raw.ends_with(name.as_encoded_bytes()))
+        .ok_or_else(|| {
+            Error::new("invalid_destination", "Export destination must name a file")
+                .field("destination")
+        })?;
     let parent = destination
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let parent = parent.canonicalize().map_err(export_io)?;
-    let publication_path = parent.join(file_name);
-    check_destination(&source, &publication_path, replace)?;
-
-    Ok((source, publication_path, parent))
+    Ok((parent.join(file_name), parent))
 }
 
 #[cfg(feature = "native")]

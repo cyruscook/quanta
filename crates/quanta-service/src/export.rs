@@ -1,12 +1,9 @@
-use std::{
-    path::{Path, PathBuf},
-    time::Instant,
-};
+use std::{path::Path, time::Instant};
 
 use quanta_core::{Error, Result, digest_json};
 use quanta_io::{
     ExportColor, PreparedExport, encoder_version_for_color, protect_export_original,
-    validate_export_destination,
+    resolve_export_destination, validate_export_destination,
 };
 use quanta_render::OutputProfile;
 use quanta_store::SourceStorage;
@@ -50,7 +47,7 @@ impl Service {
         }
         let (store, manifest) = self.open_snapshot(&request.document)?;
         let document = store.root().to_path_buf();
-        let destination = resolve_destination(&request.destination)?;
+        let (destination, _) = resolve_export_destination(&request.destination)?;
         let original = match &manifest.source_storage {
             SourceStorage::Managed { provenance, .. } => provenance.as_deref(),
             SourceStorage::Linked { locator } => Some(locator.as_path()),
@@ -153,21 +150,6 @@ fn visual_field(request: &ExportRequest) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-fn resolve_destination(destination: &Path) -> Result<PathBuf> {
-    let name = destination.file_name().ok_or_else(|| {
-        Error::new("invalid_destination", "Export destination must name a file")
-            .field("destination")
-    })?;
-    let parent = destination
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let parent = parent
-        .canonicalize()
-        .map_err(|error| Error::new("export_io", error.to_string()).field("destination"))?;
-    Ok(parent.join(name))
 }
 
 fn protect_store(document: &Path, destination: &Path) -> Result<()> {

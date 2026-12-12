@@ -77,13 +77,26 @@ fn validated_export_reports_quantization_and_keeps_prior_bytes_on_error() {
         replace: true,
         ..options
     };
+    let error = export(&source, &destination.join("."), 2, 1, &PIXELS, &replace).unwrap_err();
+    assert_eq!(error.code, "invalid_destination");
+    let error = export(
+        &source,
+        &directory.path().join("new.png/"),
+        2,
+        1,
+        &PIXELS,
+        &options,
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "invalid_destination");
     let error = export(&source, &destination, 2, 1, &PIXELS[..1], &replace).unwrap_err();
     assert_eq!(error.code, "invalid_pixels");
     assert_eq!(fs::read(&destination).unwrap(), bytes);
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 2);
 
     let changed = [[1., 1., 1., 1.]; 2];
-    let replaced = export(&source, &destination, 2, 1, &changed, &replace).unwrap();
+    let valid = directory.path().join("./output.png");
+    let replaced = export(&source, &valid, 2, 1, &changed, &replace).unwrap();
     assert_ne!(replaced.digest, receipt.digest);
     assert_eq!(replaced.digest, sha256(&fs::read(&destination).unwrap()));
 }
