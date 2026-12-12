@@ -7,7 +7,7 @@ use quanta_store::{Manifest, Review, ReviewComment, ReviewSubmission, Store};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{ReviewCreateResult, Service, evaluation::Work, review_link::review_result};
+use crate::{ReviewCreateResult, Service, evaluation::Work};
 
 const PREVIEW_LONG_EDGES: [u32; 5] = [1600, 1280, 960, 640, 448];
 const MAX_IMAGE_BYTES: usize = 1024 * 1024;
@@ -105,7 +105,7 @@ impl Service {
                 },
             );
         }
-        let body = review_result(&store, manifest.project_id.clone(), review.clone());
+        let body = self.review_result(&store, manifest.project_id.clone(), review.clone());
         Ok(ReviewAppLaunch {
             body,
             access: ReviewAppAccess {

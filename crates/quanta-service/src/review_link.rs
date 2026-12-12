@@ -1,24 +1,63 @@
+use std::collections::BTreeSet;
+
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use quanta_store::{Review, ReviewRecord, Store};
+use quanta_store::{Manifest, Review, ReviewRecord, Store};
 
 use crate::{
-    Result, ReviewCreateRequest, ReviewCreateResult, ReviewLinkRequest, ReviewLinkResult,
-    ReviewReadRequest, ReviewReadResult, Service,
+    RenderRequest, RenderTarget, Result, ReviewCreateRequest, ReviewCreateResult,
+    ReviewLinkRequest, ReviewLinkResult, ReviewReadRequest, ReviewReadResult, Service,
 };
 
 const VIEWER: &str = "https://cyruscook.github.io/quanta/viewer/";
 
 impl Service {
+    pub fn with_studio_reviews(mut self) -> Self {
+        self.studio_reviews = true;
+        self
+    }
+
+    fn review_url(&self, fragment: &str) -> String {
+        let base = if self.studio_reviews {
+            "https://quantaedit.com/studio/local"
+        } else {
+            VIEWER
+        };
+        format!("{base}{fragment}")
+    }
+
+    fn prepare_studio_preview(
+        &self,
+        store: &Store,
+        manifest: &Manifest,
+        revision: &str,
+    ) -> Result<()> {
+        let image = &manifest.source.identity.interpretation;
+        self.render(RenderRequest {
+            document: store.root().to_owned(),
+            revision: revision.to_owned(),
+            targets: Some(vec![RenderTarget::Preview]),
+            settings: quanta_render::RenderSpec {
+                long_edge: Some(1600.min(image.width.max(image.height))),
+                ..Default::default()
+            },
+        })?;
+        Ok(())
+    }
+
     pub fn review_link(&self, request: ReviewLinkRequest) -> Result<ReviewLinkResult> {
-        let store = Store::open(&request.document)?;
+        let (store, manifest) = Store::open_snapshot(&request.document)?;
         let project_id = store.review_link_identity(request.revision.as_deref())?;
+        if self.studio_reviews {
+            let revision = request.revision.as_deref().unwrap_or(&manifest.head);
+            self.prepare_studio_preview(&store, &manifest, revision)?;
+        }
         let (project_name, mut fragment) = project_link(&store, &project_id);
         if let Some(revision) = &request.revision {
             fragment.push_str("&revision=");
             fragment.push_str(revision);
         }
         Ok(ReviewLinkResult {
-            url: format!("{VIEWER}{fragment}"),
+            url: self.review_url(&fragment),
             fragment,
             project_name,
             project_id,
@@ -28,8 +67,20 @@ impl Service {
 
     pub fn review_create(&self, request: ReviewCreateRequest) -> Result<ReviewCreateResult> {
         let (store, manifest) = Store::open_snapshot(&request.document)?;
+        if self.studio_reviews {
+            // Invalid input must not trigger rendering; failed renders must not leave a new review.
+            manifest.validate_review_request(request.title.as_deref(), &request.items)?;
+            let revisions = request
+                .items
+                .iter()
+                .flat_map(|item| [&item.baseline_revision, &item.candidate_revision])
+                .collect::<BTreeSet<_>>();
+            for revision in revisions {
+                self.prepare_studio_preview(&store, &manifest, revision)?;
+            }
+        }
         let review = store.create_review(request.title, request.items)?;
-        Ok(review_result(&store, manifest.project_id, review))
+        Ok(self.review_result(&store, manifest.project_id, review))
     }
 
     pub fn review_read(&self, request: ReviewReadRequest) -> Result<ReviewReadResult> {
@@ -60,22 +111,23 @@ impl Service {
             reviews,
         })
     }
-}
 
-pub(crate) fn review_result(
-    store: &Store,
-    project_id: String,
-    review: Review,
-) -> ReviewCreateResult {
-    let (project_name, mut fragment) = project_link(store, &project_id);
-    fragment.push_str("&review=");
-    fragment.push_str(&review.id);
-    ReviewCreateResult {
-        review,
-        url: format!("{VIEWER}{fragment}"),
-        fragment,
-        project_name,
-        project_id,
+    pub(crate) fn review_result(
+        &self,
+        store: &Store,
+        project_id: String,
+        review: Review,
+    ) -> ReviewCreateResult {
+        let (project_name, mut fragment) = project_link(store, &project_id);
+        fragment.push_str("&review=");
+        fragment.push_str(&review.id);
+        ReviewCreateResult {
+            review,
+            url: self.review_url(&fragment),
+            fragment,
+            project_name,
+            project_id,
+        }
     }
 }
 

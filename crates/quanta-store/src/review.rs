@@ -78,6 +78,39 @@ pub struct ReviewRecord {
 }
 
 impl Manifest {
+    pub fn validate_review_request(
+        &self,
+        title: Option<&str>,
+        items: &[ReviewItemRequest],
+    ) -> Result<()> {
+        if !(1..=100).contains(&items.len()) {
+            return Err(
+                Error::new("invalid_request", "A review requires 1–100 comparisons").field("items"),
+            );
+        }
+        if title
+            .map(str::trim)
+            .is_some_and(|title| title.len() > MAX_TITLE_BYTES)
+        {
+            return Err(
+                Error::new("invalid_request", "Review title exceeds 256 UTF-8 bytes")
+                    .field("title"),
+            );
+        }
+        for (index, item) in items.iter().enumerate() {
+            for (key, revision) in [
+                ("candidate_revision", &item.candidate_revision),
+                ("baseline_revision", &item.baseline_revision),
+            ] {
+                let field = format!("items.{index}.{key}");
+                require_id(revision, &field)?;
+                self.revision(revision)
+                    .map_err(|error| error.field(field))?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn review(&self, id: &str) -> Result<&Review> {
         require_id(id, "review_id")?;
         self.reviews.get(id).ok_or_else(|| {
@@ -95,24 +128,11 @@ impl Store {
         title: Option<String>,
         items: Vec<ReviewItemRequest>,
     ) -> Result<Review> {
-        if !(1..=100).contains(&items.len()) {
-            return Err(
-                Error::new("invalid_request", "A review requires 1–100 comparisons").field("items"),
-            );
-        }
         let title = title
             .map(|title| title.trim().to_owned())
             .filter(|title| !title.is_empty());
-        if title
-            .as_ref()
-            .is_some_and(|title| title.len() > MAX_TITLE_BYTES)
-        {
-            return Err(
-                Error::new("invalid_request", "Review title exceeds 256 UTF-8 bytes")
-                    .field("title"),
-            );
-        }
         self.transact(|manifest| {
+            manifest.validate_review_request(title.as_deref(), &items)?;
             let id = new_id("review")?;
             if manifest.reviews.contains_key(&id) {
                 return Err(
@@ -121,16 +141,6 @@ impl Store {
             }
             let mut comparisons = Vec::with_capacity(items.len());
             for (index, item) in items.into_iter().enumerate() {
-                for (key, revision) in [
-                    ("candidate_revision", &item.candidate_revision),
-                    ("baseline_revision", &item.baseline_revision),
-                ] {
-                    let field = format!("items.{index}.{key}");
-                    require_id(revision, &field)?;
-                    manifest
-                        .revision(revision)
-                        .map_err(|error| error.field(field))?;
-                }
                 comparisons.push(ReviewItem {
                     id: sha256(format!("{id}:{index}").as_bytes()),
                     candidate_revision: item.candidate_revision,

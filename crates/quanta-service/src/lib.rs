@@ -74,6 +74,7 @@ pub struct Service {
     inference: Arc<quanta_ml::WorkerPool>,
     cancellation: schedule::Cancellation,
     linked_source: Option<PathBuf>,
+    studio_reviews: bool,
 }
 
 #[cfg(feature = "native")]
@@ -87,6 +88,7 @@ impl Service {
             engine: Arc::new(evaluation::Engine::new(false)),
             inference: Arc::default(),
             linked_source: None,
+            studio_reviews: false,
             cancellation: schedule::Cancellation::default(),
         }
     }
