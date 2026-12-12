@@ -28,7 +28,7 @@ Because child revisions contain an entire pipeline, rather than just extra opera
 
 Agents interact with Quanta projects via the CLI or MCP. The idea is that they can easily create multiple prototype revisions, display them to the user, collect feedback from the user, and iterate on individual revisions.
 
-We're still working on the exact interface for the user to interact with Quanta. I've created [Quanta Viewer](https://cyruscook.github.io/quanta/) which allows the user to see previews and export each revision, and the agent can create deep links into specific revisions. I have a lot more ideas for this I will be implementing. 
+Your agent can send you a link to a specific revision or comparison in [Quanta Studio](https://quantaedit.com/studio/local). You don't need an account, and your photos stay on your device.
 
 ## Installation
 
@@ -40,4 +40,4 @@ Or download the latest release for your architecture from [the GitHub Releases](
 
 Point your agent to the [Quanta Agent Skill](skills/quanta/SKILL.md), and ask it to edit an image. Give it a brief, or just ask it to generate prototypes that you can pick from.
 
-View revisions in your browser by opening the `.quanta` project folder in [Quanta Viewer](https://cyruscook.github.io/quanta/). Copy the revision IDs you like and give them to your agent with feedback. Then ask your agent to export, or export yourself via Quanta Viewer.
+Open your agent's review link and choose the matching `.quanta` project folder. Compare the edits, download your feedback and give it to your agent. Then ask your agent to export the revision you chose.
