@@ -113,8 +113,16 @@ async fn studio_prepares_local_comparisons_without_changing_the_saved_edit() {
             verified_preview(&backup.join("review"), id)
         );
     }
-    let project_link = studio(Command::ReviewLink, json!({"document": document}), None).success();
-    assert_eq!(project_link["url"], format!("{STUDIO}{fragment}"));
+    let live = json!({"document": document});
+    let ordinary_head = Transport::Cli
+        .call(Command::ReviewLink, live.clone(), &config)
+        .await
+        .success();
+    assert_eq!(ordinary_head["fragment"], fragment);
+    assert!(ordinary_head.get("revision").is_none());
+    let pinned = studio(Command::ReviewLink, live.clone(), None).success();
+    assert_eq!(pinned["revision"], head);
+    assert_eq!(pinned["url"], format!("{STUDIO}{fragment}&revision={head}"));
     let request = json!({"document": document, "revision": next});
     let exact = studio(Command::ReviewLink, request.clone(), None).success();
     assert_eq!(exact["url"], format!("{STUDIO}{fragment}&revision={next}"));
@@ -129,6 +137,23 @@ async fn studio_prepares_local_comparisons_without_changing_the_saved_edit() {
         .await
         .success();
     assert_eq!(reopened["head"], head);
+    Transport::Cli
+        .call(
+            Command::Save,
+            json!({"document": document, "revision": next, "expected_head": head}),
+            &config,
+        )
+        .await
+        .success();
+    assert_eq!(studio(Command::ReviewLink, live, None).success(), exact);
+    let first = json!({"document": document, "revision": head});
+    assert_eq!(studio(Command::ReviewLink, first, None).success(), pinned);
+    let invalid = json!({"document": document, "revision": "bad"});
+    let legacy = Transport::Cli
+        .call(Command::ReviewLink, invalid.clone(), &config)
+        .await;
+    assert!(legacy.error);
+    assert_eq!(studio(Command::ReviewLink, invalid, None), legacy);
 }
 
 #[tokio::test]

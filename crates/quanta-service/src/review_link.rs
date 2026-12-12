@@ -46,13 +46,15 @@ impl Service {
 
     pub fn review_link(&self, request: ReviewLinkRequest) -> Result<ReviewLinkResult> {
         let (store, manifest) = Store::open_snapshot(&request.document)?;
-        let project_id = store.review_link_identity(request.revision.as_deref())?;
+        let mut revision = request.revision;
+        let project_id = store.review_link_identity(revision.as_deref())?;
         if self.studio_reviews {
-            let revision = request.revision.as_deref().unwrap_or(&manifest.head);
-            self.prepare_studio_preview(&store, &manifest, revision)?;
+            // A later save may move the head to a revision without a native preview.
+            let selected = revision.get_or_insert_with(|| manifest.head.clone());
+            self.prepare_studio_preview(&store, &manifest, selected)?;
         }
         let (project_name, mut fragment) = project_link(&store, &project_id);
-        if let Some(revision) = &request.revision {
+        if let Some(revision) = &revision {
             fragment.push_str("&revision=");
             fragment.push_str(revision);
         }
@@ -61,7 +63,7 @@ impl Service {
             fragment,
             project_name,
             project_id,
-            revision: request.revision,
+            revision,
         })
     }
 

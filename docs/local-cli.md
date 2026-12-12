@@ -28,7 +28,7 @@ The project stores candidates independently of the saved head. Keep the entire s
 
 To try the Studio preview, run `quanta review-link --studio --json -` with the usual `document` and optional `revision`. For comparisons use `quanta review-create --studio --json -` with the same `items` you would send to `review-create`. For a linked original, add `--linked-source PATH` immediately after `--studio`. Choose the original yourself; the stored path alone does not grant access.
 
-The CLI prepares local previews without changing the original or saving a different head. Open the returned URL and select the matching project on your device. The link includes the project name and IDs, not the photo or permission to read it. If Studio is unavailable, open the same project in Viewer using the returned `fragment`. Do not run `review-create` again to switch viewers: it creates a new review.
+The CLI prepares local previews without changing the original or saving a different head. If you omit `revision`, the Studio link pins the saved head at the time the link is made. Open the returned URL and select the matching project on your device. The link includes the project name and IDs, not the photo or permission to read it. If Studio is unavailable, open the same project in Viewer using the returned `fragment`. Do not run `review-create` again to switch viewers: it creates a new review.
 
 ## Hosted MCP and existing desktop installations
 
