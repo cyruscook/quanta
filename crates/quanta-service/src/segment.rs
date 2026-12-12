@@ -75,10 +75,11 @@ impl Service {
                 segment_rgb8(&rendered.pixels),
             )
         };
+        // After dispatch, finish publication even if the client stops waiting: a retry
+        // must reuse the accepted prediction rather than run inference twice.
         check_cancelled(&self.cancellation)?;
         let inference =
             predictor.segment(&self.inference, frame.width, frame.height, &rgb8, &prompt)?;
-        check_cancelled(&self.cancellation)?;
         let (mask, metadata) = prompt.materialize(frame, &input_pixel_digest, &rgb8, &inference)?;
         store.put_blob(&inference.coverage)?;
         let record = InferenceRecord {
@@ -87,7 +88,6 @@ impl Service {
             metadata,
         };
         store.transact(|current| {
-            check_cancelled(&self.cancellation)?;
             if current.project_id != snapshot_project {
                 return Err(document_changed());
             }

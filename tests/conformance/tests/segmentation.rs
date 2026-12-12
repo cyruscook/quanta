@@ -249,7 +249,7 @@ async fn concurrent_same_key_coalesces_without_holding_the_document_writer() {
 }
 
 #[tokio::test]
-async fn cancelled_mcp_segmentation_leaves_the_key_free_for_a_real_retry() {
+async fn cancelled_mcp_reply_does_not_discard_an_already_running_prediction() {
     let directory = tempfile::tempdir().unwrap();
     let document = directory.path().join("cancelled.quanta");
     let fake = FakeWorker::new(directory.path());
@@ -280,8 +280,8 @@ async fn cancelled_mcp_segmentation_leaves_the_key_free_for_a_real_retry() {
     );
     assert_eq!(
         fake.pids().len(),
-        2,
-        "the cancelled result must not be replayed"
+        1,
+        "a retry must reuse the accepted prediction, not launch a second worker"
     );
 }
 
