@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import test from 'node:test';
 
+import { createAuthoring } from '../../viewer/author.js';
 import { drawFrame, RenderClient } from '../../viewer/render-client.js';
 
 const [A, B, C, D, BLOB, MASK] = ['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => letter.repeat(64));
@@ -328,4 +330,47 @@ test('canvas presentation requests and verifies sRGB pixels', (t) => {
   assert.equal(drawn, true);
   assert.throws(() => drawFrame({ getContext: () => ({ getContextAttributes: () => ({ colorSpace: 'display-p3' }) }) }, frame),
     { code: 'color_space_unavailable' });
+});
+
+test('switching projects while loading a grade LUT never sends the old command to the new worker', async (t) => {
+  const worker = fakeWorker(t);
+  const client = new RenderClient();
+  t.after(() => client.dispose());
+  const lut = Promise.withResolvers();
+  const project = projectFixture({ readBlob: () => lut.promise });
+  project.publication = { gradeLuts: [BLOB] };
+  client.setProject(project);
+  const command = assert.rejects(client.browserCommand('render', { revision: A }, { project }), { name: 'AbortError' });
+  client.setProject({ ...projectFixture(), key: 'another-project' });
+  lut.resolve(new ArrayBuffer(1));
+  await command;
+  await client.render(B);
+  assert.deepEqual(worker.calls, ['open', 'manifest', B]);
+});
+
+test('a command port can cancel a pending grade LUT read and keep editing', { timeout: 3000 }, async (t) => {
+  const worker = fakeWorker(t);
+  const renderer = new RenderClient();
+  const started = Promise.withResolvers();
+  const lut = Promise.withResolvers();
+  const project = projectFixture({ readBlob: () => { started.resolve(); return lut.promise; } });
+  project.manifest.project_id = C;
+  project.mode = 'managed';
+  project.publication = { gradeLuts: [BLOB] };
+  renderer.setProject(project);
+  const storage = { project, refresh: async () => project };
+  const port = createAuthoring({ storage, renderer, enabled: () => true }).connect();
+  t.after(() => { port.close(); renderer.dispose(); });
+  port.postMessage({ id: 1, version: 3, command: 'render', request: { document: C, revision: A } });
+  const [progress] = await once(port, 'message');
+  assert.equal(progress.type, 'progress');
+  await started.promise;
+  port.postMessage({ id: 1, type: 'cancel' });
+  const [reply] = await once(port, 'message');
+  assert.equal(reply.type, 'error');
+  assert.equal(reply.error.code, 'cancelled');
+  await renderer.render(B);
+  lut.resolve(new ArrayBuffer(1));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(worker.calls, ['open', 'manifest', B]);
 });

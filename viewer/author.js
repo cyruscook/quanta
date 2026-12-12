@@ -29,7 +29,7 @@ function newProjectId() {
 
 function serializeError(error) {
   const { name, code, message, field, details, retryable, node_id } = error;
-  return { code: code ?? (name === 'AbortError' ? 'cancelled' : 'browser_error'), message, field, details, retryable, node_id };
+  return { code: name === 'AbortError' ? 'cancelled' : code ?? 'browser_error', message, field, details, retryable, node_id };
 }
 
 async function reportModelPacks(result) {
