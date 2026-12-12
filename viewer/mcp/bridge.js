@@ -1,3 +1,5 @@
+import { readReviewLink } from "../review-link.js";
+
 const protocolVersion = "2026-01-26";
 const tokenKey = "quanta/reviewToken";
 const submissionKey = "quanta/reviewSubmission";
@@ -15,12 +17,15 @@ function withoutToken(result) {
   return { ...result, _meta: metadata };
 }
 
-function viewerUrl(value) {
-  if (typeof value !== "string") return null;
+export function studioReviewUrl(result) {
+  const { url, fragment, project_id: project, project_name: name, review } = result ?? {};
+  if (typeof fragment !== "string" || url !== `https://quantaedit.com/studio/local${fragment}`
+    || !fragment.startsWith("#review?") || !review?.id) return null;
   try {
-    const url = new URL(value);
-    if (url.origin === "https://cyruscook.github.io" && url.pathname === "/quanta/viewer/"
-      && !url.username && !url.password) return url.href;
+    const link = readReviewLink(fragment);
+    const fields = new URLSearchParams(fragment.slice("#review?".length));
+    if (fields.size === 3 && link?.reviewId === review.id && link.projectId === project
+      && link.name === name && !/[\\/]/.test(name)) return url;
   } catch {
     return null;
   }
@@ -206,7 +211,7 @@ export function createReviewBridge({ onToolResult, onToolCancelled, onHostContex
       onToolResult?.(result);
       return;
     }
-    const { review, project_id: projectId, url } = result.structuredContent ?? {};
+    const { review, project_id: projectId } = result.structuredContent ?? {};
     if (!result.isError && typeof review?.id === "string" && typeof projectId === "string"
       && Array.isArray(review.items)) {
       const token = result._meta?.[tokenKey];
@@ -215,7 +220,7 @@ export function createReviewBridge({ onToolResult, onToolCancelled, onHostContex
         projectId,
         itemIds: review.items.map((item) => item?.id),
         token: typeof token === "string" && token.length > 0 ? token : null,
-        fallback: viewerUrl(url),
+        fallback: studioReviewUrl(result.structuredContent),
         feedback: null,
       };
       rememberSubmission(result._meta?.[submissionKey], session, true);
@@ -311,7 +316,7 @@ export function createReviewBridge({ onToolResult, onToolCancelled, onHostContex
   }
 
   async function callTool(name, args) {
-    if (state !== "ready" || !session?.token) throw new Error("Open Quanta Viewer to continue this review.");
+    if (state !== "ready" || !session?.token) throw new Error("Open local Studio to continue this review.");
     const activeSession = session;
     const { result } = await request("tools/call", { name, arguments: { ...args, token: activeSession.token } });
     if (!isObject(result)) throw new Error("The chat host returned an invalid review response.");
@@ -434,12 +439,12 @@ export function createReviewBridge({ onToolResult, onToolCancelled, onHostContex
       if (!isObject(result) || result.isError) throw new Error("The chat host did not accept the saved feedback.");
     },
     async openViewer(url) {
-      const target = viewerUrl(url);
-      if (!target || target !== session?.fallback || !isObject(capabilities.openLinks)) {
-        throw new Error("Open the Quanta Viewer link directly.");
+      const target = session?.fallback;
+      if (!target || target !== url || !isObject(capabilities.openLinks)) {
+        throw new Error("Open the local Studio link directly.");
       }
       const { result } = await request("ui/open-link", { url: target });
-      if (!isObject(result) || result.isError) throw new Error("The chat host did not open the Viewer link.");
+      if (!isObject(result) || result.isError) throw new Error("The chat host did not open the Studio link.");
     },
     async requestDisplayMode(mode) {
       if (!origin || !canDisplay(mode)) throw new Error("That display mode is unavailable in this chat.");

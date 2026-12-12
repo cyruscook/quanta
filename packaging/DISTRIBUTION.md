@@ -33,19 +33,12 @@ gh run list --workflow check.yml --branch "$tag" --commit "$commit" --event push
 gh release view "$tag" --json assets --jq '.assets[].name'
 ```
 
-## Deploy the viewer on GitHub Pages
+## Switch local reviews to Studio
 
-In the repository's Pages settings, use GitHub Actions as the publishing source. The default `github-pages` deployment rule for `main` supports release deployments.
-
-Publishing a release triggers `viewer-published.yml` on its tagged commit. A successful publication check starts `viewer-pages.yml` from the default branch using the exact tag and commit recorded by that run. The workflow downloads the viewer ZIP qualified by the tag checks and verifies its checksum and embedded version and commit. After deployment it checks the live version stamp and compares the home page, docs and viewer HTML with the release files. Drafts, pull requests and ordinary pushes leave the current Pages deployment in place. Published prereleases also trigger deployment. If deployment fails, rerun the workflow for that release.
-
-```sh
-gh run list --workflow viewer-published.yml --commit "$commit" --event release
-gh run list --workflow viewer-pages.yml --branch main --event workflow_dispatch
-curl --fail https://cyruscook.github.io/quanta/version.json
-```
-
-Open the viewer under `/quanta/viewer/` in a fresh tab. Open a local project, compare a candidate with both Parent and Saved and verify the copied full revision IDs. Import a snapshot and check the browser's network requests while reviewing it.
+1. Deploy the anonymous Studio route **before** releasing clients that depend on it. Run `bash scripts/check-studio-review` and verify a CLI link plus an embedded MCP fallback on a fresh browser profile. Select managed and linked projects, compare both revisions, download feedback and check `review-read` against the original IDs. Reject redirects, sign-in, uploads and missing previews.
+2. Run the normal tag gates, including the Studio route check, without changing draft asset counts. After publication check `viewer-published.yml` at the exact tag: it verifies the route and the downloadable Viewer ZIP, but does not deploy a site. Run `scripts/check-live-portable-grade "$tag" "$commit"` to exercise offline grading against the checksummed archives.
+3. Verify both Homebrew formulae and desktop upgrades before retiring the previous site. Update the repository homepage and human-maintained README. Warn users to [export browser-only projects](../docs/compatibility.md#browser-authoring-and-review) first: local storage does not transfer between origins. Older binaries and issued links do not redirect automatically. Provide [recovery instructions](../docs/local-cli.md#review-a-local-project-in-studio).
+4. Only then disable Pages in repository settings. Keep the release archives intact. If checks fail, stop the cutover and keep the previous site available. After retirement, restore the last known-good Studio route or use the offline Viewer archive with the original fragment; never change a released tag.
 
 ## Native binary distributions
 

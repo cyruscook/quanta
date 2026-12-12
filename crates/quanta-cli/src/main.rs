@@ -15,6 +15,9 @@ fn main() -> ExitCode {
     if args == ["--help"] || args == ["-h"] {
         println!("{USAGE}\n");
         println!("Read one command request as JSON from standard input.");
+        println!(
+            "Review links open in Studio. For linked originals pass linked_source in JSON or --studio --linked-source PATH before --json -."
+        );
         println!("Use --schemas to print the command, operation, and intent recipe catalog.");
         println!(
             "Use quanta cache stats, verify, prune [--dry-run], or clear to manage the private action cache."
@@ -67,11 +70,12 @@ fn execute(args: &[std::ffi::OsString]) -> Result<Value, Error> {
         };
         return Service::new().cache_control(action.to_str().unwrap_or_default(), dry_run);
     }
-    let [command, flag, input] = args else {
-        return Err(Error::new("invalid_request", USAGE).field("arguments"));
+    let invalid = || Error::new("invalid_request", USAGE).field("arguments");
+    let [command, options @ .., flag, input] = args else {
+        return Err(invalid());
     };
     if flag != "--json" || input != "-" {
-        return Err(Error::new("invalid_request", USAGE).field("arguments"));
+        return Err(invalid());
     }
     let command = command
         .to_str()
@@ -79,12 +83,32 @@ fn execute(args: &[std::ffi::OsString]) -> Result<Value, Error> {
             Error::new("invalid_request", "Command name must be UTF-8").field("command")
         })?
         .parse::<Command>()?;
-    let request = serde_json::from_reader(io::stdin().lock()).map_err(|error| {
+    let service = match options {
+        [] => Service::one_shot(),
+        [studio, rest @ ..]
+            if studio == "--studio"
+                && matches!(command, Command::ReviewLink | Command::ReviewCreate) =>
+        {
+            let service = Service::one_shot();
+            match rest {
+                [] => service,
+                [flag, path] if flag == "--linked-source" && !path.is_empty() => {
+                    service.with_linked_source(path.into())
+                }
+                _ => return Err(invalid()),
+            }
+        }
+        _ => return Err(invalid()),
+    };
+    let request: Value = serde_json::from_reader(io::stdin().lock()).map_err(|error| {
         Error::new(
             "invalid_request",
             format!("Cannot read the JSON request: {error}"),
         )
         .field("json")
     })?;
-    Service::one_shot().execute(command, request)
+    if options.len() > 1 && request.get("linked_source").is_some() {
+        return Err(invalid());
+    }
+    service.execute(command, request)
 }

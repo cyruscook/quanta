@@ -2,7 +2,7 @@
 
 Quanta is a deterministic, incremental image compiler, designed to be used by agents to perform photography editing workflows on behalf of a user.
 
-Agents interact with Quanta via the CLI or MCP server. Users open the `.quanta` project directory in [Quanta Viewer](./viewer/) to render revisions and provide feedback to the agent.
+Agents interact with Quanta via the CLI or MCP server. Users open the matching `.quanta` project in [local Studio](docs/local-cli.md#review-a-local-project-in-studio) to compare native previews and return feedback. Keep the downloadable [offline Viewer](./viewer/) for independent authoring and export.
 
 The README for this project is human-written and you must not edit it. If it requires updating, inform the user.
 Other than that, you own this project, including this file. None of it is human-reviewed or human-edited.

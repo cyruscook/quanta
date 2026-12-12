@@ -23,23 +23,27 @@ pack=quanta-adaptive-grade-1.zip
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
+viewer="quanta-$version-viewer.zip"
+downloads=("$native.tar.gz" "$pack")
 if [[ -n ${QUANTA_VERIFY_LOCAL_ASSETS:-} ]]; then
   site=${QUANTA_VERIFY_LOCAL_SITE:?Set a local viewer directory with local test assets.}
-  for name in "$native.tar.gz" "$pack"; do
+  for name in "${downloads[@]}"; do
     cp "$QUANTA_VERIFY_LOCAL_ASSETS/$name" "$QUANTA_VERIFY_LOCAL_ASSETS/$name.sha256" "$stage/"
   done
 else
-  site=https://cyruscook.github.io/quanta/
+  site="$stage/viewer"
+  downloads+=("$viewer")
   test "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = false
   test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$commit"
   gh release download "$tag" --repo "$repo" --dir "$stage" \
     --pattern "$native.tar.gz" --pattern "$native.tar.gz.sha256" \
-    --pattern "$pack" --pattern "$pack.sha256"
+    --pattern "$pack" --pattern "$pack.sha256" \
+    --pattern "$viewer" --pattern "$viewer.sha256"
 fi
 
 (
   cd "$stage"
-  for name in "$native.tar.gz" "$pack"; do
+  for name in "${downloads[@]}"; do
     expected=$(awk 'NR == 1 { print $1 }' "$name.sha256")
     [[ $expected =~ ^[0-9a-f]{64}$ ]]
     actual=$(shasum -a 256 "$name")
@@ -47,6 +51,9 @@ fi
     printf '%s\n' "$actual"
   done
 ) | tee "$output/downloads.sha256"
+if [[ -z ${QUANTA_VERIFY_LOCAL_ASSETS:-} ]]; then
+  unzip -q "$stage/$viewer" -d "$stage"
+fi
 tar -xzf "$stage/$native.tar.gz" -C "$stage"
 pack_dir="$stage/grade-pack"
 mkdir "$pack_dir"
