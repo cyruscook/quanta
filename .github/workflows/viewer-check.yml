@@ -60,7 +60,7 @@ jobs:
           for browser in chrome firefox webkit; do
             QUANTA_MCP_APP_BROWSER="$browser" scripts/check-mcp-app target/release/quanta-mcp
           done
-      - name: Smoke test under the GitHub Pages project path
+      - name: Smoke test under the offline archive project path
         id: smoke
         env:
           QUANTA_VIEWER_BROWSERS: chrome,edge,firefox,webkit
