@@ -100,3 +100,28 @@ fn embedded_import_protects_the_original_and_its_aliases() {
         assert_eq!(fs::read(destination).unwrap(), original);
     }
 }
+
+#[tokio::test]
+async fn directory_suffixes_do_not_retarget_an_export_to_a_file() {
+    let scratch = tempfile::tempdir().unwrap();
+    let document = scratch.path().join("chart.quanta");
+    let destination = scratch.path().join("delivery.png");
+    let original = b"earlier delivery";
+    fs::write(&destination, original).unwrap();
+
+    let config = common::ProcessEnvironment::default();
+    let opened = common::open_chart(common::Transport::Cli, &document, &config).await;
+    for transport in [common::Transport::Cli, common::Transport::Mcp] {
+        for suffix in ["/", "/.", "/./"] {
+            let request = json!({
+                "document":document, "revision":opened["head"], "replace":true,
+                "destination":format!("{}{suffix}",destination.display())
+            });
+            let reply = transport.call(Command::Export, request, &config).await;
+            assert_eq!(fs::read(&destination).unwrap(), original, "suffix {suffix}");
+            assert!(reply.error);
+            assert_eq!(reply.body["error"]["code"], "invalid_destination");
+            assert_eq!(reply.body["error"]["field"], "destination");
+        }
+    }
+}
