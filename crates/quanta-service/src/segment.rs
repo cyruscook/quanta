@@ -14,7 +14,7 @@ use quanta_ml::{
 use quanta_render::RenderSpec;
 use quanta_store::{InferenceRecord, Store};
 
-use crate::{SegmentRequest, SegmentResult, Service};
+use crate::{SegmentRequest, SegmentResult, Service, schedule::Cancellation};
 
 impl Service {
     pub fn segment(&self, request: SegmentRequest) -> Result<SegmentResult> {
@@ -40,6 +40,7 @@ impl Service {
             &snapshot_project,
             &prompt.idempotency_key,
             &request_digest,
+            &self.cancellation,
         )?;
         let manifest = store.read()?;
         if manifest.project_id != snapshot_project {
@@ -74,8 +75,10 @@ impl Service {
                 segment_rgb8(&rendered.pixels),
             )
         };
+        check_cancelled(&self.cancellation)?;
         let inference =
             predictor.segment(&self.inference, frame.width, frame.height, &rgb8, &prompt)?;
+        check_cancelled(&self.cancellation)?;
         let (mask, metadata) = prompt.materialize(frame, &input_pixel_digest, &rgb8, &inference)?;
         store.put_blob(&inference.coverage)?;
         let record = InferenceRecord {
@@ -84,6 +87,7 @@ impl Service {
             metadata,
         };
         store.transact(|current| {
+            check_cancelled(&self.cancellation)?;
             if current.project_id != snapshot_project {
                 return Err(document_changed());
             }
@@ -138,12 +142,25 @@ fn inference_result(
 const CLAIM_WAIT: Duration = Duration::from_secs(660);
 const CLAIM_POLL: Duration = Duration::from_millis(40);
 
+fn check_cancelled(cancellation: &Cancellation) -> Result<()> {
+    if cancellation.is_cancelled() {
+        return Err(Error::new("cancelled", "Segmentation was cancelled"));
+    }
+    Ok(())
+}
+
 struct InferenceClaim {
     _owner: File,
 }
 
 impl InferenceClaim {
-    fn acquire(root: &Path, project: &str, key: &str, digest: &str) -> Result<Self> {
+    fn acquire(
+        root: &Path,
+        project: &str,
+        key: &str,
+        digest: &str,
+        cancellation: &Cancellation,
+    ) -> Result<Self> {
         let directory = root.join(".inference");
         if let Err(error) = fs::create_dir(&directory)
             && error.kind() != std::io::ErrorKind::AlreadyExists
@@ -160,9 +177,24 @@ impl InferenceClaim {
         let pending_path = directory.join(format!("{claim_name}.request"));
         let deadline = Instant::now() + CLAIM_WAIT;
         loop {
+            check_cancelled(cancellation)?;
+            if Instant::now() >= deadline {
+                return Err(
+                    Error::new("inference_in_progress", "Segmentation is still running")
+                        .field("idempotency_key")
+                        .retryable(true),
+                );
+            }
             // The gate covers only claim inspection and initialization. The per-key lock
             // is the owner token and is released by the OS if this process dies.
-            gate.lock().map_err(claim_io)?;
+            match gate.try_lock() {
+                Ok(()) => {}
+                Err(TryLockError::WouldBlock) => {
+                    thread::sleep(CLAIM_POLL);
+                    continue;
+                }
+                Err(TryLockError::Error(error)) => return Err(claim_io(error)),
+            }
             match owner.try_lock() {
                 Ok(()) => {
                     let mut pending =
@@ -191,13 +223,6 @@ impl InferenceClaim {
                 Err(TryLockError::Error(error)) => return Err(claim_io(error)),
             }
             gate.unlock().map_err(claim_io)?;
-            if Instant::now() >= deadline {
-                return Err(
-                    Error::new("inference_in_progress", "Segmentation is still running")
-                        .field("idempotency_key")
-                        .retryable(true),
-                );
-            }
             thread::sleep(CLAIM_POLL);
         }
     }

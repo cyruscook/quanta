@@ -177,27 +177,28 @@ export class RenderClient {
     const revision = request.revision;
     const usesRenderer = command === 'render' || command === 'segment' || command === 'grade';
     if (usesRenderer && this.#projectFor(revision) !== project) throw abortError();
-    const publication = project?.publication;
-    const gradeLuts = {};
-    for (const digest of publication?.gradeLuts ?? []) {
-      signal?.throwIfAborted();
-      const bytes = await project.reader.readBlob(digest);
-      gradeLuts[digest] = base64(bytes);
-    }
-    const payload = {
-      command,
-      requestJson: JSON.stringify(request),
-      root: publication?.root ?? '',
-      objects: JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts }),
-      projectId,
-      sourceBytes,
-    };
     const job = {
       type: 'browserCommand', key: Symbol(), project, revision, priority: 'command',
-      payload, usesRenderer, waiters: new Set(),
+      payload: { command, requestJson: JSON.stringify(request), projectId, sourceBytes },
+      usesRenderer, waiters: new Set(),
     };
     this.#jobs.set(job.key, job);
     return this.#wait(job, signal);
+  }
+
+  async #runCommand(job) {
+    const { project, payload } = job;
+    const publication = project?.publication;
+    const gradeLuts = {};
+    for (const digest of publication?.gradeLuts ?? []) {
+      const bytes = await project.reader.readBlob(digest);
+      this.#assertActive(job);
+      gradeLuts[digest] = base64(bytes);
+    }
+    payload.root = publication?.root ?? '';
+    payload.objects = JSON.stringify({ metadata: Object.fromEntries(publication?.objects ?? []), grade_luts: gradeLuts });
+    if (job.usesRenderer) return this.#renderWasm(job);
+    return this.#send(job.type, payload, payload.sourceBytes ? [payload.sourceBytes] : []);
   }
 
   #projectFor(revision) {
@@ -327,8 +328,7 @@ export class RenderClient {
       if (job.type === 'exportDimensions') {
         result = await this.#send('exportDimensions', { manifestText: job.project.manifestText, revision: job.revision });
       } else if (job.type === 'browserCommand') {
-        if (job.usesRenderer) result = await this.#renderWasm(job);
-        else result = await this.#send(job.type, job.payload, job.payload.sourceBytes ? [job.payload.sourceBytes] : []);
+        result = await this.#runCommand(job);
       } else {
         result = await (job.type === 'export' ? this.#renderWasm(job) : this.#render(job));
       }

@@ -1,8 +1,11 @@
 mod common;
 
-use std::fs;
+use std::{fs, path::Path};
 
-use common::{ProcessEnvironment, Transport, fixture, sha256, store_object};
+use common::{
+    FakeWorker, McpProcess, ProcessEnvironment, Transport, fixture, open_chart, sha256,
+    store_object, until,
+};
 use quanta_service::Command;
 use serde_json::{Value, json};
 
@@ -165,17 +168,8 @@ async fn cpu_v2_publishes_provenance_and_replays_lossless_masks_with_inference_d
     assert_eq!(disabled.body["error"]["code"], "model_unavailable");
 }
 
-#[tokio::test]
-async fn concurrent_same_key_coalesces_without_holding_the_document_writer() {
-    use std::time::Duration;
-
-    use common::{FakeWorker, McpProcess, open_chart, until};
-    use tokio::time::timeout;
-
-    let directory = tempfile::tempdir().unwrap();
-    let document = directory.path().join("concurrent-segmentation.quanta");
-    let fake = FakeWorker::new(directory.path());
-    let opened = open_chart(Transport::Cli, &document, &fake.disabled).await;
+async fn sam_request(document: &Path, fake: &FakeWorker) -> Value {
+    let opened = open_chart(Transport::Cli, document, &fake.disabled).await;
     let baseline = &opened["head"];
     let rendered = Transport::Cli
         .call(
@@ -185,11 +179,23 @@ async fn concurrent_same_key_coalesces_without_holding_the_document_writer() {
         )
         .await
         .success();
-    let mut request = json!({
+    json!({
         "document": document, "revision": baseline, "frame": rendered["frame"]["id"],
         "model": "sam3.1", "positive_points": [[1.5, 2.5]], "idempotency_key": "shared"
-    });
+    })
+}
 
+#[tokio::test]
+async fn concurrent_same_key_coalesces_without_holding_the_document_writer() {
+    use std::time::Duration;
+
+    use tokio::time::timeout;
+
+    let directory = tempfile::tempdir().unwrap();
+    let document = directory.path().join("concurrent-segmentation.quanta");
+    let fake = FakeWorker::new(directory.path());
+    let mut request = sam_request(&document, &fake).await;
+    let baseline = request["revision"].clone();
     let mut first = McpProcess::start(&fake.enabled).await;
     first.call(2, Command::Segment, &request).await;
     until(|| fake.pids().first().copied()).await;
@@ -240,4 +246,70 @@ async fn concurrent_same_key_coalesces_without_holding_the_document_writer() {
         "fresh"
     );
     assert_eq!(fake.pids().len(), 2);
+}
+
+#[tokio::test]
+async fn cancelled_mcp_segmentation_leaves_the_key_free_for_a_real_retry() {
+    let directory = tempfile::tempdir().unwrap();
+    let document = directory.path().join("cancelled.quanta");
+    let fake = FakeWorker::new(directory.path());
+    let request = sam_request(&document, &fake).await;
+    let mut client = McpProcess::start(&fake.enabled).await;
+    client.call(2, Command::Segment, &request).await;
+    until(|| fake.pids().first().copied()).await;
+    client
+        .send(json!({
+            "jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 2}
+        }))
+        .await;
+    // The describe reply guarantees the server processed cancellation while the worker was held.
+    client
+        .call(3, Command::Describe, &json!({"document": document}))
+        .await;
+    assert_eq!(client.read().await["id"], 3);
+    fake.release();
+    client.call(4, Command::Segment, &request).await;
+    let reply = client.read().await;
+    assert_eq!(reply["id"], 4);
+    assert_eq!(
+        reply["result"]["structuredContent"]["mask_ids"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        fake.pids().len(),
+        2,
+        "the cancelled result must not be replayed"
+    );
+}
+
+#[tokio::test]
+async fn segmentation_can_be_cancelled_while_another_request_holds_the_claim_gate() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    let directory = tempfile::tempdir().unwrap();
+    let document = directory.path().join("queued.quanta");
+    let fake = FakeWorker::new(directory.path());
+    let request = sam_request(&document, &fake).await;
+    let claims = document.join(".inference");
+    fs::create_dir_all(&claims).unwrap();
+    let gate = fs::File::create_new(claims.join("gate")).unwrap();
+    gate.lock().unwrap();
+
+    let waiter = tokio::task::spawn_blocking(move || {
+        let polled = AtomicBool::new(false);
+        quanta_service::Service::new()
+            .with_request_cancellation(move || polled.swap(true, Ordering::Relaxed))
+            .execute(Command::Segment, request)
+    });
+    let result = tokio::time::timeout(Duration::from_secs(3), waiter).await;
+    drop(gate);
+    let error = result
+        .expect("waiter blocked on the gate")
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, "cancelled");
 }
