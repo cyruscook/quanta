@@ -128,10 +128,10 @@ impl Command {
             Self::Label => "Set, rename, or clear a user-visible label on a retained revision.",
             Self::Export => "Encode and atomically publish a revision at a named destination.",
             Self::ReviewLink => {
-                "Generate a local-project viewer link for a project or an exact retained revision."
+                "Prepare a native preview and a local Studio link for a revision or the current saved head."
             }
             Self::ReviewCreate => {
-                "Create a review of candidate revisions, each paired with its baseline, and return its viewer link."
+                "Prepare local previews, create a review of candidate and baseline pairs, and return its Studio link."
             }
             Self::ReviewRead => {
                 "Retrieve a review and its submitted feedback, or list all reviews in a document."
@@ -322,6 +322,8 @@ impl Command {
                 | Self::NeutralPatch
                 | Self::Compare
                 | Self::Export
+                | Self::ReviewLink
+                | Self::ReviewCreate
                 | Self::Verify
                 | Self::Backup
                 | Self::Restore

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the static site and review app for the GitHub Pages project path.
+# Build the static site and review app for the offline archive project path.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

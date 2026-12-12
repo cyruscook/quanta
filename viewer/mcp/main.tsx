@@ -34,7 +34,7 @@ export function ReviewApp(props: { examplePhoto: string }) {
             hidden={!view.viewerLink}
             onClick={(event) => actions().openViewer(event)}
           >
-            Open in Viewer <span class="external-icon" aria-hidden="true"></span>
+            Open in Studio <span class="external-icon" aria-hidden="true"></span>
           </a>
         </header>
 

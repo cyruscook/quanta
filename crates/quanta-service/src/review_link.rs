@@ -8,21 +8,19 @@ use crate::{
     ReviewLinkRequest, ReviewLinkResult, ReviewReadRequest, ReviewReadResult, Service,
 };
 
-const VIEWER: &str = "https://cyruscook.github.io/quanta/viewer/";
+const STUDIO: &str = "https://quantaedit.com/studio/local";
 
 impl Service {
-    pub fn with_studio_reviews(mut self) -> Self {
-        self.studio_reviews = true;
-        self
-    }
-
-    fn review_url(&self, fragment: &str) -> String {
-        let base = if self.studio_reviews {
-            "https://quantaedit.com/studio/local"
-        } else {
-            VIEWER
-        };
-        format!("{base}{fragment}")
+    pub(crate) fn prepare_studio_previews<'a>(
+        &self,
+        store: &Store,
+        manifest: &Manifest,
+        revisions: impl IntoIterator<Item = &'a String>,
+    ) -> Result<()> {
+        for revision in revisions.into_iter().collect::<BTreeSet<_>>() {
+            self.prepare_studio_preview(store, manifest, revision)?;
+        }
+        Ok(())
     }
 
     fn prepare_studio_preview(
@@ -46,41 +44,34 @@ impl Service {
 
     pub fn review_link(&self, request: ReviewLinkRequest) -> Result<ReviewLinkResult> {
         let (store, manifest) = Store::open_snapshot(&request.document)?;
-        let mut revision = request.revision;
-        let project_id = store.review_link_identity(revision.as_deref())?;
-        if self.studio_reviews {
-            // A later save may move the head to a revision without a native preview.
-            let selected = revision.get_or_insert_with(|| manifest.head.clone());
-            self.prepare_studio_preview(&store, &manifest, selected)?;
-        }
+        // A later save may move the head to a revision without a native preview.
+        let revision = request.revision.unwrap_or_else(|| manifest.head.clone());
+        let project_id = store.review_link_identity(Some(&revision))?;
+        self.prepare_studio_preview(&store, &manifest, &revision)?;
         let (project_name, mut fragment) = project_link(&store, &project_id);
-        if let Some(revision) = &revision {
-            fragment.push_str("&revision=");
-            fragment.push_str(revision);
-        }
+        fragment.push_str("&revision=");
+        fragment.push_str(&revision);
         Ok(ReviewLinkResult {
-            url: self.review_url(&fragment),
+            url: format!("{STUDIO}{fragment}"),
             fragment,
             project_name,
             project_id,
-            revision,
+            revision: Some(revision),
         })
     }
 
     pub fn review_create(&self, request: ReviewCreateRequest) -> Result<ReviewCreateResult> {
         let (store, manifest) = Store::open_snapshot(&request.document)?;
-        if self.studio_reviews {
-            // Invalid input must not trigger rendering; failed renders must not leave a new review.
-            manifest.validate_review_request(request.title.as_deref(), &request.items)?;
-            let revisions = request
+        // Invalid input must not trigger rendering; failed renders must not leave a new review.
+        manifest.validate_review_request(request.title.as_deref(), &request.items)?;
+        self.prepare_studio_previews(
+            &store,
+            &manifest,
+            request
                 .items
                 .iter()
-                .flat_map(|item| [&item.baseline_revision, &item.candidate_revision])
-                .collect::<BTreeSet<_>>();
-            for revision in revisions {
-                self.prepare_studio_preview(&store, &manifest, revision)?;
-            }
-        }
+                .flat_map(|item| [&item.baseline_revision, &item.candidate_revision]),
+        )?;
         let review = store.create_review(request.title, request.items)?;
         Ok(self.review_result(&store, manifest.project_id, review))
     }
@@ -125,7 +116,7 @@ impl Service {
         fragment.push_str(&review.id);
         ReviewCreateResult {
             review,
-            url: self.review_url(&fragment),
+            url: format!("{STUDIO}{fragment}"),
             fragment,
             project_name,
             project_id,

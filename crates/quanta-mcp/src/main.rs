@@ -105,7 +105,7 @@ impl ServerHandler for Quanta {
             .with_instructions(
                 concat!(
                     "Use quanta_review_create to show retained revisions and their baselines for human review. ",
-                    "Use quanta_review_app_open to reopen an existing review, and share its Viewer URL ",
+                    "Use quanta_review_app_open to reopen an existing review, and share its local Studio URL ",
                     "when an embedded review is unavailable. Use quanta_review_wait or quanta_review_read ",
                     "to retrieve the reviewer's submitted comments before acting on feedback.",
                 ),
@@ -251,6 +251,10 @@ impl ServerHandler for Quanta {
             let review_document = (command == Command::ReviewCreate)
                 .then(|| arguments.get("document")?.as_str().map(str::to_owned))
                 .flatten();
+            let review_source = arguments
+                .get("linked_source")
+                .and_then(Value::as_str)
+                .map(std::path::PathBuf::from);
             match service.execute(command, arguments) {
                 Ok(body) => {
                     let images: Vec<_> = [
@@ -265,11 +269,18 @@ impl ServerHandler for Quanta {
                     let mut result = CallToolResult::structured(body);
                     result.content.extend(images);
                     if let Some(document) = review_document {
-                        sessions.attach_created(&service, &document, &mut result);
+                        sessions.attach_created(&service, &document, review_source, &mut result);
                     }
                     result
                 }
-                Err(error) => CallToolResult::structured_error(json!(ErrorEnvelope { error })),
+                Err(error) => {
+                    let error = if matches!(command, Command::ReviewCreate | Command::ReviewLink) {
+                        review_app::app_error(error)
+                    } else {
+                        error
+                    };
+                    CallToolResult::structured_error(json!(ErrorEnvelope { error }))
+                }
             }
         })
         .await

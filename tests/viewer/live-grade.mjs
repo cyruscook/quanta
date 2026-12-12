@@ -9,8 +9,8 @@ import { cli, digest, objectPath } from './projects.mjs';
 
 const [tag, commit, site, native, pack, packArchive, output] = process.argv.slice(2);
 assert.ok(output, 'Run scripts/check-live-portable-grade with the release tag and merged commit.');
-const local = site.startsWith('https:') ? null : await serveViewer(site);
-const url = local?.url ?? new URL('viewer/', site).href;
+const local = await serveViewer(site);
+const url = local.url;
 const expectedBuild = { version: tag.slice(1), commit, channel: 'release' };
 const packId = 'quanta-adaptive-grade';
 const packUrl = `https://github.com/cyruscook/quanta/releases/download/${tag}/${packId}-1.zip`;
@@ -177,7 +177,7 @@ try {
   assertLocalRequests(requests, url);
 
   const evidence = {
-    result: 'pass', mode: local ? 'local-preflight' : 'published-pages', url, build,
+    result: 'pass', mode: process.env.QUANTA_VERIFY_LOCAL_ASSETS ? 'local-preflight' : 'published-archive', url, build,
     browser: { engine, version: browser.version() }, localGetRequests: requests.length,
     pack: { url: packUrl, zipSha256: archiveDigest, manifest: digest(manifestBytes), graph: graphPin.sha256, bytes: graphBytes.length },
     browserToNative: { revision, pixels: authored.pixel_digest, png: browserPng, lut: receipt.lut_sha256,
@@ -190,6 +190,6 @@ try {
   process.stdout.write(json);
 } finally {
   await browser?.close();
-  local?.server.close();
+  local.server.close();
   await rm(temp, { recursive: true, force: true });
 }

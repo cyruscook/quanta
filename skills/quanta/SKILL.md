@@ -116,13 +116,13 @@ Check `revision.recipe.operations` in the result and compare the new revision wi
 
 ## Review a candidate with someone
 
-1. Give each candidate a short photographic label with `label` (for example, “Warm highlights”). Call `review-create` (`quanta_review_create` in MCP) with the candidates and their baselines. Each item is a before-and-after pair in the same project. Record `review.id`. In a desktop host with MCP Apps, this call opens the interactive review in the conversation. To resume it later, call `quanta_review_app_open` with the same `document` and `review_id`.
+1. Give each candidate a short photographic label with `label` (for example, “Warm highlights”). Call `review-create` (`quanta_review_create` in MCP) with the candidates and their baselines. Each item is a before-and-after pair in the same project. For a linked original, include the user-authorised `linked_source` path when creating, linking or reopening a review. Record `review.id`. In a desktop host with MCP Apps, this call opens the interactive review in the conversation. To resume it later, call `quanta_review_app_open` with the same `document` and `review_id`.
 
    ```json
    {"document":"/work/photo.quanta","title":"Exposure options","items":[{"baseline_revision":"BASE","candidate_revision":"CANDIDATE"}]}
    ```
 
-2. Let the reviewer compare the photographs and submit their comments. In a desktop app, yield the turn so they can interact. On their next turn, retrieve the submitted comments with `quanta_review_read`. For a client without an embedded review, share the returned `url`. The reviewer can authorize the matching live folder in Viewer or import a snapshot and send back the downloaded feedback file. Place that file with its original name in the project's `review/` directory. For a self-hosted Viewer, append the returned `fragment` to its URL. To wait for external feedback, call `review-wait` (`quanta_review_wait`) with a timeout inside the client's request deadline. A timeout returns `submission: null`.
+2. Let the reviewer compare the photographs and submit their comments. In a desktop app, yield the turn so they can interact. On their next turn, retrieve the submitted comments with `quanta_review_read`. For a client without an embedded review, share the returned `url`. The reviewer selects the matching local folder in Studio without signing in or uploading it, then returns the downloaded feedback file. Place the file with its original name in the project's `review/` directory without overwriting an existing submission. For a self-hosted Viewer, append the returned `fragment` to its URL. To wait for external feedback, call `review-wait` (`quanta_review_wait`) with a timeout inside the client's request deadline. A timeout returns `submission: null`.
 
    ```json
    {"document":"/work/photo.quanta","review_id":"REVIEW_ID","timeout_ms":30000}
@@ -138,13 +138,13 @@ To name a retained revision in the viewer, call `label`. Send the same request w
 {"document":"/work/photo.quanta","revision":"CANDIDATE","label":"Softer exposure"}
 ```
 
-For a link to inspect a revision, call `review-link` (`quanta_review_link` in MCP) and use the returned `url`. Omit `revision` for a project link. The viewer can use a matching recent folder, have the reviewer authorize a local folder, or import a snapshot that includes the requested revision.
+For a link to inspect a revision, call `review-link` (`quanta_review_link` in MCP) and use the returned `url`. Omit `revision` to pin the currently saved head. The recipient needs a copy of the matching project with the prepared preview. The link contains the project name and IDs; never append a filesystem path.
 
 ```json
 {"document":"/work/photo.quanta","revision":"CANDIDATE"}
 ```
 
-To make a preview available when the browser cannot render a candidate, run the native `render` command on that revision with a suitable `long_edge` such as 1600 and the default sRGB profile. Quanta records the clean full-image preview in the document’s cache with its revision and renderer version. Include the desired revision IDs in `backup.review_revisions` to carry the verified previews in a portable snapshot.
+Review commands prepare the required native previews. Include all candidate and baseline IDs in `backup.review_revisions` to carry verified previews in a snapshot. For older comparisons, reopen the existing review to restore previews rather than creating another review.
 
 ## Make a local adjustment
 

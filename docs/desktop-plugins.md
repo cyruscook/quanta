@@ -62,4 +62,4 @@ Photograph by Rachel Michetti at Pikolo Espresso Bar (CC0). [Image source and cr
 
 For example, after submitting, ask “Use my comments to refine the warm version, then show me the result.” Ask the agent to save your choice or export it to a local file when you are ready.
 
-If the host displays a text result, open its Quanta Viewer link and select the corresponding local project. To revisit an embedded review, ask the agent to reopen that review for the same project. If the original was linked, give the agent its local path so Quanta can verify it.
+If the host only displays text or cannot show a comparison, open the [local Studio link](local-cli.md#review-a-local-project-in-studio), select the matching project, and return the downloaded feedback file. No sign-in or upload is needed. To revisit an embedded review, ask the agent to reopen its existing ID. For linked originals, explicitly authorise the local path so native Quanta can verify and render it.

@@ -118,9 +118,8 @@ async fn studio_prepares_local_comparisons_without_changing_the_saved_edit() {
         .call(Command::ReviewLink, live.clone(), &config)
         .await
         .success();
-    assert_eq!(ordinary_head["fragment"], fragment);
-    assert!(ordinary_head.get("revision").is_none());
     let pinned = studio(Command::ReviewLink, live.clone(), None).success();
+    assert_eq!(ordinary_head, pinned);
     assert_eq!(pinned["revision"], head);
     assert_eq!(pinned["url"], format!("{STUDIO}{fragment}&revision={head}"));
     let request = json!({"document": document, "revision": next});
@@ -130,8 +129,7 @@ async fn studio_prepares_local_comparisons_without_changing_the_saved_edit() {
         .call(Command::ReviewLink, request, &config)
         .await
         .success();
-    assert_eq!(ordinary["fragment"], exact["fragment"]);
-    assert_ne!(ordinary["url"], exact["url"]);
+    assert_eq!(ordinary, exact);
     let reopened = Transport::Cli
         .call(Command::Open, json!({"document": document}), &config)
         .await
@@ -203,6 +201,19 @@ async fn studio_requires_explicit_source_and_never_takes_a_destination_from_inpu
     assert_eq!(mismatch.body["error"]["code"], "source_digest_mismatch");
     let ready = studio(Command::ReviewLink, link, Some(&source)).success();
     assert!(!ready["url"].as_str().unwrap().contains("private-original"));
+    let denied = Transport::Mcp
+        .call(Command::ReviewLink, json!({"document": document}), &env)
+        .await;
+    assert!(denied.error);
+    assert_eq!(denied.body["error"]["code"], "source_unavailable");
+    assert!(!denied.body.to_string().contains("private-original"));
+    let request = json!({"document": document, "linked_source": source});
+    assert!(studio(Command::ReviewLink, request.clone(), Some(&source)).error);
+    let mcp = Transport::Mcp
+        .call(Command::ReviewLink, request, &env)
+        .await
+        .success();
+    assert_eq!(mcp, ready);
     verified_preview(&document.join("cache"), head);
     assert_eq!(fs::read(source).unwrap(), original);
 }

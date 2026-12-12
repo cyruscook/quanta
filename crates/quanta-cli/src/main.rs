@@ -16,7 +16,7 @@ fn main() -> ExitCode {
         println!("{USAGE}\n");
         println!("Read one command request as JSON from standard input.");
         println!(
-            "Use review-link or review-create with --studio [--linked-source PATH] before --json - to prepare local previews for Studio."
+            "Review links open in Studio. For linked originals pass linked_source in JSON or --studio --linked-source PATH before --json -."
         );
         println!("Use --schemas to print the command, operation, and intent recipe catalog.");
         println!(
@@ -89,7 +89,7 @@ fn execute(args: &[std::ffi::OsString]) -> Result<Value, Error> {
             if studio == "--studio"
                 && matches!(command, Command::ReviewLink | Command::ReviewCreate) =>
         {
-            let service = Service::one_shot().with_studio_reviews();
+            let service = Service::one_shot();
             match rest {
                 [] => service,
                 [flag, path] if flag == "--linked-source" && !path.is_empty() => {
@@ -100,12 +100,15 @@ fn execute(args: &[std::ffi::OsString]) -> Result<Value, Error> {
         }
         _ => return Err(invalid()),
     };
-    let request = serde_json::from_reader(io::stdin().lock()).map_err(|error| {
+    let request: Value = serde_json::from_reader(io::stdin().lock()).map_err(|error| {
         Error::new(
             "invalid_request",
             format!("Cannot read the JSON request: {error}"),
         )
         .field("json")
     })?;
+    if options.len() > 1 && request.get("linked_source").is_some() {
+        return Err(invalid());
+    }
     service.execute(command, request)
 }

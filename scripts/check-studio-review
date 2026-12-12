@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+page=$(mktemp)
+trap 'rm -f "$page"' EXIT
+# A redirect to sign-in or a generic 200 from the homepage is not a local review.
+status=$(curl -q --silent --show-error --max-time 30 --output "$page" \
+  --write-out '%{http_code} %{content_type}' https://quantaedit.com/studio/local)
+if [[ $status != "200 text/html"* ]] || ! grep -Fq 'id="studio-app"' "$page" || ! grep -Fq '<h1>Local review</h1>' "$page"; then
+  echo "Local Studio is not serving its anonymous review page ($status)." >&2
+  exit 1
+fi
+echo 'Local Studio serves the anonymous review page.'

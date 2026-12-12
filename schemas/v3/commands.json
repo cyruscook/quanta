@@ -11728,7 +11728,7 @@
       }
     },
     "review-create": {
-      "description": "Create a review of candidate revisions, each paired with its baseline, and return its viewer link.",
+      "description": "Prepare local previews, create a review of candidate and baseline pairs, and return its Studio link.",
       "input_schema": {
         "$defs": {
           "ReviewItemRequest": {
@@ -11764,6 +11764,10 @@
             "maxItems": 100,
             "minItems": 1,
             "type": "array"
+          },
+          "linked_source": {
+            "description": "Explicitly authorize an external file matching the linked source for this request.",
+            "type": "string"
           },
           "title": {
             "type": [
@@ -11865,12 +11869,16 @@
       }
     },
     "review-link": {
-      "description": "Generate a local-project viewer link for a project or an exact retained revision.",
+      "description": "Prepare a native preview and a local Studio link for a revision or the current saved head.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "document": {
+            "type": "string"
+          },
+          "linked_source": {
+            "description": "Explicitly authorize an external file matching the linked source for this request.",
             "type": "string"
           },
           "revision": {
