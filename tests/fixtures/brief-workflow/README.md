@@ -1,0 +1,9 @@
+# Brief to saved delivery references
+
+These project-owned CC0-1.0 synthetic RGBA16 charts test a specific editing brief: offer natural and warm local alternatives, refine the warm choice while retaining the selection, save it, and deliver that exact revision after moving the project. They are numerical references, not a benchmark of an agent's aesthetic judgment or language understanding.
+
+The two cases cover scene-linear input and EXIF-6 sRGB input. Unequal channel ramps, alternating detail, low code values and three nonzero alpha levels expose channel swaps, transfer errors, shifted masks and lost straight alpha. Each crop retains both selected pixels and protected surroundings.
+
+`python3 tests/fixtures/brief-workflow/generate.py` regenerates the pinned inputs, little-endian float64 working-RGBA references and 16-bit sRGB PNG references. The generator uses Python's standard library and 70-digit decimal arithmetic for the sRGB transfer and exposure calculation. It never calls Quanta, its codecs or its renderer. `cases.json` records the brief, variant parameters, geometry, tolerances and every asset hash. The working tolerance permits float32 rounding; exported samples may differ by at most one 16-bit code. Outside the selection, the conformance test additionally requires exact equality with the unedited crop.
+
+Run `cargo test -p quanta-conformance --locked --test brief_workflow`. Every operation uses the real CLI in a fresh process. The gate checks all working channels and all independently decoded PNG samples for both candidates and the refinement, leaves head unchanged until save, removes source and cache before relocation, and checks cold replay and repeated exports after warming the cache with the rejected candidate. Ordinary workspace tests run this gate on Linux and Apple Silicon.

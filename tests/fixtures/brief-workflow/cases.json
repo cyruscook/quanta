@@ -1,0 +1,114 @@
+{
+  "brief": "Offer a natural lift and a warmer alternative inside the selection; preserve every outside pixel and straight alpha. Choose warm, reduce its warmth and lift it slightly, then save and deliver that refinement.",
+  "refine": "warm",
+  "working_max_abs": 3e-07,
+  "png16_max_code_error": 1,
+  "variants": {
+    "natural": {
+      "ev": 0.5,
+      "gains": [
+        1,
+        1,
+        1
+      ]
+    },
+    "warm": {
+      "ev": 0.25,
+      "gains": [
+        1.125,
+        1,
+        0.875
+      ]
+    },
+    "refined": {
+      "ev": 0.375,
+      "gains": [
+        1.0625,
+        1,
+        0.9375
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "linear",
+      "orientation": 1,
+      "interpretation": "scene-linear-srgb-v1",
+      "crop": [
+        2,
+        1,
+        12,
+        10
+      ],
+      "selection": [
+        4,
+        3,
+        6,
+        5
+      ],
+      "source": "linear-source.png",
+      "references": {
+        "natural": {
+          "working": "linear-natural.rgba-f64le",
+          "png": "linear-natural.png"
+        },
+        "warm": {
+          "working": "linear-warm.rgba-f64le",
+          "png": "linear-warm.png"
+        },
+        "refined": {
+          "working": "linear-refined.rgba-f64le",
+          "png": "linear-refined.png"
+        }
+      }
+    },
+    {
+      "id": "rotated-srgb",
+      "orientation": 6,
+      "interpretation": "srgb-v1",
+      "crop": [
+        1,
+        2,
+        10,
+        12
+      ],
+      "selection": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "source": "rotated-srgb-source.png",
+      "references": {
+        "natural": {
+          "working": "rotated-srgb-natural.rgba-f64le",
+          "png": "rotated-srgb-natural.png"
+        },
+        "warm": {
+          "working": "rotated-srgb-warm.rgba-f64le",
+          "png": "rotated-srgb-warm.png"
+        },
+        "refined": {
+          "working": "rotated-srgb-refined.rgba-f64le",
+          "png": "rotated-srgb-refined.png"
+        }
+      }
+    }
+  ],
+  "sha256": {
+    "linear-source.png": "d613dc7f665f5bea581e44ec7ba67d50017a9541be4fb5e25f877e28e488d6e6",
+    "linear-natural.rgba-f64le": "403baaef1800a098a84c4a91e210db5c0b3916e2d81886f340f0d556010c9841",
+    "linear-natural.png": "7163ee227efe14268cfd6de130e765373fb68abe8fb6597cc7c21b7f325cb25b",
+    "linear-warm.rgba-f64le": "3a22b5604fda83b0f5668cc1a8ac01e9e8d10277e5471c775af268fa971d9825",
+    "linear-warm.png": "43d2028a9227c9f267d6e1daf5af706f058b0a08cbbd3c56e09020561c8802a5",
+    "linear-refined.rgba-f64le": "4fce95335bacb09ffd110ed3b02b4f6962f9efbccc1591ff7e217fa5ae29bf39",
+    "linear-refined.png": "8a479e5d2e126a8a761bbc6e840b411e60b84b20af727b60add16e21102ba083",
+    "rotated-srgb-source.png": "a093b7c9ad1b4ea3e5a2931a7ee121a0de246a0d46cb9aa83281b1fe6b9b7fa0",
+    "rotated-srgb-natural.rgba-f64le": "9d92d881ec7ec32700af73da6d594fa4ef27a3842cd65bd059091d7936969a42",
+    "rotated-srgb-natural.png": "7e3c7d33f8fa86db0209399da267113aefaad1bad3fbdeb933be2028202f3997",
+    "rotated-srgb-warm.rgba-f64le": "420c5ebbb75e123a5770cae9e86b819f35cbbc02ed2e9eb8347a3a310dbb0fd3",
+    "rotated-srgb-warm.png": "bd011ad764efbb0168bce3f7b8ad22e454cbb845037a5010915d483273983ed5",
+    "rotated-srgb-refined.rgba-f64le": "963d91f13e7822d6265a2edc8cfcd28f238798a211faba8f44f083b5078e29d9",
+    "rotated-srgb-refined.png": "af6c2002f1c68cdf993c12d41f3cfe1f32ba9470f2fd1030c33c65a23e9d8af9"
+  }
+}
