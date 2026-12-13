@@ -261,7 +261,14 @@ async fn review_links_use_a_stable_local_project_identity_across_transports() {
         .await
         .success();
     let stored = fs::read(&path).unwrap();
-    assert_eq!(stored, before);
+    let reopened = Transport::Cli
+        .call(Command::Open, json!({"document": document}), &config)
+        .await
+        .success();
+    assert_eq!(reopened["head"], revision);
+    assert!(document
+        .join(format!("cache/preview-{revision}.json"))
+        .is_file());
     let project_id = link["project_id"].as_str().unwrap();
     assert_eq!(project_id.len(), 64);
     let fragment = format!(
@@ -270,7 +277,7 @@ async fn review_links_use_a_stable_local_project_identity_across_transports() {
     assert_eq!(link["fragment"], fragment);
     assert_eq!(
         link["url"],
-        format!("https://cyruscook.github.io/quanta/viewer/{fragment}")
+        format!("https://quantaedit.com/studio/local{fragment}")
     );
     assert_eq!(link["project_name"], "Art & é.quanta");
     assert_eq!(link["revision"], revision);
@@ -287,8 +294,7 @@ async fn review_links_use_a_stable_local_project_identity_across_transports() {
         .call(Command::ReviewLink, json!({"document": document}), &config)
         .await
         .success();
-    assert_eq!(project_link["project_id"], project_id);
-    assert!(project_link.get("revision").is_none());
+    assert_eq!(project_link, link);
     assert_eq!(fs::read(&path).unwrap(), stored);
 }
 

@@ -1,6 +1,6 @@
 import { batch } from "solid-js";
 import { MAX_COMMENT_BYTES, cleanComment, commentByteLength, reviewDraftKey, savedDraft, saveDraft, clearDraft, reviewComments, submittedDate } from "../review/feedback";
-import { createReviewBridge } from "./bridge.js";
+import { createReviewBridge, studioReviewUrl } from "./bridge.js";
 import { createProject } from "./project.js";
 
 /** @param {import("./view-state").SetMcpView} setView */
@@ -232,16 +232,6 @@ export function startReviewApp(setView) {
     node.hidden = !text;
   }
 
-  function fallbackUrl(value) {
-    if (typeof value !== "string") return null;
-    try {
-      const url = new URL(value);
-      return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
-    } catch {
-      return null;
-    }
-  }
-
   function canUseTools() {
     return host.state === "ready" && !session?.expired;
   }
@@ -279,8 +269,8 @@ export function startReviewApp(setView) {
 
   function receiveResult(result) {
     if (result?.structuredContent?.studio) { renderStudio(result.structuredContent); return; }
-    const { review, url, project_id: projectId, project_name: projectName } = result?.structuredContent ?? {};
-    const link = fallbackUrl(url);
+    const { review, project_id: projectId, project_name: projectName } = result?.structuredContent ?? {};
+    const link = result?.isError ? null : studioReviewUrl(result?.structuredContent);
     setView("viewerLink", link ?? undefined);
     if (result?.isError || typeof review?.id !== "string" || typeof projectId !== "string"
       || !Array.isArray(review.items) || !review.items.length
@@ -320,10 +310,10 @@ export function startReviewApp(setView) {
 
   function updateNotice() {
     const notice = session.expired
-      ? (session.link ? "This in-chat review has expired. Continue in Quanta Viewer." : "This in-chat review has expired. Open the review again.")
+      ? (session.link ? "This in-chat review has expired. Continue in local Studio." : "This in-chat review has expired. Open the review again.")
       : !canUseTools()
-        ? (session.link ? "In-chat review is unavailable. Continue in Quanta Viewer." : "In-chat review is unavailable. Open the review again.")
-        : session.linkFailed ? "Open the Viewer link again to try opening it directly." : "";
+        ? (session.link ? "In-chat review is unavailable. Continue in local Studio." : "In-chat review is unavailable. Open the review again.")
+        : session.linkFailed ? "Open the Studio link again to try opening it directly." : "";
     setView("review", "notice", notice);
   }
 

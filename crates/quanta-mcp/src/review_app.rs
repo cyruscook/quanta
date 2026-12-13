@@ -44,7 +44,7 @@ impl AppTool {
     pub fn definition(self) -> Tool {
         let description = match self {
             Self::Open => {
-                "Open an existing Quanta photo review and return its Viewer fallback link."
+                "Open an existing Quanta photo review and return its local Studio fallback link."
             }
             Self::Preview => {
                 "Load the baseline and candidate images for one item in the open review."
@@ -78,7 +78,7 @@ impl AppTool {
             Self::Open => {
                 let request: ReviewAppOpenRequest = parse_request(arguments)?;
                 let document = request.document.clone();
-                let launch = service.review_app_open(request)?;
+                let launch = service.review_app_open(request).map_err(app_error)?;
                 let _ = crate::history::remember(&document, &launch.body);
                 let body = json!(launch.body);
                 Ok(CallToolResult::structured(body).with_meta(sessions.launch_meta(launch).ok()))
@@ -263,22 +263,29 @@ impl Sessions {
                 json!({"quanta/reviewToken":s.token,"quanta/reviewLabels":s.labels}),
             )
         };
+        access.refresh_studio_previews(service).map_err(app_error)?;
         metadata["quanta/reviewSubmission"] = json!(access.current_submission()?);
         metadata["quanta/comparison"] = json!(crate::studio::preference().ok());
         Ok(CallToolResult::structured(body).with_meta(Some(meta(metadata))))
     }
 
-    pub fn attach_created(&self, service: &Service, document: &str, result: &mut CallToolResult) {
+    pub fn attach_created(
+        &self,
+        service: &Service,
+        document: &str,
+        linked_source: Option<std::path::PathBuf>,
+        result: &mut CallToolResult,
+    ) {
         let Some(body) = &result.structured_content else {
             return;
         };
         let Some(review_id) = body.pointer("/review/id").and_then(Value::as_str) else {
             return;
         };
-        let Ok(launch) = service.review_app_open(ReviewAppOpenRequest {
+        let Ok(launch) = service.attach_created_review(ReviewAppOpenRequest {
             document: document.into(),
             review_id: review_id.to_owned(),
-            linked_source: None,
+            linked_source,
         }) else {
             return;
         };
@@ -339,12 +346,12 @@ fn preview_error(error: Error) -> Error {
         }
         "source_unavailable" => Error::new(
             "source_unavailable",
-            "The original photo is unavailable. Reopen the review with the linked original or use Quanta Viewer.",
+            "The original photo is unavailable. Reopen the review with the linked original or use local Studio.",
         ),
         "cancelled" => app_error(error),
         _ => Error::new(
             "review_preview_failed",
-            "Could not render this comparison. Try again or open it in Quanta Viewer.",
+            "Could not render this comparison. Try again or open it in local Studio.",
         )
         .retryable(error.retryable),
     }
@@ -357,13 +364,13 @@ fn submit_error(error: Error) -> Error {
         }
         _ => Error::new(
             "review_submit_failed",
-            "Could not save feedback to the project. Try again or open it in Quanta Viewer.",
+            "Could not save feedback to the project. Try again or open it in local Studio.",
         )
         .retryable(error.retryable),
     }
 }
 
-fn app_error(mut error: Error) -> Error {
+pub(crate) fn app_error(mut error: Error) -> Error {
     error.details.clear();
     error
 }

@@ -7,7 +7,7 @@ use quanta_store::{Manifest, Review, ReviewComment, ReviewSubmission, Store};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{ReviewCreateResult, Service, evaluation::Work, review_link::review_result};
+use crate::{ReviewCreateResult, Service, evaluation::Work};
 
 const PREVIEW_LONG_EDGES: [u32; 5] = [1600, 1280, 960, 640, 448];
 const MAX_IMAGE_BYTES: usize = 1024 * 1024;
@@ -86,15 +86,36 @@ pub struct ReviewAppImage {
 
 impl Service {
     pub fn review_app_open(&self, request: ReviewAppOpenRequest) -> Result<ReviewAppLaunch> {
-        let service = request
+        self.open_review_session(request, true)
+    }
+
+    /// Attach the embedded app immediately after review-create prepared every comparison.
+    pub fn attach_created_review(&self, request: ReviewAppOpenRequest) -> Result<ReviewAppLaunch> {
+        self.open_review_session(request, false)
+    }
+
+    fn open_review_session(
+        &self,
+        request: ReviewAppOpenRequest,
+        prepare: bool,
+    ) -> Result<ReviewAppLaunch> {
+        let authorized = request
             .linked_source
             .map(|path| self.with_linked_source(path));
-        let (store, manifest) = service
-            .as_ref()
-            .unwrap_or(self)
-            .open_snapshot(&request.document)?;
+        let service = authorized.as_ref().unwrap_or(self);
+        let (store, manifest) = service.open_snapshot(&request.document)?;
         let review = manifest.review(&request.review_id)?.clone();
         let submission = store.read_review_submission(&manifest.project_id, &review)?;
+        if prepare {
+            service.prepare_studio_previews(
+                &store,
+                &manifest,
+                review
+                    .items
+                    .iter()
+                    .flat_map(|item| [&item.baseline_revision, &item.candidate_revision]),
+            )?;
+        }
         let mut labels = BTreeMap::new();
         for item in &review.items {
             labels.insert(
@@ -105,7 +126,7 @@ impl Service {
                 },
             );
         }
-        let body = review_result(&store, manifest.project_id.clone(), review.clone());
+        let body = self.review_result(&store, manifest.project_id.clone(), review.clone());
         Ok(ReviewAppLaunch {
             body,
             access: ReviewAppAccess {
@@ -200,6 +221,27 @@ impl ReviewAppAccess {
             ));
         }
         Ok(manifest)
+    }
+
+    pub fn refresh_studio_previews(&self, service: &Service) -> Result<()> {
+        let manifest = self.snapshot()?;
+        let authorized = match manifest.source_storage {
+            quanta_store::SourceStorage::Linked { .. } => {
+                Some(service.with_linked_source(self.store.source_path_from(&manifest)?))
+            }
+            _ => None,
+        };
+        authorized
+            .as_ref()
+            .unwrap_or(service)
+            .prepare_studio_previews(
+                &self.store,
+                &manifest,
+                self.review
+                    .items
+                    .iter()
+                    .flat_map(|item| [&item.baseline_revision, &item.candidate_revision]),
+            )
     }
 
     pub fn current_submission(&self) -> Result<Option<ReviewSubmission>> {

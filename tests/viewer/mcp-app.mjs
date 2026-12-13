@@ -94,7 +94,7 @@ function checkFallback(launch, document) {
   const review = success(launch);
   assert.deepEqual(Object.keys(review).sort(), ['fragment', 'project_id', 'project_name', 'review', 'url']);
   const url = new URL(review.url);
-  assert.equal(url.origin + url.pathname, 'https://cyruscook.github.io/quanta/viewer/');
+  assert.equal(url.origin + url.pathname, 'https://quantaedit.com/studio/local');
   assert.equal(url.hash, review.fragment);
   assert.ok(url.hash.startsWith('#review?'));
   const parameters = new URLSearchParams(url.hash.slice('#review?'.length));
@@ -104,6 +104,38 @@ function checkFallback(launch, document) {
   for (const text of [JSON.stringify(review), JSON.stringify(launch.content)]) {
     assert.ok(!text.includes(document), 'The Review App must not expose an absolute project path');
     if (launch._meta?.[tokenKey]) assert.ok(!text.includes(launch._meta[tokenKey]), 'Review tokens must stay in _meta');
+  }
+}
+
+async function checkStudioHandoff(sandbox, browser, mcp, launch, document) {
+  const body = success(launch);
+  const revisions = new Set(body.review.items.flatMap(item => [item.candidate_revision, item.baseline_revision]));
+  await mcp.success('quanta_backup', {
+    document, destination: document + '.snapshot', review_revisions: [...revisions],
+  });
+  for (const code of ['preview_too_large', 'review_session_expired']) {
+    const unavailable = {
+      call: async name => {
+        assert.equal(name, previewTool);
+        return { isError: true, structuredContent: { error: { code, message: code, retryable: false } } };
+      },
+    };
+    const host = await sandbox.open(browser, unavailable, { theme: 'light', viewport: { width: 375, height: 812 } });
+    try {
+      await host.show(launch);
+      const { frame } = host;
+      await waitFor(code, async () => (await frame.locator('#preview-message').textContent()) === code);
+      const link = frame.getByRole('link', { name: 'Open in Studio' });
+      assert.equal(await link.getAttribute('href'), body.url);
+      await link.click();
+      const event = await waitFor('local Studio fallback', async () => (
+        (await host.events()).find(({ method }) => method === 'ui/open-link')
+      ));
+      assert.equal(event.params.url, body.url);
+      host.verify();
+    } finally {
+      await host.close();
+    }
   }
 }
 
@@ -264,10 +296,10 @@ async function desktopFlow(host, launch) {
   await frame.locator('html[data-display-mode="inline"]:not([data-inspecting])').waitFor();
   assert.equal(await comment.isVisible(), true);
 
-  const fallback = frame.locator('#open-viewer');
+  const fallback = frame.getByRole('link', { name: 'Open in Studio' });
   assert.equal(await fallback.getAttribute('href'), body.url);
   await fallback.click();
-  const openLink = await waitFor('the Viewer link to reach the host', async () => (
+  const openLink = await waitFor('the local Studio link to reach the host', async () => (
     (await host.events()).find(({ method }) => method === 'ui/open-link')
   ));
   assert.equal(openLink.params.url, body.url);
@@ -431,6 +463,7 @@ try {
 
   sandbox = await serveReviewApp(html);
   browser = await launchBrowser(process.env.QUANTA_MCP_APP_BROWSER ?? 'chromium');
+  await checkStudioHandoff(sandbox, browser, mcp, launch, document);
   const studio = await sandbox.open(browser, mcp, {theme:'dark', viewport:{width:375,height:812}});
   try {
     await studio.show(await mcp.call('quanta_studio', {}));

@@ -24,7 +24,7 @@ export function checkSiteRequest(request, siteUrl) {
   assert.equal(request.hasBody, false);
   const site = new URL(siteUrl);
   assert.equal(url.origin, site.origin, `Unexpected network destination ${request.url}`);
-  assert.ok(url.pathname.startsWith(site.pathname), `Request escaped the Pages project path: ${request.url}`);
+  assert.ok(url.pathname.startsWith(site.pathname), `Request escaped the offline archive project path: ${request.url}`);
   const path = url.pathname.slice(site.pathname.length);
   assert.ok(siteAsset(path, url.search), `Unexpected static asset ${request.url}`);
 }

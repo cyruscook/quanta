@@ -22,7 +22,17 @@ Send one request to `quanta COMMAND --json -` on standard input and read one JSO
 | `backup` | Pass a new directory path as `destination`; include `bundle_source: true` to embed a linked original. |
 | `verify` and `open` | Use the backup directory as `document`. Verify the source and retained data, then reopen and check the saved head. |
 
-The project stores candidates independently of the saved head. Keep the entire snapshot, including its catalog, objects and any review sidecars. The free Viewer can open a local folder or a supported ZIP to review the project. Its storage and file limits apply when editing in the browser. [Agent examples](../skills/quanta/SKILL.md) · [Backup and recovery](RECOVERY.md) · [Browser compatibility](compatibility.md)
+The project stores candidates independently of the saved head. Keep the entire snapshot, including its catalog, objects and any review sidecars. For offline browser authoring and export, use the downloadable Viewer archive within its storage and file limits. [Agent examples](../skills/quanta/SKILL.md) · [Backup and recovery](RECOVERY.md) · [Browser compatibility](compatibility.md)
+
+## Review a local project in Studio
+
+Use `quanta review-link --json -` with `document` and optionally `revision`. Without a revision, the link pins the head as it is now. Use `quanta review-create --json -` with [candidate and baseline pairs](../skills/quanta/SKILL.md#review-a-candidate-with-someone) to collect comments. For linked originals, include an explicitly authorised `linked_source` path in the request. The stored path alone is not permission.
+
+Open the returned URL and select the matching project directory on your device. Loading Studio requires a connection, not an account. The URL fragment contains the folder name and IDs, not an access key or a photo. Studio reads the prepared previews locally, without uploading the project or opening the original. To return feedback, put the downloaded file with its original name in the project's `review/` directory and use `review-read`. Do not overwrite an existing submission.
+
+For a snapshot, include every candidate and baseline ID in `backup.review_revisions`. The full project can contain the original, so do not send the project to someone just to pass on a link.
+
+**Old links:** upgrade the CLI or desktop plugin. For a single revision, make a fresh link. For an existing comparison, use `quanta_review_app_open` with the original review ID. With the CLI, find the pairs with `review-read`, run `review-link` once per distinct revision to restore previews, then append the original `#review?…` fragment to `https://quantaedit.com/studio/local`. Do not repeat `review-create`: that makes a different review. If Studio is unavailable, append that fragment to your [locally served Viewer](compatibility.md#browser-authoring-and-review) URL.
 
 ## Hosted MCP and existing desktop installations
 

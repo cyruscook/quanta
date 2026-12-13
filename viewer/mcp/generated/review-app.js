@@ -181,7 +181,7 @@ function ee(e, t, n) {
 	try {
 		r = e.fn(t);
 	} catch (t) {
-		return e.pure && (p && p.running ? (e.tState = l, e.tOwned && e.tOwned.forEach((e) => z(e)), e.tOwned = void 0) : (e.state = l, e.owned && e.owned.forEach((e) => z(e)), e.owned = null)), e.updatedAt = n + 1, ue(t);
+		return e.pure && (p && p.running ? (e.tState = l, e.tOwned && e.tOwned.forEach((e) => z(e)), e.tOwned = void 0) : (e.state = l, e.owned && e.owned.forEach((e) => z(e)), e.owned = null)), e.updatedAt = n + 1, V(t);
 	} finally {
 		m = a, f = i;
 	}
@@ -233,7 +233,7 @@ function R(e, t) {
 		let t = e();
 		return ne(n), t;
 	} catch (e) {
-		n || (g = null), h = null, ue(e);
+		n || (g = null), h = null, V(e);
 	}
 }
 function ne(e) {
@@ -314,7 +314,7 @@ function z(e, t) {
 		for (n = e.tOwned.length - 1; n >= 0; n--) z(e.tOwned[n]);
 		delete e.tOwned;
 	}
-	if (p && p.running && e.pure) ce(e, !0);
+	if (p && p.running && e.pure) B(e, !0);
 	else if (e.owned) {
 		for (n = e.owned.length - 1; n >= 0; n--) z(e.owned[n]);
 		e.owned = null;
@@ -325,21 +325,21 @@ function z(e, t) {
 	}
 	p && p.running ? e.tState = 0 : e.state = 0;
 }
-function ce(e, t) {
-	if (t || (e.tState = 0, p.disposed.add(e), se(e)), e.owned) for (let t = 0; t < e.owned.length; t++) ce(e.owned[t]);
+function B(e, t) {
+	if (t || (e.tState = 0, p.disposed.add(e), se(e)), e.owned) for (let t = 0; t < e.owned.length; t++) B(e.owned[t]);
 }
-function B(e) {
+function ce(e) {
 	return e instanceof Error ? e : Error(typeof e == "string" ? e : "Unknown error", { cause: e });
 }
 function le(e, t, n) {
 	try {
 		for (let n of t) n(e);
 	} catch (e) {
-		ue(e, n && n.owner || null);
+		V(e, n && n.owner || null);
 	}
 }
-function ue(e, t = f) {
-	let n = s && t && t.context && t.context[s], r = B(e);
+function V(e, t = f) {
+	let n = s && t && t.context && t.context[s], r = ce(e);
 	if (!n) throw r;
 	g ? g.push({
 		fn() {
@@ -348,17 +348,17 @@ function ue(e, t = f) {
 		state: l
 	}) : le(r, n, t);
 }
-var de = Symbol("fallback");
-function fe(e) {
+var ue = Symbol("fallback");
+function de(e) {
 	for (let t = 0; t < e.length; t++) e[t]();
 }
-function pe(e, t, n = {}) {
+function fe(e, t, n = {}) {
 	let r = [], i = [], o = [], s = 0, c = t.length > 1 ? [] : null;
-	return D(() => fe(o)), () => {
+	return D(() => de(o)), () => {
 		let l = e() || [], u = l.length, d, f;
 		return l[a], T(() => {
 			let e, t, a, m, h, g, _, y, b;
-			if (u === 0) s !== 0 && (fe(o), o = [], r = [], i = [], s = 0, c &&= []), n.fallback && (r = [de], i[0] = v((e) => (o[0] = e, n.fallback())), s = 1);
+			if (u === 0) s !== 0 && (de(o), o = [], r = [], i = [], s = 0, c &&= []), n.fallback && (r = [ue], i[0] = v((e) => (o[0] = e, n.fallback())), s = 1);
 			else if (s === 0) {
 				for (i = Array(u), f = 0; f < u; f++) r[f] = l[f], i[f] = v(p);
 				s = u;
@@ -381,13 +381,13 @@ function pe(e, t, n = {}) {
 		}
 	};
 }
-function me(e, t, n = {}) {
+function pe(e, t, n = {}) {
 	let r = [], i = [], o = [], s = [], c = 0, l;
-	return D(() => fe(o)), () => {
+	return D(() => de(o)), () => {
 		let u = e() || [], d = u.length;
 		return u[a], T(() => {
-			if (d === 0) return c !== 0 && (fe(o), o = [], r = [], i = [], c = 0, s = []), n.fallback && (r = [de], i[0] = v((e) => (o[0] = e, n.fallback())), c = 1), i;
-			for (r[0] === de && (o[0](), o = [], r = [], i = [], c = 0), l = 0; l < d; l++) l < r.length && r[l] !== u[l] ? s[l](() => u[l]) : l >= r.length && (i[l] = v(f));
+			if (d === 0) return c !== 0 && (de(o), o = [], r = [], i = [], c = 0, s = []), n.fallback && (r = [ue], i[0] = v((e) => (o[0] = e, n.fallback())), c = 1), i;
+			for (r[0] === ue && (o[0](), o = [], r = [], i = [], c = 0), l = 0; l < d; l++) l < r.length && r[l] !== u[l] ? s[l](() => u[l]) : l >= r.length && (i[l] = v(f));
 			for (; l < r.length; l++) o[l]();
 			return c = s.length = o.length = d, r = u.slice(0), i = i.slice(0, c);
 		});
@@ -398,17 +398,17 @@ function me(e, t, n = {}) {
 		}
 	};
 }
-function V(e, t) {
+function H(e, t) {
 	return T(() => e(t || {}));
 }
-var he = (e) => `Stale read from <${e}>.`;
-function H(e) {
+var me = (e) => `Stale read from <${e}>.`;
+function he(e) {
 	let t = "fallback" in e && { fallback: () => e.fallback };
-	return C(pe(() => e.each, e.children, t || void 0));
+	return C(fe(() => e.each, e.children, t || void 0));
 }
 function ge(e) {
 	let t = "fallback" in e && { fallback: () => e.fallback };
-	return C(me(() => e.each, e.children, t || void 0));
+	return C(pe(() => e.each, e.children, t || void 0));
 }
 function _e(e) {
 	let t = e.keyed, n = C(() => e.when, void 0, void 0), r = t ? n : C(n, void 0, { equals: (e, t) => !e == !t });
@@ -417,7 +417,7 @@ function _e(e) {
 		if (i) {
 			let a = e.children;
 			return typeof a == "function" && a.length > 0 ? T(() => a(t ? i : () => {
-				if (!T(r)) throw he("Show");
+				if (!T(r)) throw me("Show");
 				return n();
 			})) : a;
 		}
@@ -462,7 +462,7 @@ var be = "_$DX_DELEGATE";
 function xe(e, t, n, r = {}) {
 	let i;
 	return v((r) => {
-		i = r, t === document ? e() : K(t, e(), !n && t.firstChild ? null : void 0, n);
+		i = r, t === document ? e() : G(t, e(), !n && t.firstChild ? null : void 0, n);
 	}, r.owner), () => {
 		i(), t.textContent = "";
 	};
@@ -474,24 +474,24 @@ function U(e, t, n, r) {
 	}, o = t ? () => T(() => document.importNode(i ||= a(), !0)) : () => (i ||= a()).cloneNode(!0);
 	return o.cloneNode = o, o;
 }
-function W(e, t = window.document) {
+function Se(e, t = window.document) {
 	let n = t[be] || (t[be] = /* @__PURE__ */ new Set());
 	for (let r = 0, i = e.length; r < i; r++) {
 		let i = e[r];
 		n.has(i) || (n.add(i), t.addEventListener(i, we));
 	}
 }
-function G(e, t, n) {
-	Ce(e) || (n == null ? e.removeAttribute(t) : e.setAttribute(t, n));
+function W(e, t, n) {
+	K(e) || (n == null ? e.removeAttribute(t) : e.setAttribute(t, n));
 }
-function Se(e, t) {
-	Ce(e) || (t == null ? e.removeAttribute("class") : e.className = t);
+function Ce(e, t) {
+	K(e) || (t == null ? e.removeAttribute("class") : e.className = t);
 }
-function K(e, t, n, r) {
+function G(e, t, n, r) {
 	if (n !== void 0 && !r && (r = []), typeof t != "function") return Te(e, t, r, n);
 	x((r) => Te(e, t(), r, n), r);
 }
-function Ce(t) {
+function K(t) {
 	return !!e.context && !e.done && (!t || t.isConnected);
 }
 function we(t) {
@@ -533,7 +533,7 @@ function we(t) {
 	}
 }
 function Te(e, t, n, r, i) {
-	let a = Ce(e);
+	let a = K(e);
 	if (a) {
 		!n && (n = [...e.childNodes]);
 		let t = [];
@@ -627,7 +627,7 @@ function q(e, t, n, r) {
 // review/FeedbackSummary.tsx
 var Oe = /*#__PURE__*/ U("<button type=button>Edit"), ke = /*#__PURE__*/ U("<li><h3></h3><p>");
 function Ae(e) {
-	return V(H, {
+	return H(he, {
 		get each() {
 			return e.entries;
 		},
@@ -635,10 +635,10 @@ function Ae(e) {
 			let r = () => !!t.comment?.trim();
 			return (() => {
 				var i = ke(), a = i.firstChild, o = a.nextSibling;
-				return K(a, () => t.label), K(o, (() => {
+				return G(a, () => t.label), G(o, (() => {
 					var e = ve(() => !!r());
 					return () => e() ? t.comment : "No comment";
-				})()), K(i, V(_e, {
+				})()), G(i, H(_e, {
 					get when() {
 						return e.editable;
 					},
@@ -646,25 +646,25 @@ function Ae(e) {
 						var t = Oe();
 						return t.$$click = () => e.edit(n()), x((r) => {
 							var i = `Edit comment for revision ${n() + 1}`, a = e.busy;
-							return i !== r.e && G(t, "aria-label", r.e = i), a !== r.t && (t.disabled = r.t = a), r;
+							return i !== r.e && W(t, "aria-label", r.e = i), a !== r.t && (t.disabled = r.t = a), r;
 						}, {
 							e: void 0,
 							t: void 0
 						}), t;
 					}
-				}), null), x(() => Se(o, r() ? void 0 : e.emptyClass)), i;
+				}), null), x(() => Ce(o, r() ? void 0 : e.emptyClass)), i;
 			})();
 		}
 	});
 }
-W(["click"]);
+Se(["click"]);
 // mcp/ProjectDialogs.tsx
-var je = /*#__PURE__*/ U("<section id=project-decision aria-labelledby=decision-heading><h2 id=decision-heading></h2><p id=decision-description></p><div class=project-actions><button id=approve-revision class=primary type=button>Save this revision</button><button id=export-revision type=button>Export this revision</button><button id=refine-revision type=button>Develop another version</button></div><p id=decision-status role=status>"), Me = /*#__PURE__*/ U("<dialog id=export-dialog aria-labelledby=export-heading><div class=summary-header><h2 id=export-heading>Export photograph</h2><button class=icon-button id=export-close type=button aria-label=\"Close export\">×</button></div><div class=export-body><p id=export-source></p><label for=export-format>File format</label><select id=export-format><option value=jpeg>JPEG · 8-bit</option><option value=png>PNG · 8-bit</option><option value=tiff>TIFF · 16-bit</option></select><label for=export-profile>Color profile</label><select id=export-profile><option value=srgb>sRGB</option><option value=display_p3>Display P3</option></select><button class=primary id=export-create type=button>Export full resolution</button><p id=export-status role=status></p><div id=delivery hidden><p id=delivery-name></p><p id=delivery-path></p><button id=delivery-open type=button hidden>Open exported file</button><button id=delivery-download type=button>Prepare download</button><a id=delivery-link hidden>Download photograph"), J = /*#__PURE__*/ U("<dialog id=review-summary aria-labelledby=review-summary-heading aria-describedby=review-summary-description><div class=summary-header><div><h2 id=review-summary-heading></h2><p id=review-summary-description></p></div><button id=review-summary-close class=icon-button type=button aria-label=\"Close feedback summary\"autofocus>×</button></div><ol id=review-summary-items></ol><div class=summary-footer><p id=review-submit-error class=feedback-error role=alert></p><button id=review-submit type=button class=primary>");
+var je = /*#__PURE__*/ U("<section id=project-decision aria-labelledby=decision-heading><h2 id=decision-heading></h2><p id=decision-description></p><div class=project-actions><button id=approve-revision class=primary type=button>Save this revision</button><button id=export-revision type=button>Export this revision</button><button id=refine-revision type=button>Develop another version</button></div><p id=decision-status role=status>"), J = /*#__PURE__*/ U("<dialog id=export-dialog aria-labelledby=export-heading><div class=summary-header><h2 id=export-heading>Export photograph</h2><button class=icon-button id=export-close type=button aria-label=\"Close export\">×</button></div><div class=export-body><p id=export-source></p><label for=export-format>File format</label><select id=export-format><option value=jpeg>JPEG · 8-bit</option><option value=png>PNG · 8-bit</option><option value=tiff>TIFF · 16-bit</option></select><label for=export-profile>Color profile</label><select id=export-profile><option value=srgb>sRGB</option><option value=display_p3>Display P3</option></select><button class=primary id=export-create type=button>Export full resolution</button><p id=export-status role=status></p><div id=delivery hidden><p id=delivery-name></p><p id=delivery-path></p><button id=delivery-open type=button hidden>Open exported file</button><button id=delivery-download type=button>Prepare download</button><a id=delivery-link hidden>Download photograph"), Me = /*#__PURE__*/ U("<dialog id=review-summary aria-labelledby=review-summary-heading aria-describedby=review-summary-description><div class=summary-header><div><h2 id=review-summary-heading></h2><p id=review-summary-description></p></div><button id=review-summary-close class=icon-button type=button aria-label=\"Close feedback summary\"autofocus>×</button></div><ol id=review-summary-items></ol><div class=summary-footer><p id=review-submit-error class=feedback-error role=alert></p><button id=review-submit type=button class=primary>");
 function Ne(e) {
 	let t = e.view;
 	return (() => {
 		var n = je(), r = n.firstChild, i = r.nextSibling, a = i.nextSibling, o = a.firstChild, s = o.nextSibling, c = s.nextSibling, l = a.nextSibling;
-		return K(r, () => t.saved ? "Saved version" : "Choose this version"), K(i, () => t.description), o.$$click = () => e.actions().approve(), s.$$click = () => e.actions().export(), c.$$click = () => e.actions().refine(), K(l, () => t.status), x((e) => {
+		return G(r, () => t.saved ? "Saved version" : "Choose this version"), G(i, () => t.description), o.$$click = () => e.actions().approve(), s.$$click = () => e.actions().export(), c.$$click = () => e.actions().refine(), G(l, () => t.status), x((e) => {
 			var r = !t.active, i = t.busy || t.saved || !t.active, a = t.busy, l = t.busy;
 			return r !== e.e && (n.hidden = e.e = r), i !== e.t && (o.disabled = e.t = i), a !== e.a && (s.disabled = e.a = a), l !== e.o && (c.disabled = e.o = l), e;
 		}, {
@@ -676,13 +676,13 @@ function Ne(e) {
 	})();
 }
 function Pe() {
-	return Me();
+	return J();
 }
 function Fe(e) {
 	let t = e.view;
 	return (() => {
-		var n = J(), r = n.firstChild, i = r.firstChild, a = i.firstChild, o = a.nextSibling, s = i.nextSibling, c = r.nextSibling, l = c.nextSibling, u = l.firstChild, d = u.nextSibling;
-		return K(a, () => t.title), K(o, () => t.description), s.$$click = () => e.actions().closeSummary(), K(c, V(Ae, {
+		var n = Me(), r = n.firstChild, i = r.firstChild, a = i.firstChild, o = a.nextSibling, s = i.nextSibling, c = r.nextSibling, l = c.nextSibling, u = l.firstChild, d = u.nextSibling;
+		return G(a, () => t.title), G(o, () => t.description), s.$$click = () => e.actions().closeSummary(), G(c, H(Ae, {
 			get entries() {
 				return t.entries;
 			},
@@ -694,7 +694,7 @@ function Fe(e) {
 			},
 			emptyClass: "summary-empty",
 			edit: (t) => e.actions().editComment(t)
-		})), K(u, () => t.error), d.$$click = () => void e.actions().submit(), K(d, () => t.saving ? "Submitting…" : "Submit feedback"), x((e) => {
+		})), G(u, () => t.error), d.$$click = () => void e.actions().submit(), G(d, () => t.saving ? "Submitting…" : "Submit feedback"), x((e) => {
 			var n = t.submitted, r = !t.error, i = !t.canSubmit;
 			return n !== e.e && (l.hidden = e.e = n), r !== e.t && (u.hidden = e.t = r), i !== e.a && (d.disabled = e.a = i), e;
 		}, {
@@ -704,9 +704,9 @@ function Fe(e) {
 		}), n;
 	})();
 }
-W(["click"]);
+Se(["click"]);
 // mcp/Comparison.tsx
-var Ie = /*#__PURE__*/ U("<section class=comparison aria-label=\"Photograph comparison\"><div class=comparison-toolbar><div class=view-modes role=group aria-label=\"Comparison view\"></div><button id=inspect class=inspect-button type=button aria-controls=photo-stage><span class=inspect-icon aria-hidden=true></span><span id=inspect-label></span></button></div><p id=pan-help class=visually-hidden>Use + or − to zoom, 0 to fit, 1 for actual size, and the arrow keys to pan after zooming.</p><div id=photo-stage class=photo-stage aria-label=\"Preview inspection\"role=group aria-describedby=pan-help><div id=wipe-widget class=wipe-widget><div class=wipe-line></div><div class=wipe-handle aria-hidden=true><span class=\"chevron left\"></span><span class=\"chevron right\"></span></div><label for=wipe class=visually-hidden>Width of baseline in the wipe comparison</label><input id=wipe class=visually-hidden type=range min=0 max=100 value=50></div><div id=preview-status class=preview-status><p id=preview-message role=status></p><button id=preview-retry type=button>Retry preview</button></div></div><div class=inspection-toolbar><div class=zoom-controls role=group aria-label=\"Preview zoom\"><button id=zoom-out class=icon-button type=button aria-label=\"Zoom out\"title=\"Zoom out (−)\">−</button><output id=zoom-level aria-label=\"Preview magnification\"></output><button id=zoom-in class=icon-button type=button aria-label=\"Zoom in\"title=\"Zoom in (+)\">+</button><button id=zoom-fit type=button title=\"Fit preview (0)\">Fit</button><button id=zoom-actual type=button title=\"Actual size (1)\"aria-label=\"Actual size, one preview pixel per screen pixel\">1:1</button></div><span id=preview-detail>"), Le = /*#__PURE__*/ U("<button type=button aria-controls=photo-stage>"), Re = /*#__PURE__*/ U("<figure><div class=photo-window><img></div><figcaption class=photo-caption><span class=photo-key aria-hidden=true></span><span><span class=caption-role></span><span class=caption-label>"), ze = [
+var Ie = /*#__PURE__*/ U("<section class=comparison aria-label=\"Photograph comparison\"><div class=comparison-toolbar><div class=view-modes role=group aria-label=\"Comparison view\"></div><button id=inspect class=inspect-button type=button aria-controls=photo-stage><span class=inspect-icon aria-hidden=true></span><span id=inspect-label></span></button></div><p id=pan-help class=visually-hidden>Use + or − to zoom, 0 to fit, 1 for actual size, and the arrow keys to pan after zooming.</p><div id=photo-stage class=photo-stage aria-label=\"Preview inspection\"role=group aria-describedby=pan-help><div id=wipe-widget class=wipe-widget><div class=wipe-line></div><div class=wipe-handle aria-hidden=true><span class=\"chevron left\"></span><span class=\"chevron right\"></span></div><label for=wipe class=visually-hidden>Width of baseline in the wipe comparison</label><input id=wipe class=visually-hidden type=range min=0 max=100 value=50></div><div id=preview-status class=preview-status><p id=preview-message role=status></p><button id=preview-retry type=button>Retry preview</button></div></div><div class=inspection-toolbar><div class=zoom-controls role=group aria-label=\"Preview zoom\"><button id=zoom-out class=icon-button type=button aria-label=\"Zoom out\"title=\"Zoom out (−)\">−</button><output id=zoom-level aria-label=\"Preview magnification\"></output><button id=zoom-in class=icon-button type=button aria-label=\"Zoom in\"title=\"Zoom in (+)\">+</button><button id=zoom-fit type=button title=\"Fit preview (0)\">Fit</button><button id=zoom-actual type=button title=\"Actual size (1)\"aria-label=\"Actual size, one preview pixel per screen pixel\">1:1</button></div><span id=preview-detail>"), Le = /*#__PURE__*/ U("<button type=button aria-controls=photo-stage>"), Re = /*#__PURE__*/ U("<figure><div class=photo-window><img></div><figcaption class=photo-caption><span class=photo-key aria-hidden=true></span><span><span class=caption-role></span><span class=caption-label>"), Y = [
 	{
 		id: "pair",
 		label: "Side by side"
@@ -724,17 +724,17 @@ var Ie = /*#__PURE__*/ U("<section class=comparison aria-label=\"Photograph comp
 		label: "Revision"
 	}
 ];
-function Y(e) {
+function X(e) {
 	let t = e.view, n = () => t.inspecting ? "Exit inspection" : "Inspect", r = () => t.hasPair && !t.canWipe;
 	return (() => {
 		var i = Ie(), a = i.firstChild, o = a.firstChild, s = o.nextSibling, c = s.firstChild.nextSibling, l = a.nextSibling.nextSibling, u = l.firstChild, d = u.nextSibling, f = d.firstChild, p = f.nextSibling, m = l.nextSibling.firstChild, h = m.firstChild, g = h.nextSibling, _ = g.nextSibling, v = _.nextSibling, y = v.nextSibling, b = m.nextSibling;
-		return K(o, V(H, {
-			each: ze,
+		return G(o, H(he, {
+			each: Y,
 			children: (n) => (() => {
 				var i = Le();
-				return i.$$click = () => e.actions().changeMode(n.id), K(i, () => n.label), x((e) => {
+				return i.$$click = () => e.actions().changeMode(n.id), G(i, () => n.label), x((e) => {
 					var a = n.id, o = t.mode === n.id, s = !t.hasPair || n.id === "wipe" && !t.canWipe, c = n.id === "wipe" && r() ? "Wipe requires matching frame geometry" : void 0;
-					return a !== e.e && G(i, "data-view", e.e = a), o !== e.t && G(i, "aria-pressed", e.t = o), s !== e.a && (i.disabled = e.a = s), c !== e.o && G(i, "title", e.o = c), e;
+					return a !== e.e && W(i, "data-view", e.e = a), o !== e.t && W(i, "aria-pressed", e.t = o), s !== e.a && (i.disabled = e.a = s), c !== e.o && W(i, "title", e.o = c), e;
 				}, {
 					e: void 0,
 					t: void 0,
@@ -742,7 +742,7 @@ function Y(e) {
 					o: void 0
 				}), i;
 			})()
-		})), s.$$click = () => e.actions().inspect(), K(c, n), K(l, V(X, {
+		})), s.$$click = () => e.actions().inspect(), G(c, n), G(l, H(ze, {
 			side: "baseline",
 			get preview() {
 				return t.a;
@@ -750,7 +750,7 @@ function Y(e) {
 			get hidden() {
 				return t.mode === "candidate";
 			}
-		}), u), K(l, V(X, {
+		}), u), G(l, H(ze, {
 			side: "candidate",
 			get preview() {
 				return t.b;
@@ -758,9 +758,9 @@ function Y(e) {
 			get hidden() {
 				return t.mode === "baseline";
 			}
-		}), u), K(f, () => t.message), p.$$click = () => e.actions().retry(), h.$$click = () => e.actions().zoom(-1), K(g, () => t.zoom.readout), _.$$click = () => e.actions().zoom(1), v.$$click = () => e.actions().fit(), y.$$click = () => e.actions().actual(), K(b, () => t.detail), x((e) => {
+		}), u), G(f, () => t.message), p.$$click = () => e.actions().retry(), h.$$click = () => e.actions().zoom(-1), G(g, () => t.zoom.readout), _.$$click = () => e.actions().zoom(1), v.$$click = () => e.actions().fit(), y.$$click = () => e.actions().actual(), G(b, () => t.detail), x((e) => {
 			var r = n(), i = !t.hasPair && !t.inspecting, a = t.mode, o = t.busy, c = t.hasPair ? 0 : -1, f = t.mode !== "wipe" || !t.hasPair, m = !t.message, g = !t.retry, b = !t.zoom.canOut, x = !t.zoom.canIn, S = !t.zoom.canFit, C = t.zoom.actual, w = !t.zoom.canActual;
-			return r !== e.e && G(s, "title", e.e = r), i !== e.t && (s.disabled = e.t = i), a !== e.a && G(l, "data-view", e.a = a), o !== e.o && G(l, "aria-busy", e.o = o), c !== e.i && G(l, "tabindex", e.i = c), f !== e.n && (u.hidden = e.n = f), m !== e.s && (d.hidden = e.s = m), g !== e.h && (p.hidden = e.h = g), b !== e.r && (h.disabled = e.r = b), x !== e.d && (_.disabled = e.d = x), S !== e.l && (v.disabled = e.l = S), C !== e.u && G(y, "aria-pressed", e.u = C), w !== e.c && (y.disabled = e.c = w), e;
+			return r !== e.e && W(s, "title", e.e = r), i !== e.t && (s.disabled = e.t = i), a !== e.a && W(l, "data-view", e.a = a), o !== e.o && W(l, "aria-busy", e.o = o), c !== e.i && W(l, "tabindex", e.i = c), f !== e.n && (u.hidden = e.n = f), m !== e.s && (d.hidden = e.s = m), g !== e.h && (p.hidden = e.h = g), b !== e.r && (h.disabled = e.r = b), x !== e.d && (_.disabled = e.d = x), S !== e.l && (v.disabled = e.l = S), C !== e.u && W(y, "aria-pressed", e.u = C), w !== e.c && (y.disabled = e.c = w), e;
 		}, {
 			e: void 0,
 			t: void 0,
@@ -778,13 +778,13 @@ function Y(e) {
 		}), i;
 	})();
 }
-function X(e) {
+function ze(e) {
 	let t = e.side, n = () => e.preview, r = t === "baseline", i = r ? "Baseline preview" : "Revision preview";
 	return (() => {
 		var a = Re(), o = a.firstChild, s = o.firstChild, c = o.nextSibling, l = c.firstChild, u = l.nextSibling.firstChild, d = u.nextSibling;
-		return Se(a, `photo-pane ${t}-pane`), G(a, "aria-labelledby", `${t}-caption`), G(s, "id", `${t}-photo`), G(s, "draggable", !1), G(c, "id", `${t}-caption`), K(l, r ? "A" : "B"), K(u, r ? "Compared against" : "Revision"), G(d, "id", `${t}-label`), K(d, () => n().label), x((t) => {
+		return Ce(a, `photo-pane ${t}-pane`), W(a, "aria-labelledby", `${t}-caption`), W(s, "id", `${t}-photo`), W(s, "draggable", !1), W(c, "id", `${t}-caption`), G(l, r ? "A" : "B"), G(u, r ? "Compared against" : "Revision"), W(d, "id", `${t}-label`), G(d, () => n().label), x((t) => {
 			var r = e.hidden, o = n().label ? `${i}, ${n().label}` : i, c = n().url, l = !n().url, u = n().revision;
-			return r !== t.e && (a.hidden = t.e = r), o !== t.t && G(s, "alt", t.t = o), c !== t.a && G(s, "src", t.a = c), l !== t.o && (s.hidden = t.o = l), u !== t.i && G(d, "title", t.i = u), t;
+			return r !== t.e && (a.hidden = t.e = r), o !== t.t && W(s, "alt", t.t = o), c !== t.a && W(s, "src", t.a = c), l !== t.o && (s.hidden = t.o = l), u !== t.i && W(d, "title", t.i = u), t;
 		}, {
 			e: void 0,
 			t: void 0,
@@ -794,29 +794,29 @@ function X(e) {
 		}), a;
 	})();
 }
-W(["click"]);
+Se(["click"]);
 // mcp/Review.tsx
 var Be = /*#__PURE__*/ U("<div id=review><div class=review-heading><div class=review-name><h1 id=review-title></h1><p id=project-name></p></div><div class=revision-navigation role=group aria-label=\"Review revisions\"><span id=review-position aria-live=polite></span><div id=review-step-actions class=revision-controls><button id=review-previous class=icon-button type=button aria-label=\"Previous revision\"title=\"Previous revision\"><span class=\"chevron left\"aria-hidden=true></span></button><label for=review-items class=visually-hidden>Choose revision</label><select id=review-items></select><button id=review-next class=icon-button type=button aria-label=\"Next revision\"title=\"Next revision\"><span class=\"chevron right\"aria-hidden=true></span></button></div></div></div><p id=review-notice class=notice role=status></p><div class=review-workspace><section class=feedback aria-labelledby=review-feedback-heading><div class=feedback-heading><h2 id=review-feedback-heading tabindex=-1></h2><span id=review-state class=review-state role=status></span></div><label id=review-comment-label for=review-comment>Comment on this revision</label><textarea id=review-comment rows=3 placeholder=\"What do you like? What should change?\"aria-describedby=\"review-feedback-error review-draft-state\"></textarea><p id=review-recorded-comment class=recorded-comment></p><p id=review-feedback-error class=feedback-error role=alert></p><p id=review-draft-state class=draft-state></p><div class=feedback-actions><button id=review-summary-open class=primary type=button aria-haspopup=dialog></button><button id=share-feedback type=button></button></div><p id=share-status class=draft-state role=status>"), Ve = /*#__PURE__*/ U("<option>. ");
 function He(e) {
 	let t = e.view;
 	return (() => {
 		var n = Be(), r = n.firstChild, i = r.firstChild, a = i.firstChild, o = a.nextSibling, s = i.nextSibling.firstChild, c = s.nextSibling, l = c.firstChild, u = l.nextSibling.nextSibling, d = u.nextSibling, f = r.nextSibling, p = f.nextSibling, m = p.firstChild, h = m.firstChild, g = h.firstChild, _ = g.nextSibling, v = h.nextSibling, y = v.nextSibling, b = y.nextSibling, S = b.nextSibling, C = S.nextSibling, w = C.nextSibling, T = w.firstChild, E = T.nextSibling, D = w.nextSibling;
-		return K(a, () => t.title), K(o, () => t.projectName), K(s, () => t.position), l.$$click = () => e.actions().select(t.index - 1), u.addEventListener("change", (t) => e.actions().select(Number(t.currentTarget.value))), K(u, V(ge, {
+		return G(a, () => t.title), G(o, () => t.projectName), G(s, () => t.position), l.$$click = () => e.actions().select(t.index - 1), u.addEventListener("change", (t) => e.actions().select(Number(t.currentTarget.value))), G(u, H(ge, {
 			get each() {
 				return t.labels;
 			},
 			children: (e, n) => (() => {
 				var r = Ve(), i = r.firstChild;
-				return r.value = n, K(r, n + 1, i), K(r, e, null), x(() => r.selected = t.index === n), r;
+				return r.value = n, G(r, n + 1, i), G(r, e, null), x(() => r.selected = t.index === n), r;
 			})()
-		})), d.$$click = () => e.actions().select(t.index + 1), K(f, () => t.notice), K(p, V(Y, {
+		})), d.$$click = () => e.actions().select(t.index + 1), G(f, () => t.notice), G(p, H(X, {
 			get view() {
 				return e.comparison;
 			},
 			actions: () => e.actions().comparison
-		}), m), K(g, () => t.submitted ? "Submitted feedback" : "Your feedback"), K(_, () => t.status), y.$$input = (t) => e.actions().changeComment(t.currentTarget.value), K(b, () => t.recordedComment), K(S, () => t.error), K(C, () => t.draftStatus), T.$$click = () => e.actions().openSummary(), K(T, () => t.submitted ? "View all feedback" : "Review & submit"), E.$$click = () => void e.actions().share(), K(E, () => t.shareLabel), K(D, () => t.shareStatus), x((r) => {
+		}), m), G(g, () => t.submitted ? "Submitted feedback" : "Your feedback"), G(_, () => t.status), y.$$input = (t) => e.actions().changeComment(t.currentTarget.value), G(b, () => t.recordedComment), G(S, () => t.error), G(C, () => t.draftStatus), T.$$click = () => e.actions().openSummary(), G(T, () => t.submitted ? "View all feedback" : "Review & submit"), E.$$click = () => void e.actions().share(), G(E, () => t.shareLabel), G(D, () => t.shareStatus), x((r) => {
 			var i = !e.active, a = !t.projectName, s = t.labels.length <= 1, p = t.index === 0 || t.saving, m = t.saving, h = t.index >= t.labels.length - 1 || t.saving, g = !t.notice, x = !t.status, C = t.submitted, w = t.invalid, O = t.submitted, k = !t.canEdit, A = !t.submitted, j = !t.error, M = !t.canSubmit, N = !t.canShare, P = t.shareDisabled, F = !t.shareStatus;
-			return i !== r.e && (n.hidden = r.e = i), a !== r.t && (o.hidden = r.t = a), s !== r.a && (c.hidden = r.a = s), p !== r.o && (l.disabled = r.o = p), m !== r.i && (u.disabled = r.i = m), h !== r.n && (d.disabled = r.n = h), g !== r.s && (f.hidden = r.s = g), x !== r.h && (_.hidden = r.h = x), C !== r.r && (v.hidden = r.r = C), w !== r.d && G(y, "aria-invalid", r.d = w), O !== r.l && (y.hidden = r.l = O), k !== r.u && (y.disabled = r.u = k), A !== r.c && (b.hidden = r.c = A), j !== r.w && (S.hidden = r.w = j), M !== r.m && (T.disabled = r.m = M), N !== r.f && (E.hidden = r.f = N), P !== r.y && (E.disabled = r.y = P), F !== r.g && (D.hidden = r.g = F), r;
+			return i !== r.e && (n.hidden = r.e = i), a !== r.t && (o.hidden = r.t = a), s !== r.a && (c.hidden = r.a = s), p !== r.o && (l.disabled = r.o = p), m !== r.i && (u.disabled = r.i = m), h !== r.n && (d.disabled = r.n = h), g !== r.s && (f.hidden = r.s = g), x !== r.h && (_.hidden = r.h = x), C !== r.r && (v.hidden = r.r = C), w !== r.d && W(y, "aria-invalid", r.d = w), O !== r.l && (y.hidden = r.l = O), k !== r.u && (y.disabled = r.u = k), A !== r.c && (b.hidden = r.c = A), j !== r.w && (S.hidden = r.w = j), M !== r.m && (T.disabled = r.m = M), N !== r.f && (E.hidden = r.f = N), P !== r.y && (E.disabled = r.y = P), F !== r.g && (D.hidden = r.g = F), r;
 		}, {
 			e: void 0,
 			t: void 0,
@@ -839,22 +839,22 @@ function He(e) {
 		}), x(() => y.value = t.comment), n;
 	})();
 }
-W(["click", "input"]);
+Se(["click", "input"]);
 // mcp/Studio.tsx
 var Ue = /*#__PURE__*/ U("<section id=studio aria-labelledby=studio-title><div class=studio-hero><img id=studio-photo alt=\"Sea stacks and surf at dusk\"><div class=studio-caption><h1 id=studio-title>Photo studio</h1><span id=studio-photo-name></span></div></div><section id=brief-panel aria-labelledby=brief-heading hidden><h2 id=brief-heading>Edit brief</h2><label for=brief-text>Notes for this photograph</label><textarea id=brief-text rows=5 maxlength=16000 readonly></textarea><button id=save-brief class=primary type=button disabled>Save notes</button><button id=reload-brief type=button hidden>Discard edits and reload</button><p id=brief-status role=status></p></section><section id=project-panel aria-labelledby=project-heading hidden><div class=studio-section><h2 id=project-heading>Develop a photograph</h2></div><p id=project-help>Import a JPEG, PNG, TIFF, CR2, DNG or RAF up to 256 MiB. Quanta keeps a local copy of your original.</p><details id=photo-source open><summary id=photo-source-label hidden>Change photograph</summary><div class=project-actions><button type=button id=use-current-photo hidden>Edit this photo</button><button type=button id=choose-photo class=primary>Upload photo</button><input id=photo-upload type=file accept=.jpg,.jpeg,.png,.tif,.tiff,.dng,.cr2,.raf hidden></div><details id=import-options><summary>TIFF import options</summary><label for=source-interpretation>Interpret untagged TIFF as</label><select id=source-interpretation><option value>Use embedded profile</option><option value=srgb-v1>sRGB</option><option value=scene-linear-srgb-v1>Scene-linear sRGB</option><option value=display-linear-srgb-v1>Display-linear sRGB</option></select></details><label id=project-selector hidden>Studio project<select id=project-choice></select></label></details><p id=project-progress role=status></p><div id=project-controls hidden><label for=edit-brief>Editing brief</label><textarea id=edit-brief maxlength=4000 rows=3 placeholder=\"Lift the shadows and keep the warmth in the sky.\"></textarea><div class=project-actions><button id=develop-brief class=primary type=button>Develop from brief</button><button id=check-candidates type=button>Check for reviews</button></div><p id=agent-progress role=status hidden></p><details id=quick-adjust><summary>Adjust exposure and color directly</summary><label for=edit-exposure>Exposure <output id=exposure-value for=edit-exposure>+0.35 EV</output></label><input id=edit-exposure type=range min=-4 max=4 step=0.05 value=0.35><label for=edit-saturation>Saturation <output id=saturation-value for=edit-saturation>100%</output></label><input id=edit-saturation type=range min=0 max=200 step=1 value=100><button id=adjust-photo type=button>Compare adjustment</button></details><div id=project-reviews></div><button id=export-head type=button>Export saved version</button></div></section><p id=photo-status class=notice role=status hidden></p><button id=open-original type=button hidden>Open file in desktop</button><section aria-labelledby=recent-heading><div class=studio-section><h2 id=recent-heading>Recent reviews</h2><button id=refresh-library type=button>Refresh</button></div><div id=studio-reviews></div><button id=toggle-reviews type=button aria-controls=studio-reviews></button></section><section aria-labelledby=workflow-heading><div class=studio-section><h2 id=workflow-heading>Photographic workflows</h2></div><label for=workflow-choice class=visually-hidden>Choose a photographic workflow</label><select id=workflow-choice></select><p id=workflow-description></p><details id=workflow-details><summary>Review guidance</summary><p id=workflow-guidance></p></details><button id=workflow-draft type=button>"), We = /*#__PURE__*/ U("<button type=button>"), Ge = /*#__PURE__*/ U("<p>Ask Quanta to compare revisions. Your comparisons will appear here."), Ke = /*#__PURE__*/ U("<button type=button><small> · <!> "), qe = /*#__PURE__*/ U("<option>");
 function Je(e) {
 	let t = e.view;
 	return (() => {
 		var n = Ue(), r = n.firstChild, i = r.firstChild, a = r.nextSibling.nextSibling, o = a.firstChild.nextSibling.nextSibling.nextSibling.nextSibling.firstChild.nextSibling.nextSibling.nextSibling.nextSibling.nextSibling, s = a.nextSibling.nextSibling.nextSibling, c = s.firstChild.nextSibling, l = c.nextSibling, u = s.nextSibling.firstChild.nextSibling.nextSibling, d = u.nextSibling, f = d.nextSibling, p = f.firstChild.nextSibling, m = f.nextSibling;
-		return K(o, V(H, {
+		return G(o, H(he, {
 			get each() {
 				return e.project.reviews;
 			},
 			children: (t) => (() => {
 				var n = We();
-				return n.$$click = () => e.actions().project.openReview(t.id), K(n, () => t.title || "Open comparison"), n;
+				return n.$$click = () => e.actions().project.openReview(t.id), G(n, () => t.title || "Open comparison"), n;
 			})()
-		})), K(c, V(H, {
+		})), G(c, H(he, {
 			get each() {
 				return t.visibleReviews;
 			},
@@ -863,22 +863,22 @@ function Je(e) {
 			},
 			children: (t) => (() => {
 				var n = Ke(), r = n.firstChild, i = r.firstChild, a = i.nextSibling;
-				return a.nextSibling, n.$$click = () => e.actions().resumeReview(t), K(n, () => t.title || "Photo review", r), K(r, () => t.projectName, i), K(r, () => t.count, a), K(r, () => t.count === 1 ? "comparison" : "comparisons", null), n;
+				return a.nextSibling, n.$$click = () => e.actions().resumeReview(t), G(n, () => t.title || "Photo review", r), G(r, () => t.projectName, i), G(r, () => t.count, a), G(r, () => t.count === 1 ? "comparison" : "comparisons", null), n;
 			})()
-		})), l.$$click = () => e.actions().toggleReviews(), K(l, (() => {
+		})), l.$$click = () => e.actions().toggleReviews(), G(l, (() => {
 			var e = ve(() => !!t.allReviews);
 			return () => e() ? "Show fewer reviews" : `Show all ${t.reviews.length} reviews`;
-		})()), u.addEventListener("change", (t) => e.actions().selectWorkflow(t.currentTarget.value)), K(u, V(H, {
+		})()), u.addEventListener("change", (t) => e.actions().selectWorkflow(t.currentTarget.value)), G(u, H(he, {
 			get each() {
 				return t.workflows;
 			},
 			children: (e) => (() => {
 				var n = qe();
-				return K(n, () => e.name), x(() => n.selected = e.uri === t.workflow), x(() => n.value = e.uri), n;
+				return G(n, () => e.name), x(() => n.selected = e.uri === t.workflow), x(() => n.value = e.uri), n;
 			})()
-		})), K(d, () => t.workflowDescription), K(p, () => t.workflowGuidance), m.$$click = () => e.actions().useWorkflow(), K(m, () => t.workflowAction), x((r) => {
+		})), G(d, () => t.workflowDescription), G(p, () => t.workflowGuidance), m.$$click = () => e.actions().useWorkflow(), G(m, () => t.workflowAction), x((r) => {
 			var a = !e.active, o = t.busy || void 0, s = e.examplePhoto, c = t.allReviews, u = t.reviews.length <= 4, d = !t.workflowGuidance, p = !t.canUseWorkflow;
-			return a !== r.e && (n.hidden = r.e = a), o !== r.t && G(n, "aria-busy", r.t = o), s !== r.a && G(i, "src", r.a = s), c !== r.o && G(l, "aria-expanded", r.o = c), u !== r.i && (l.hidden = r.i = u), d !== r.n && (f.hidden = r.n = d), p !== r.s && (m.disabled = r.s = p), r;
+			return a !== r.e && (n.hidden = r.e = a), o !== r.t && W(n, "aria-busy", r.t = o), s !== r.a && W(i, "src", r.a = s), c !== r.o && W(l, "aria-expanded", r.o = c), u !== r.i && (l.hidden = r.i = u), d !== r.n && (f.hidden = r.n = d), p !== r.s && (m.disabled = r.s = p), r;
 		}, {
 			e: void 0,
 			t: void 0,
@@ -890,7 +890,7 @@ function Je(e) {
 		}), n;
 	})();
 }
-W(["click"]);
+Se(["click"]);
 // review/feedback.ts
 var Ye = 4096, Xe = new TextEncoder(), Ze = new TextDecoder("utf-8", { ignoreBOM: !0 });
 function Qe(e) {
@@ -943,27 +943,52 @@ function at(e) {
 		timeStyle: "short"
 	}).format(t) : "";
 }
+// review-link.js
+var ot = "#review?", st = /^[0-9a-f]{64}$/;
+function ct(e) {
+	return e === "#review" || e.startsWith(ot);
+}
+function lt(e) {
+	if (!ct(e)) return null;
+	let t = new URLSearchParams(e.slice(8)), n = t.get("project"), r = t.get("name"), i = t.get("revision"), a = t.get("review");
+	if (!n || !st.test(n) || !r || r.length > 1024 || i !== null && !st.test(i) || a !== null && (!st.test(a) || i !== null) || [
+		"project",
+		"name",
+		"revision",
+		"review"
+	].some((e) => t.getAll(e).length > 1)) throw Error("This review link is incomplete or invalid. Ask for a new link.");
+	return a ? {
+		projectId: n,
+		name: r,
+		reviewId: a
+	} : {
+		projectId: n,
+		name: r,
+		revision: i
+	};
+}
 // mcp/bridge.js
-var ot = "2026-01-26", st = "quanta/reviewToken", ct = "quanta/reviewSubmission", lt = ["inline", "fullscreen"], ut = 5e3, dt = 6e4, ft = 16e3, Z = (e) => typeof e == "object" && !!e && !Array.isArray(e), pt = (e) => typeof e == "string" || Number.isInteger(e);
-function mt(e) {
-	if (!Z(e?._meta) || !Object.hasOwn(e._meta, st)) return e;
-	let { [st]: t, ...n } = e._meta;
+var ut = "2026-01-26", dt = "quanta/reviewToken", ft = "quanta/reviewSubmission", pt = ["inline", "fullscreen"], mt = 5e3, ht = 6e4, gt = 16e3, Z = (e) => typeof e == "object" && !!e && !Array.isArray(e), _t = (e) => typeof e == "string" || Number.isInteger(e);
+function vt(e) {
+	if (!Z(e?._meta) || !Object.hasOwn(e._meta, dt)) return e;
+	let { [dt]: t, ...n } = e._meta;
 	return {
 		...e,
 		_meta: n
 	};
 }
-function ht(e) {
-	if (typeof e != "string") return null;
+function yt(e) {
+	let { url: t, fragment: n, project_id: r, project_name: i, review: a } = e ?? {};
+	if (typeof n != "string" || t !== `https://quantaedit.com/studio/local${n}` || !n.startsWith("#review?") || !a?.id) return null;
 	try {
-		let t = new URL(e);
-		if (t.origin === "https://cyruscook.github.io" && t.pathname === "/quanta/viewer/" && !t.username && !t.password) return t.href;
+		let e = lt(n);
+		if (new URLSearchParams(n.slice(8)).size === 3 && e?.reviewId === a.id && e.projectId === r && e.name === i && !/[\\/]/.test(i)) return t;
 	} catch {
 		return null;
 	}
 	return null;
 }
-function gt(e, t) {
+function bt(e, t) {
 	if (!Z(e) || e.version !== 1 || e.review_id !== t.reviewId || e.project_id !== t.projectId || !Array.isArray(e.comments) || e.comments.length !== t.itemIds.length) return null;
 	let n = [];
 	for (let [r, i] of e.comments.entries()) {
@@ -979,8 +1004,8 @@ function gt(e, t) {
 		comments: n
 	};
 }
-function _t(e) {
-	let { comments: t, ...n } = e, r = [], i = ft;
+function xt(e) {
+	let { comments: t, ...n } = e, r = [], i = gt;
 	for (let e of t) {
 		if (i -= JSON.stringify(e).length, i < 0) break;
 		r.push(e);
@@ -991,12 +1016,12 @@ function _t(e) {
 		...r.length < t.length ? { comments_omitted: t.length - r.length } : {}
 	};
 }
-function vt(e) {
+function St(e) {
 	let t = [`Feedback was saved to Quanta review ${e.review_id}.`];
 	for (let { item_id: n, comment: r } of e.comments) t.push(`Item ${n}: ${r}`);
 	return e.comments_omitted && t.push("Use quanta_review_read to retrieve all saved feedback."), !e.comments.length && !e.comments_omitted && t.push("No comments were entered."), t.join("\n\n");
 }
-function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r, onResourceUpdated: i } = {}) {
+function Ct({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r, onResourceUpdated: i } = {}) {
 	let a = window.parent, o = /* @__PURE__ */ new Map(), s = 1, c, l = {}, u = {}, d = "connecting", f, p = !1, m = !1, h, g, _, v, y;
 	function b() {
 		return Z(l.message?.text) ? Z(l.experimental?.["openai/message"]) ? "draft" : "send" : null;
@@ -1019,7 +1044,7 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 			...e
 		}, !t || t === "null" ? "*" : t);
 	}
-	function C(e, t, n = dt) {
+	function C(e, t, n = ht) {
 		let r = s++;
 		return new Promise((i, a) => {
 			let s = setTimeout(() => {
@@ -1076,13 +1101,13 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 	}
 	function O(e, t, n = !1) {
 		if (t !== f || t.feedback) return;
-		let r = gt(e, t);
-		if (!r || (t.feedback = _t(r), n && p)) return;
+		let r = bt(e, t);
+		if (!r || (t.feedback = xt(r), n && p)) return;
 		let i = l.updateModelContext, a = {};
 		if (Z(i?.structuredContent) && (a.structuredContent = { quanta_review_feedback: t.feedback }), Z(i?.text)) {
 			let e = {
 				type: "text",
-				text: vt(t.feedback)
+				text: St(t.feedback)
 			};
 			Z(l.experimental?.["openai/modelContext"]) && (e._meta = {
 				"openai/title": "Review feedback",
@@ -1097,19 +1122,19 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 			m = !0, h = t.structuredContent.file, e?.(t);
 			return;
 		}
-		let { review: n, project_id: r, url: i } = t.structuredContent ?? {};
+		let { review: n, project_id: r } = t.structuredContent ?? {};
 		if (!t.isError && typeof n?.id == "string" && typeof r == "string" && Array.isArray(n.items)) {
-			let e = t._meta?.[st];
+			let e = t._meta?.[dt];
 			f = {
 				reviewId: n.id,
 				projectId: r,
 				itemIds: n.items.map((e) => e?.id),
 				token: typeof e == "string" && e.length > 0 ? e : null,
-				fallback: ht(i),
+				fallback: yt(t.structuredContent),
 				feedback: null
-			}, O(t._meta?.[ct], f, !0);
+			}, O(t._meta?.[ft], f, !0);
 		}
-		f?.token || (d = "read-only"), x(), e?.(mt(t));
+		f?.token || (d = "read-only"), x(), e?.(vt(t));
 	}
 	function A(e) {
 		if (e.source !== a || c !== void 0 && e.origin !== c) return;
@@ -1123,7 +1148,7 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 					origin: e.origin
 				});
 			} else if (c !== void 0 && typeof n.method == "string") {
-				if (pt(n.id)) n.method === "ping" || n.method === "ui/resource-teardown" ? (S({
+				if (_t(n.id)) n.method === "ping" || n.method === "ui/resource-teardown" ? (S({
 					id: n.id,
 					result: {}
 				}), n.method === "ui/resource-teardown" && w("closed")) : S({
@@ -1155,16 +1180,16 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 				window.addEventListener("message", A);
 				try {
 					let e = await C("ui/initialize", {
-						protocolVersion: ot,
+						protocolVersion: ut,
 						appInfo: {
 							name: "Quanta Review",
 							version: "1.0.0"
 						},
-						appCapabilities: { availableDisplayModes: lt }
-					}, ut);
+						appCapabilities: { availableDisplayModes: pt }
+					}, mt);
 					if (d !== "connecting") return;
 					let { result: t, origin: n } = e;
-					if (t?.protocolVersion !== ot || !Z(t.hostCapabilities) || typeof t.hostInfo?.name != "string" || typeof t.hostInfo.version != "string" || !Z(t.hostContext) || !n) throw Error("Invalid MCP Apps initialize result");
+					if (t?.protocolVersion !== ut || !Z(t.hostCapabilities) || typeof t.hostInfo?.name != "string" || typeof t.hostInfo.version != "string" || !Z(t.hostContext) || !n) throw Error("Invalid MCP Apps initialize result");
 					c = n, l = t.hostCapabilities, d = Z(l.serverTools) ? "ready" : "read-only", S({ method: "ui/notifications/initialized" }), D(t.hostContext), x(), window.addEventListener("resize", E), typeof ResizeObserver == "function" && (_ = new ResizeObserver(E), _.observe(document.documentElement), _.observe(document.body));
 				} catch {
 					d !== "closed" && w("read-only");
@@ -1173,7 +1198,7 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 		}
 	}
 	async function M(e, t) {
-		if (d !== "ready" || !f?.token) throw Error("Open Quanta Viewer to continue this review.");
+		if (d !== "ready" || !f?.token) throw Error("Open local Studio to continue this review.");
 		let n = f, { result: r } = await C("tools/call", {
 			name: e,
 			arguments: {
@@ -1182,10 +1207,10 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 			}
 		});
 		if (!Z(r)) throw Error("The chat host returned an invalid review response.");
-		return r.isError || O(r.structuredContent?.submission, n), mt(r);
+		return r.isError || O(r.structuredContent?.submission, n), vt(r);
 	}
 	function N(e) {
-		return lt.includes(e) && Array.isArray(u.availableDisplayModes) && u.availableDisplayModes.includes(e);
+		return pt.includes(e) && Array.isArray(u.availableDisplayModes) && u.availableDisplayModes.includes(e);
 	}
 	return queueMicrotask(j), {
 		workflowContext(e) {
@@ -1326,7 +1351,7 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 				role: "user",
 				content: [{
 					type: "text",
-					text: vt(f.feedback)
+					text: St(f.feedback)
 				}]
 			};
 			t === "draft" && (n._meta = { "openai/message": {
@@ -1337,15 +1362,15 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 			if (!Z(r) || r.isError) throw Error("The chat host did not accept the saved feedback.");
 		},
 		async openViewer(e) {
-			let t = ht(e);
-			if (!t || t !== f?.fallback || !Z(l.openLinks)) throw Error("Open the Quanta Viewer link directly.");
+			let t = f?.fallback;
+			if (!t || t !== e || !Z(l.openLinks)) throw Error("Open the local Studio link directly.");
 			let { result: n } = await C("ui/open-link", { url: t });
-			if (!Z(n) || n.isError) throw Error("The chat host did not open the Viewer link.");
+			if (!Z(n) || n.isError) throw Error("The chat host did not open the Studio link.");
 		},
 		async requestDisplayMode(e) {
 			if (!c || !N(e)) throw Error("That display mode is unavailable in this chat.");
 			let { result: t } = await C("ui/request-display-mode", { mode: e });
-			if (!lt.includes(t?.mode)) throw Error("The chat host did not change the display mode.");
+			if (!pt.includes(t?.mode)) throw Error("The chat host did not change the display mode.");
 			return D({ displayMode: t.mode }), t.mode;
 		},
 		stop() {
@@ -1354,25 +1379,25 @@ function yt({ onToolResult: e, onToolCancelled: t, onHostContext: n, onStatus: r
 	};
 }
 // mcp/project.js
-var Q = (e) => document.getElementById(e), bt = "quanta/studio/active", xt = (e, t) => "quanta/studio/" + e + "/" + t;
-function St(e) {
+var Q = (e) => document.getElementById(e), wt = "quanta/studio/active", Tt = (e, t) => "quanta/studio/" + e + "/" + t;
+function Et(e) {
 	try {
 		return localStorage.getItem(e);
 	} catch {
 		return null;
 	}
 }
-function Ct(e, t) {
+function Dt(e, t) {
 	try {
 		t == null ? localStorage.removeItem(e) : localStorage.setItem(e, t);
 	} catch {}
 }
-function wt(e) {
+function Ot(e) {
 	let t = "";
 	for (let n = 0; n < e.length; n += 8192) t += String.fromCharCode(...e.subarray(n, n + 8192));
 	return btoa(t);
 }
-function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
+function kt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 	let i, a, o, s, c, l, u = !1, d = !1, f, p, m = {}, h = 0, g, _ = Q("edit-brief"), v = Q("project-choice"), y = Q("export-dialog"), b = (e) => {
 		Q("project-progress").textContent = e;
 	}, x = (e) => {
@@ -1418,7 +1443,7 @@ function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 		clearTimeout(f), f = void 0;
 	}
 	function E(e) {
-		p = e, i && Ct(xt(i.id, "pending"), e ? JSON.stringify(e) : null), T();
+		p = e, i && Dt(Tt(i.id, "pending"), e ? JSON.stringify(e) : null), T();
 	}
 	function D() {
 		T(), i && p && d && !u && !document.hidden && (Date.now() - p.started > 6e5 ? x("Your brief was sent. Choose Check for reviews to look for the result.") : f = setTimeout(() => {
@@ -1432,10 +1457,10 @@ function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 	}
 	async function k(t) {
 		let r = i?.id !== t.id;
-		if (i = t, Ct(bt, t.id), r) {
-			g = null, _.value = St(xt(t.id, "brief")) || "";
+		if (i = t, Dt(wt, t.id), r) {
+			g = null, _.value = Et(Tt(t.id, "brief")) || "";
 			try {
-				p = JSON.parse(St(xt(t.id, "pending")));
+				p = JSON.parse(Et(Tt(t.id, "pending")));
 			} catch {
 				p = null;
 			}
@@ -1478,7 +1503,7 @@ function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 				if ((await e.project("append", {
 					id: n.id,
 					offset: r,
-					data: wt(new Uint8Array(i))
+					data: Ot(new Uint8Array(i))
 				})).offset !== a) throw Error("The upload was interrupted. Choose the file again.");
 				r = a, b("Uploading " + t.name + " · " + Math.round(100 * r / t.size) + "%");
 			}
@@ -1504,7 +1529,7 @@ function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 			b(""), await k(await e.project("state", { id: t }));
 		}) : v.value = i?.id || "";
 	}, _.oninput = () => {
-		i && Ct(xt(i.id, "brief"), _.value), S();
+		i && Dt(Tt(i.id, "brief"), _.value), S();
 	}, Q("develop-brief").onclick = () => C(async () => {
 		let t = await e.project("state", { id: i.id }), n = _.value.trim();
 		if (!n) return;
@@ -1550,7 +1575,7 @@ function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 		if (u || !a) return;
 		let e = a.revision, n = Q("review-comment").value.trim() || Q("review-recorded-comment").textContent.trim();
 		t().then(() => {
-			_.value = n || "", Ct(xt(i.id, "brief"), _.value), g = e, b("Describe the next change to this candidate."), _.focus(), S();
+			_.value = n || "", Dt(Tt(i.id, "brief"), _.value), g = e, b("Describe the next change to this candidate."), _.focus(), S();
 		});
 	};
 	function I() {
@@ -1613,11 +1638,11 @@ function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 			return !!i;
 		},
 		useWorkflow(e) {
-			i && (_.value = e.name + ". " + e.description, Ct(xt(i.id, "brief"), _.value), _.focus(), S());
+			i && (_.value = e.name + ". " + e.description, Dt(Tt(i.id, "brief"), _.value), _.focus(), S());
 		},
 		showStudio(t) {
 			d = !0, t && t.resourceUri !== o?.resourceUri && (i = void 0, E(null), Q("project-controls").hidden = !0, Q("photo-source-label").hidden = !0, Q("photo-source").open = !0, b(""), x("")), o = t, Q("use-current-photo").hidden = !t || !/\.(jpe?g|png)$/i.test(t.name), a = null, N(), Q("project-panel").hidden = !1, C(async () => {
-				let n = await w(), r = i?.id || !t && St(bt);
+				let n = await w(), r = i?.id || !t && Et(wt);
 				r && n.some((e) => e.id === r) && await k(await e.project("state", { id: r }));
 			});
 		},
@@ -1639,7 +1664,7 @@ function Tt(e, { backToStudio: t, onProjectChange: n, setView: r }) {
 	};
 }
 // mcp/app.js
-function Et(e) {
+function At(e) {
 	let t = new AbortController(), n = (e) => document.getElementById(e), r = n("photo-stage"), i = n("wipe"), a = n("review-comment"), o = n("review-summary"), s = [n("baseline-photo"), n("candidate-photo")], c = new Intl.NumberFormat(void 0, { maximumFractionDigits: 2 }), l = (e, t, n) => Math.max(t, Math.min(n, e)), u = /* @__PURE__ */ new Set([
 		"image/png",
 		"image/jpeg",
@@ -1770,7 +1795,7 @@ function Et(e) {
 	}
 	n("refresh-library").onclick = () => re(ie);
 	let oe = () => re(async () => {
-		f?.saving || (W(!1), await ie(), n("refresh-library").focus());
+		f?.saving || (U(!1), await ie(), n("refresh-library").focus());
 	}), se = () => re(async () => {
 		X.hasProject() ? X.useWorkflow(P()) : (await Y.draftWorkflow(P(), C.file?.name.toLowerCase().endsWith(".quantabrief") ? n("brief-text").value : ""), z("studio-status", d.shareMode === "draft" ? "Workflow added to your chat draft." : "Workflow sent to chat."));
 	});
@@ -1778,19 +1803,10 @@ function Et(e) {
 		let r = n(e);
 		r.textContent !== t && (r.textContent = t), r.hidden = !t;
 	}
-	function ce(e) {
-		if (typeof e != "string") return null;
-		try {
-			let t = new URL(e);
-			return t.protocol === "https:" && !t.username && !t.password ? t.href : null;
-		} catch {
-			return null;
-		}
-	}
 	function B() {
 		return d.state === "ready" && !f?.expired;
 	}
-	function le(e = {}) {
+	function ce(e = {}) {
 		if (Object.hasOwn(e, "openai/deepLink")) {
 			let t = e["openai/deepLink"]?.url;
 			t !== T && (T = t, N(), F());
@@ -1805,7 +1821,7 @@ function Et(e) {
 			typeof r == "string" && CSS.supports("color", r) ? document.documentElement.style.setProperty(n, r) : document.documentElement.style.removeProperty(n);
 		}
 		let { theme: t, safeAreaInsets: n, displayMode: r } = e, i = document.documentElement;
-		(t === "dark" || t === "light") && (i.dataset.theme = t), (r === "inline" || r === "fullscreen") && (r === "inline" && x === "fullscreen" && S && (S = !1, W(!1)), x = r, i.dataset.displayMode = r);
+		(t === "dark" || t === "light") && (i.dataset.theme = t), (r === "inline" || r === "fullscreen") && (r === "inline" && x === "fullscreen" && S && (S = !1, U(!1)), x = r, i.dataset.displayMode = r);
 		for (let e of [
 			"top",
 			"right",
@@ -1816,13 +1832,13 @@ function Et(e) {
 			Number.isFinite(t) && t >= 0 ? i.style.setProperty(`--safe-${e}`, `${t}px`) : i.style.removeProperty(`--safe-${e}`);
 		}
 	}
-	function ue(t) {
+	function le(t) {
 		if (t?.structuredContent?.studio) {
 			ee(t.structuredContent);
 			return;
 		}
-		let { review: n, url: r, project_id: i, project_name: a } = t?.structuredContent ?? {}, o = ce(r);
-		if (e("viewerLink", o ?? void 0), t?.isError || typeof n?.id != "string" || typeof i != "string" || !Array.isArray(n.items) || !n.items.length || !n.items.every((e) => typeof e?.id == "string" && typeof e.baseline_revision == "string" && typeof e.candidate_revision == "string")) {
+		let { review: n, project_id: r, project_name: i } = t?.structuredContent ?? {}, a = t?.isError ? null : yt(t?.structuredContent);
+		if (e("viewerLink", a ?? void 0), t?.isError || typeof n?.id != "string" || typeof r != "string" || !Array.isArray(n.items) || !n.items.length || !n.items.every((e) => typeof e?.id == "string" && typeof e.baseline_revision == "string" && typeof e.candidate_revision == "string")) {
 			e("connectionMessage", "This photo review could not be opened.");
 			return;
 		}
@@ -1831,47 +1847,47 @@ function Et(e) {
 			Baseline: "baseline",
 			Revision: "candidate"
 		}[t._meta?.["quanta/comparison"]] ?? "pair";
-		let s = et(i, n.id);
+		let o = et(r, n.id);
 		f = {
 			review: n,
-			projectId: i,
-			key: s,
-			link: o,
+			projectId: r,
+			key: o,
+			link: a,
 			index: 0,
 			comments: /* @__PURE__ */ new Map(),
-			...tt(s, n),
+			...tt(o, n),
 			cache: /* @__PURE__ */ new Map(),
 			generation: 0
 		};
-		let c = t._meta?.["quanta/reviewLabels"];
+		let s = t._meta?.["quanta/reviewLabels"];
 		f.labels = n.items.map((e, t) => {
-			let n = c?.[e.id];
+			let n = s?.[e.id];
 			return {
 				baseline: typeof n?.baseline == "string" && n.baseline.trim() ? n.baseline : e.baseline_revision.slice(0, 8),
 				candidate: typeof n?.candidate == "string" && n.candidate.trim() ? n.candidate : `Revision ${t + 1}`
 			};
 		});
-		let l = t._meta?.["quanta/reviewSubmission"];
-		f.submissionKnown = l === null || pe(f, l), e("review", {
+		let c = t._meta?.["quanta/reviewSubmission"];
+		f.submissionKnown = c === null || de(f, c), e("review", {
 			title: typeof n.title == "string" && n.title.trim() ? n.title : "Photo review",
-			projectName: typeof a == "string" ? a : "",
+			projectName: typeof i == "string" ? i : "",
 			labels: f.labels.map(({ candidate: e }) => e),
 			shareStatus: ""
-		}), e("screen", "review"), de(), V(f.index);
+		}), e("screen", "review"), V(), pe(f.index);
 	}
-	function de() {
-		e("review", "notice", f.expired ? f.link ? "This in-chat review has expired. Continue in Quanta Viewer." : "This in-chat review has expired. Open the review again." : B() ? f.linkFailed ? "Open the Viewer link again to try opening it directly." : "" : f.link ? "In-chat review is unavailable. Continue in Quanta Viewer." : "In-chat review is unavailable. Open the review again.");
+	function V() {
+		e("review", "notice", f.expired ? f.link ? "This in-chat review has expired. Continue in local Studio." : "This in-chat review has expired. Open the review again." : B() ? f.linkFailed ? "Open the Studio link again to try opening it directly." : "" : f.link ? "In-chat review is unavailable. Continue in local Studio." : "In-chat review is unavailable. Open the review again.");
 	}
-	function fe(t) {
-		d = t, X?.hostChanged(t), F(), f ? (de(), J()) : (t.state === "read-only" || t.state === "closed") && e("connectionMessage", "In-chat photo review is unavailable.");
+	function ue(t) {
+		d = t, X?.hostChanged(t), F(), f ? (V(), J()) : (t.state === "read-only" || t.state === "closed") && e("connectionMessage", "In-chat photo review is unavailable.");
 	}
-	function pe(e, t) {
+	function de(e, t) {
 		return t?.version !== 1 || t.project_id !== e.projectId || t.review_id !== e.review.id || !Array.isArray(t.comments) || t.comments.length !== e.review.items.length || !t.comments.every((t, n) => t?.item_id === e.review.items[n].id && typeof t.comment == "string") ? !1 : (e.submission = t, e.submissionKnown = !0, e.comments.clear(), rt(e.key), !0);
 	}
-	function me() {
+	function fe() {
 		f.draftError = !nt(f.key, f.review.items[f.index].id, f.comments);
 	}
-	function V(t) {
+	function pe(t) {
 		if (!f || f.saving || t < 0 || t >= f.review.items.length) return;
 		f.index = t, X.showReview(f);
 		let n = f.review.items[t], r = f.labels[t], a = f.pair?.itemId === n.id;
@@ -1886,20 +1902,20 @@ function Et(e) {
 				label: r.candidate,
 				revision: n.candidate_revision
 			});
-		}), !f.submission && B() && me(), J(), a || (f.pair = void 0, i.value = "50", Te(), U(), be(f, n));
+		}), !f.submission && B() && fe(), J(), a || (f.pair = void 0, i.value = "50", we(), xe(), ye(f, n));
 	}
-	function he(e, t) {
+	function H(e, t) {
 		let n = e?.structuredContent?.error, r = Error(typeof n?.message == "string" ? n.message : t);
 		return r.code = n?.code, r.retryable = n?.retryable, r;
 	}
-	function H(t, { busy: n = !1, retry: r = !1 } = {}) {
+	function me(t, { busy: n = !1, retry: r = !1 } = {}) {
 		e("comparison", {
 			message: t,
 			busy: n,
 			retry: r
 		});
 	}
-	async function ge(e) {
+	async function he(e) {
 		if (e?.type !== "image" || typeof e.data != "string" || !u.has(e.mimeType)) throw Error("Quanta returned an unreadable preview.");
 		let t = `data:${e.mimeType};base64,${e.data}`;
 		try {
@@ -1913,46 +1929,46 @@ function Et(e) {
 			throw Error("Quanta returned an unreadable preview.");
 		}
 	}
-	async function _e(e, t) {
+	async function ge(e, t) {
 		let n = e.structuredContent;
 		if (n?.item_id !== t) throw Error("Quanta returned a preview for another revision.");
 		let r = e.content?.filter((e) => e.type === "image");
 		if (r?.length !== 2) throw Error("Quanta did not return both previews.");
-		let i = await Promise.all(r.map(ge)), [a, o] = i;
+		let i = await Promise.all(r.map(he)), [a, o] = i;
 		return {
 			itemId: t,
 			images: i,
 			canWipe: n.can_wipe !== !1 && a.width === o.width && a.height === o.height
 		};
 	}
-	function ve(e, t) {
+	function _e(e, t) {
 		e.cache.set(t.itemId, t), e.cache.size > 4 && e.cache.delete(e.cache.keys().next().value);
 	}
-	function ye(e, t) {
-		e.pair = t, m === "wipe" && !t.canWipe && (m = "pair"), H(""), U();
+	function ve(e, t) {
+		e.pair = t, m === "wipe" && !t.canWipe && (m = "pair"), me(""), xe();
 	}
-	async function be(e, t) {
+	async function ye(e, t) {
 		let n = ++e.generation, r = () => e === f && e.generation === n, i = e.cache.get(t.id);
-		if (i) e.cache.delete(t.id), ve(e, i), ye(e, i);
-		else if (!B()) H("Preview unavailable in this chat.");
+		if (i) e.cache.delete(t.id), _e(e, i), ve(e, i);
+		else if (!B()) me("Preview unavailable in this chat.");
 		else {
-			H("Loading previews…", { busy: !0 });
+			me("Loading previews…", { busy: !0 });
 			try {
 				let n = await Y.loadPreview(t.id);
 				if (e !== f) return;
-				if (n.isError) throw he(n, "Quanta could not render these previews.");
+				if (n.isError) throw H(n, "Quanta could not render these previews.");
 				let i = n.structuredContent?.submission;
-				if ((i === null || pe(e, i)) && (e.submissionKnown = !0), J(), o.open && e.submission && !e.saving && Ne(), !r()) return;
-				let a = await _e(n, t.id);
+				if ((i === null || de(e, i)) && (e.submissionKnown = !0), J(), o.open && e.submission && !e.saving && Me(), !r()) return;
+				let a = await ge(n, t.id);
 				if (!r()) return;
-				ve(e, a), ye(e, a);
+				_e(e, a), ve(e, a);
 			} catch (t) {
 				if (!r()) return;
-				t.code === "review_session_expired" && (e.expired = !0, e === f && de(), J()), H(t.message || "Quanta could not render these previews.", { retry: B() && t.retryable !== !1 });
+				t.code === "review_session_expired" && (e.expired = !0, e === f && V(), J()), me(t.message || "Quanta could not render these previews.", { retry: B() && t.retryable !== !1 });
 			}
 		}
 	}
-	function xe() {
+	function be() {
 		let { pair: e } = f ?? {};
 		if (!e) return "";
 		if (r.hasAttribute("data-pannable")) return "Drag or use arrow keys to pan";
@@ -1960,7 +1976,7 @@ function Et(e) {
 		let [t, n] = e.images.map(({ width: e, height: t }) => `${e} × ${t}`);
 		return m === "baseline" ? `${t} preview` : m === "candidate" || t === n ? `${n} preview` : `A ${t} · B ${n}`;
 	}
-	function U() {
+	function xe() {
 		let t = f?.pair;
 		w(() => {
 			e("comparison", {
@@ -1968,25 +1984,25 @@ function Et(e) {
 				hasPair: !!t,
 				canWipe: !!t?.canWipe
 			}), e("comparison", "a", "url", t?.images[0].url), e("comparison", "b", "url", t?.images[1].url);
-		}), we();
+		}), K();
 	}
-	function W(t) {
+	function U(t) {
 		b = t, document.documentElement.toggleAttribute("data-inspecting", t), e("comparison", "inspecting", t);
 	}
-	function G() {
-		W(!b), b && x !== "fullscreen" && d.canExpand && !S ? (S = !0, Y.requestDisplayMode("fullscreen").then((e) => {
+	function Se() {
+		U(!b), b && x !== "fullscreen" && d.canExpand && !S ? (S = !0, Y.requestDisplayMode("fullscreen").then((e) => {
 			e !== "fullscreen" && (S = !1), !b && e === "fullscreen" && S && Y.requestDisplayMode("inline").catch(() => {});
 		}).catch(() => {
 			S = !1;
 		})) : !b && x === "fullscreen" && S && Y.requestDisplayMode("inline").catch(() => {});
 	}
-	function Se(e, t, n) {
+	function W(e, t, n) {
 		return t <= e ? (e - t) / 2 : l(e / 2 - t * n, e - t, 0);
 	}
-	function K(e, t) {
+	function Ce(e, t) {
 		let n = f?.pair?.images[t], { clientWidth: r, clientHeight: i } = e.parentElement;
 		if (!n || !r || !i) return null;
-		let a = Math.min(r / n.width, i / n.height), o = window.devicePixelRatio || 1, s = 1 / o, c = g ? s : h * a, l = n.width * c, u = n.height * c, d = Se(r, l, _), p = Se(i, u, v);
+		let a = Math.min(r / n.width, i / n.height), o = window.devicePixelRatio || 1, s = 1 / o, c = g ? s : h * a, l = n.width * c, u = n.height * c, d = W(r, l, _), p = W(i, u, v);
 		if (g) {
 			let t = e.parentElement.getBoundingClientRect();
 			d = Math.round((t.left + d) * o) / o - t.left, p = Math.round((t.top + p) * o) / o - t.top;
@@ -2001,7 +2017,7 @@ function Et(e) {
 			actualRelativeToFit: s / a
 		};
 	}
-	function Ce(t) {
+	function G(t) {
 		let n = g ? t?.actualRelativeToFit : h, r = Math.max(4, t?.actualRelativeToFit ?? 1);
 		e("comparison", "zoom", {
 			canIn: !!(t && n < r),
@@ -2012,14 +2028,14 @@ function Et(e) {
 			readout: t ? g ? "1:1" : `${c.format(h)}× fit` : "—"
 		});
 	}
-	function we() {
-		let t = s.map(K);
+	function K() {
+		let t = s.map(Ce);
 		for (let [e, n] of t.entries()) {
 			if (!n) continue;
 			let t = s[e].style;
 			t.setProperty("--image-width", `${n.imageWidth}px`), t.setProperty("--image-height", `${n.imageHeight}px`), t.setProperty("--image-x", `${n.left}px`), t.setProperty("--image-y", `${n.top}px`);
 		}
-		r.toggleAttribute("data-pannable", t.some((e) => e && (e.imageWidth > e.width + 1 || e.imageHeight > e.height + 1))), e("comparison", "detail", xe()), Ce(t[1] ?? t[0]);
+		r.toggleAttribute("data-pannable", t.some((e) => e && (e.imageWidth > e.width + 1 || e.imageHeight > e.height + 1))), e("comparison", "detail", be()), G(t[1] ?? t[0]);
 		let n = t[0];
 		if (m !== "wipe" || !n) {
 			y = void 0;
@@ -2033,28 +2049,28 @@ function Et(e) {
 		let u = a + o * Number(i.value) / 100;
 		r.style.setProperty("--wipe-x", `${u}px`), r.style.setProperty("--wipe-top", `${c}px`), r.style.setProperty("--wipe-height", `${l}px`), i.setAttribute("aria-valuetext", `${i.value}% baseline`);
 	}
-	function Te() {
+	function we() {
 		h = 1, g = !1, _ = .5, v = .5;
 	}
+	function Te() {
+		we(), xe();
+	}
 	function Ee() {
-		Te(), U();
+		f?.pair && !g && (g = !0, xe());
 	}
-	function De() {
-		f?.pair && !g && (g = !0, U());
-	}
-	function q(e) {
-		let t = Oe();
+	function De(e) {
+		let t = q();
 		if (!t) return;
 		let n = g ? t.actualRelativeToFit : h, r = Math.max(4, t.actualRelativeToFit);
 		if (e > 0 && n >= r || e < 0 && n <= 1) return;
 		let i = l(n * 1.25 ** e, 1, r);
-		i === 1 ? Ee() : (h = i, g = !1, U());
+		i === 1 ? Te() : (h = i, g = !1, xe());
 	}
-	function Oe(e) {
+	function q(e) {
 		let t = (e?.target?.closest?.(".photo-pane"))?.classList.contains("baseline-pane") || m === "baseline" ? 0 : 1;
-		return K(s[t], t);
+		return Ce(s[t], t);
 	}
-	function ke(e, t, n) {
+	function Oe(e, t, n) {
 		if (e) {
 			if (e.imageWidth > e.width) {
 				let n = e.width / (2 * e.imageWidth);
@@ -2064,30 +2080,30 @@ function Et(e) {
 				let t = e.height / (2 * e.imageHeight);
 				v = l(n, t, 1 - t);
 			}
-			we();
+			K();
 		}
 	}
-	function Ae(e) {
-		y && (i.value = String(l(Math.round((e - r.getBoundingClientRect().left - y.left) * 100 / y.width), 0, 100)), we());
+	function ke(e) {
+		y && (i.value = String(l(Math.round((e - r.getBoundingClientRect().left - y.left) * 100 / y.width), 0, 100)), K());
 	}
-	function je(e) {
-		e !== m && (m = e, U());
+	function Ae(e) {
+		e !== m && (m = e, xe());
 	}
 	document.addEventListener("keydown", (e) => {
-		e.key !== "Escape" || e.defaultPrevented || !b || o.open || (e.preventDefault(), G(), n("inspect").focus());
-	}, { signal: t.signal }), i.addEventListener("input", we), r.addEventListener("click", (e) => {
-		m === "wipe" && !r.hasAttribute("data-pannable") && e.target.closest(".photo-window") && Ae(e.clientX);
+		e.key !== "Escape" || e.defaultPrevented || !b || o.open || (e.preventDefault(), Se(), n("inspect").focus());
+	}, { signal: t.signal }), i.addEventListener("input", K), r.addEventListener("click", (e) => {
+		m === "wipe" && !r.hasAttribute("data-pannable") && e.target.closest(".photo-window") && ke(e.clientX);
 	});
-	let Me = new ResizeObserver(we);
-	Me.observe(r), window.addEventListener("resize", we, { signal: t.signal }), r.addEventListener("pointerdown", (e) => {
+	let je = new ResizeObserver(K);
+	je.observe(r), window.addEventListener("resize", K, { signal: t.signal }), r.addEventListener("pointerdown", (e) => {
 		if (!(p || e.button !== 0)) {
 			if (e.target.closest("#wipe-widget")) e.preventDefault(), i.focus({ preventScroll: !0 }), p = {
 				id: e.pointerId,
 				type: "wipe"
-			}, Ae(e.clientX);
+			}, ke(e.clientX);
 			else {
 				if (!r.hasAttribute("data-pannable") || !e.target.closest(".photo-window")) return;
-				let t = Oe(e);
+				let t = q(e);
 				if (!t) return;
 				r.focus({ preventScroll: !0 });
 				let n = (t.width / 2 - t.left) / t.imageWidth, i = (t.height / 2 - t.top) / t.imageHeight;
@@ -2106,23 +2122,23 @@ function Et(e) {
 	}), r.addEventListener("pointermove", (e) => {
 		if (p?.id !== e.pointerId) return;
 		if (p.type === "wipe") {
-			Ae(e.clientX);
+			ke(e.clientX);
 			return;
 		}
 		let { box: t, startX: n, startY: r, x: i, y: a } = p;
-		ke(t, n - (e.clientX - i) / t.imageWidth, r - (e.clientY - a) / t.imageHeight);
+		Oe(t, n - (e.clientX - i) / t.imageWidth, r - (e.clientY - a) / t.imageHeight);
 	}), r.addEventListener("lostpointercapture", (e) => {
 		p?.id === e.pointerId && (p = void 0, r.removeAttribute("data-dragging"));
 	}), r.addEventListener("dblclick", (e) => {
-		e.target.closest(".photo-window") && (g ? Ee() : De());
+		e.target.closest(".photo-window") && (g ? Te() : Ee());
 	}), r.addEventListener("keydown", (e) => {
 		if (e.target !== r || e.altKey || e.ctrlKey || e.metaKey) return;
 		let t = {
-			"+": () => q(1),
-			"=": () => q(1),
-			"-": () => q(-1),
-			0: Ee,
-			1: De
+			"+": () => De(1),
+			"=": () => De(1),
+			"-": () => De(-1),
+			0: Te,
+			1: Ee
 		}[e.key];
 		if (t) {
 			e.preventDefault(), t();
@@ -2135,8 +2151,8 @@ function Et(e) {
 			ArrowDown: [0, 1]
 		}[e.key];
 		if (!n || !r.hasAttribute("data-pannable")) return;
-		let i = Oe();
-		i && (e.preventDefault(), ke(i, _ + n[0] * 36 / i.imageWidth, v + n[1] * 36 / i.imageHeight));
+		let i = q();
+		i && (e.preventDefault(), Oe(i, _ + n[0] * 36 / i.imageWidth, v + n[1] * 36 / i.imageHeight));
 	});
 	function J() {
 		let { index: t, review: n, comments: r, submission: i, submissionKnown: a, saving: o, draftError: s } = f, c = !!i, l = r.get(n.items[t].id) ?? "", u = n.items.findIndex(({ id: e }) => $e(r.get(e) ?? "") > Ye), p = B() && !c, m = u === t || $e(l) > 4096, h = m ? "Shorten this comment before submitting. The limit is 4 KB of text." : u >= 0 ? `Shorten the comment on revision ${u + 1} before submitting.` : "";
@@ -2156,7 +2172,7 @@ function Et(e) {
 			shareLabel: d.shareMode === "draft" ? "Add to chat draft" : "Send to chat"
 		});
 	}
-	function Ne() {
+	function Me() {
 		let { review: t, labels: n, submission: r, comments: i, saving: a, submitError: o } = f;
 		e("summary", {
 			title: r ? "Submitted feedback" : "Review your feedback",
@@ -2171,33 +2187,33 @@ function Et(e) {
 			error: o || ""
 		});
 	}
-	function Pe(e) {
+	function Ne(e) {
 		if (!f || f.submission || f.saving) return;
 		let { id: t } = f.review.items[f.index];
-		e ? f.comments.set(t, Qe(e)) : f.comments.delete(t), me(), J();
+		e ? f.comments.set(t, Qe(e)) : f.comments.delete(t), fe(), J();
 	}
-	function Fe() {
-		f && (f.submitError = "", Ne(), o.showModal());
+	function Pe() {
+		f && (f.submitError = "", Me(), o.showModal());
 	}
-	async function Ie() {
+	async function Fe() {
 		let e = f;
 		if (e && !e.saving && !e.submission && B()) {
-			e.saving = !0, e.submitError = "", J(), Ne();
+			e.saving = !0, e.submitError = "", J(), Me();
 			try {
 				let t = await Y.submit(it(e.review, e.comments));
-				if (t.isError) throw he(t, "Quanta could not save this feedback.");
-				if (!pe(e, t.structuredContent?.submission)) throw Error("Quanta did not confirm that feedback was saved. Try submitting again.");
+				if (t.isError) throw H(t, "Quanta could not save this feedback.");
+				if (!de(e, t.structuredContent?.submission)) throw Error("Quanta did not confirm that feedback was saved. Try submitting again.");
 			} catch (t) {
-				e.submitError = t.message || "Quanta could not save this feedback.", t.code === "review_session_expired" && (e.expired = !0, e === f && de());
+				e.submitError = t.message || "Quanta could not save this feedback.", t.code === "review_session_expired" && (e.expired = !0, e === f && V());
 			} finally {
-				e.saving = !1, e === f && Le(e);
+				e.saving = !1, e === f && Ie(e);
 			}
 		}
 	}
-	function Le(t) {
-		J(), t.submission ? (o.open && o.close(), n("review-feedback-heading").focus({ preventScroll: !0 })) : o.open ? Ne() : e("review", "error", t.submitError);
+	function Ie(t) {
+		J(), t.submission ? (o.open && o.close(), n("review-feedback-heading").focus({ preventScroll: !0 })) : o.open ? Me() : e("review", "error", t.submitError);
 	}
-	async function Re() {
+	async function Le() {
 		let t = f;
 		if (!(!t?.submission || t.sharing || t.shared)) {
 			t.sharing = !0, J(), e("review", "shareStatus", "");
@@ -2210,44 +2226,44 @@ function Et(e) {
 			}
 		}
 	}
-	function ze(e) {
+	function Re(e) {
 		let t = f;
 		!t?.link || !d.canOpenLink || t.linkFailed || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.preventDefault(), Y.openViewer(t.link).catch(() => {
-			t.linkFailed = !0, t === f && de();
+			t.linkFailed = !0, t === f && V();
 		}));
 	}
-	let Y = yt({
-		onToolResult: ue,
+	let Y = Ct({
+		onToolResult: le,
 		onResourceUpdated: I,
-		onHostContext: le,
-		onStatus: fe,
+		onHostContext: ce,
+		onStatus: ue,
 		onToolCancelled: () => e("connectionMessage", "The photo review was cancelled.")
-	}), X = Tt(Y, {
+	}), X = kt(Y, {
 		backToStudio: () => re(ie),
 		onProjectChange: F,
 		setView: e
 	});
 	return {
 		actions: {
-			select: V,
-			changeComment: Pe,
-			openSummary: Fe,
-			submit: Ie,
-			share: Re,
-			openViewer: ze,
+			select: pe,
+			changeComment: Ne,
+			openSummary: Pe,
+			submit: Fe,
+			share: Le,
+			openViewer: Re,
 			comparison: {
-				changeMode: je,
-				inspect: G,
-				zoom: q,
-				fit: Ee,
-				actual: De,
+				changeMode: Ae,
+				inspect: Se,
+				zoom: De,
+				fit: Te,
+				actual: Ee,
 				retry: () => {
-					f && be(f, f.review.items[f.index]);
+					f && ye(f, f.review.items[f.index]);
 				}
 			},
 			closeSummary: () => o.close(),
 			editComment: (e) => {
-				o.close(), V(e), a.focus({ preventScroll: !0 });
+				o.close(), pe(e), a.focus({ preventScroll: !0 });
 			},
 			backToStudio: oe,
 			selectWorkflow: ae,
@@ -2257,15 +2273,15 @@ function Et(e) {
 			resumeReview: (e) => re(() => Y.resume(e.project, e.id))
 		},
 		dispose() {
-			t.abort(), Me.disconnect(), f = void 0, E++, X.dispose(), Y.stop();
+			t.abort(), je.disconnect(), f = void 0, E++, X.dispose(), Y.stop();
 		}
 	};
 }
 // node_modules/solid-js/store/dist/store.js
-var Dt = Symbol("store-raw"), Ot = Symbol("store-node"), $ = Symbol("store-has"), kt = Symbol("store-self");
-function At(e) {
+var jt = Symbol("store-raw"), Mt = Symbol("store-node"), $ = Symbol("store-has"), Nt = Symbol("store-self");
+function Pt(e) {
 	let t = e[i];
-	if (!t && (Object.defineProperty(e, i, { value: t = new Proxy(e, Rt) }), !Array.isArray(e))) {
+	if (!t && (Object.defineProperty(e, i, { value: t = new Proxy(e, Ht) }), !Array.isArray(e))) {
 		let n = Object.keys(e), r = Object.getOwnPropertyDescriptors(e), i = Object.getPrototypeOf(e), a = i !== null && typeof e == "object" && !!e && !Array.isArray(e) && i !== Object.prototype;
 		if (a) {
 			let e = Object.getOwnPropertyDescriptors(i);
@@ -2282,29 +2298,29 @@ function At(e) {
 	}
 	return t;
 }
-function jt(e) {
+function Ft(e) {
 	let t;
 	return typeof e == "object" && !!e && (e[i] || !(t = Object.getPrototypeOf(e)) || t === Object.prototype || Array.isArray(e));
 }
-function Mt(e, t = /* @__PURE__ */ new Set()) {
+function It(e, t = /* @__PURE__ */ new Set()) {
 	let n, r, i, a;
-	if (n = e != null && e[Dt]) return n;
-	if (!jt(e) || t.has(e)) return e;
+	if (n = e != null && e[jt]) return n;
+	if (!Ft(e) || t.has(e)) return e;
 	if (Array.isArray(e)) {
 		Object.isFrozen(e) ? e = e.slice(0) : t.add(e);
-		for (let n = 0, a = e.length; n < a; n++) i = e[n], (r = Mt(i, t)) !== i && (e[n] = r);
+		for (let n = 0, a = e.length; n < a; n++) i = e[n], (r = It(i, t)) !== i && (e[n] = r);
 	} else {
 		Object.isFrozen(e) ? e = Object.assign({}, e) : t.add(e);
 		let n = Object.keys(e), o = Object.getOwnPropertyDescriptors(e);
-		for (let s = 0, c = n.length; s < c; s++) a = n[s], o[a].get || (i = e[a], (r = Mt(i, t)) !== i && (e[a] = r));
+		for (let s = 0, c = n.length; s < c; s++) a = n[s], o[a].get || (i = e[a], (r = It(i, t)) !== i && (e[a] = r));
 	}
 	return e;
 }
-function Nt(e, t) {
+function Lt(e, t) {
 	let n = e[t];
 	return n || Object.defineProperty(e, t, { value: n = Object.create(null) }), n;
 }
-function Pt(e, t, n) {
+function Rt(e, t, n) {
 	if (e[t]) return e[t];
 	let [r, i] = b(n, {
 		equals: !1,
@@ -2312,31 +2328,31 @@ function Pt(e, t, n) {
 	});
 	return r.$ = i, e[t] = r;
 }
-function Ft(e, t) {
+function zt(e, t) {
 	let n = Reflect.getOwnPropertyDescriptor(e, t);
-	return !n || n.get || !n.configurable || t === i || t === Ot || (delete n.value, delete n.writable, n.get = () => e[i][t]), n;
+	return !n || n.get || !n.configurable || t === i || t === Mt || (delete n.value, delete n.writable, n.get = () => e[i][t]), n;
 }
-function It(e) {
-	O() && Pt(Nt(e, Ot), kt)();
+function Bt(e) {
+	O() && Rt(Lt(e, Mt), Nt)();
 }
-function Lt(e) {
-	return It(e), Reflect.ownKeys(e);
+function Vt(e) {
+	return Bt(e), Reflect.ownKeys(e);
 }
-var Rt = {
+var Ht = {
 	get(e, t, n) {
-		if (t === Dt) return e;
+		if (t === jt) return e;
 		if (t === i) return n;
-		if (t === a) return It(e), n;
-		let r = Nt(e, Ot), o = r[t], s = o ? o() : e[t];
-		if (t === Ot || t === $ || t === "__proto__") return s;
+		if (t === a) return Bt(e), n;
+		let r = Lt(e, Mt), o = r[t], s = o ? o() : e[t];
+		if (t === Mt || t === $ || t === "__proto__") return s;
 		if (!o) {
 			let n = Object.getOwnPropertyDescriptor(e, t);
-			O() && (typeof s != "function" || Object.prototype.hasOwnProperty.call(e, t)) && !(n && n.get) && (s = Pt(r, t, s)());
+			O() && (typeof s != "function" || Object.prototype.hasOwnProperty.call(e, t)) && !(n && n.get) && (s = Rt(r, t, s)());
 		}
-		return jt(s) ? At(s) : s;
+		return Ft(s) ? Pt(s) : s;
 	},
 	has(e, t) {
-		return t === Dt || t === i || t === a || t === Ot || t === $ || t === "__proto__" || (O() && Pt(Nt(e, $), t)(), t in e);
+		return t === jt || t === i || t === a || t === Mt || t === $ || t === "__proto__" || (O() && Rt(Lt(e, $), t)(), t in e);
 	},
 	set() {
 		return !0;
@@ -2344,81 +2360,81 @@ var Rt = {
 	deleteProperty() {
 		return !0;
 	},
-	ownKeys: Lt,
-	getOwnPropertyDescriptor: Ft
+	ownKeys: Vt,
+	getOwnPropertyDescriptor: zt
 };
-function zt(e, t, n, r = !1) {
+function Ut(e, t, n, r = !1) {
 	if (t === "__proto__" || !r && e[t] === n) return;
 	let i = e[t], a = e.length;
 	n === void 0 ? (delete e[t], e[$] && e[$][t] && i !== void 0 && e[$][t].$()) : (e[t] = n, e[$] && e[$][t] && i === void 0 && e[$][t].$());
-	let o = Nt(e, Ot), s;
-	if ((s = Pt(o, t, i)) && s.$(() => n), Array.isArray(e) && e.length !== a) {
+	let o = Lt(e, Mt), s;
+	if ((s = Rt(o, t, i)) && s.$(() => n), Array.isArray(e) && e.length !== a) {
 		for (let t = e.length; t < a; t++) (s = o[t]) && s.$();
-		(s = Pt(o, "length", a)) && s.$(e.length);
+		(s = Rt(o, "length", a)) && s.$(e.length);
 	}
-	(s = o[kt]) && s.$();
+	(s = o[Nt]) && s.$();
 }
-function Bt(e, t) {
+function Wt(e, t) {
 	let n = Object.keys(t);
 	for (let r = 0; r < n.length; r += 1) {
 		let i = n[r];
-		Vt(i) || zt(e, i, t[i]);
+		Gt(i) || Ut(e, i, t[i]);
 	}
 }
-function Vt(e) {
+function Gt(e) {
 	return e === "__proto__" || e === "constructor" || e === "prototype";
 }
-function Ht(e, t) {
-	if (typeof t == "function" && (t = t(e)), t = Mt(t), Array.isArray(t)) {
+function Kt(e, t) {
+	if (typeof t == "function" && (t = t(e)), t = It(t), Array.isArray(t)) {
 		if (e === t) return;
 		let n = 0, r = t.length;
 		for (; n < r; n++) {
 			let r = t[n];
-			e[n] !== r && zt(e, n, r);
+			e[n] !== r && Ut(e, n, r);
 		}
-		zt(e, "length", r);
-	} else Bt(e, t);
+		Ut(e, "length", r);
+	} else Wt(e, t);
 }
-function Ut(e, t, n = []) {
+function qt(e, t, n = []) {
 	let r, i = e;
 	if (t.length > 1) {
 		r = t.shift();
 		let a = typeof r, o = Array.isArray(e);
-		if (a === "string" && (r === "__proto__" || t.length > 1 && Vt(r))) return;
+		if (a === "string" && (r === "__proto__" || t.length > 1 && Gt(r))) return;
 		if (Array.isArray(r)) {
-			for (let i = 0; i < r.length; i++) Ut(e, [r[i]].concat(t), n);
+			for (let i = 0; i < r.length; i++) qt(e, [r[i]].concat(t), n);
 			return;
 		}
 		if (o && a === "function") {
-			for (let i = 0; i < e.length; i++) r(e[i], i) && Ut(e, [i].concat(t), n);
+			for (let i = 0; i < e.length; i++) r(e[i], i) && qt(e, [i].concat(t), n);
 			return;
 		}
 		if (o && a === "object") {
 			let { from: i = 0, to: a = e.length - 1, by: o = 1 } = r;
-			for (let r = i; r <= a; r += o) Ut(e, [r].concat(t), n);
+			for (let r = i; r <= a; r += o) qt(e, [r].concat(t), n);
 			return;
 		}
 		if (t.length > 1) {
-			Ut(e[r], t, [r].concat(n));
+			qt(e[r], t, [r].concat(n));
 			return;
 		}
 		i = e[r], n = [r].concat(n);
 	}
 	let a = t[0];
-	typeof a == "function" && (a = a(i, n), a === i) || (r !== void 0 || a != null) && (a = Mt(a), r === void 0 || jt(i) && jt(a) && !Array.isArray(a) ? Bt(i, a) : zt(e, r, a));
+	typeof a == "function" && (a = a(i, n), a === i) || (r !== void 0 || a != null) && (a = It(a), r === void 0 || Ft(i) && Ft(a) && !Array.isArray(a) ? Wt(i, a) : Ut(e, r, a));
 }
-function Wt(...[e, t]) {
-	let n = Mt(e || {}), r = Array.isArray(n), i = At(n);
+function Jt(...[e, t]) {
+	let n = It(e || {}), r = Array.isArray(n), i = Pt(n);
 	function a(...e) {
 		w(() => {
-			r && e.length === 1 ? Ht(n, e[0]) : Ut(n, e);
+			r && e.length === 1 ? Kt(n, e[0]) : qt(n, e);
 		});
 	}
 	return [i, a];
 }
 // mcp/view-state.ts
-function Gt() {
-	return Wt({
+function Yt() {
+	return Jt({
 		screen: "connecting",
 		connectionMessage: "Waiting for a photo review…",
 		viewerLink: void 0,
@@ -2499,14 +2515,14 @@ function Gt() {
 	});
 }
 // mcp/main.tsx
-var Kt = /*#__PURE__*/ U("<main class=review-app><header class=masthead><div class=brand><span class=brand-wordmark role=img aria-label=Quanta></span><span class=brand-product></span></div><a id=open-viewer class=viewer-link target=_blank rel=\"noopener noreferrer\">Open in Viewer <span class=external-icon aria-hidden=true></span></a></header><section id=connection class=connection role=status><p id=connection-message></p></section><p id=studio-status role=status hidden></p><button id=studio-back type=button>‹ Back to studio");
-function qt(e) {
-	let [t, n] = Gt(), r, i = () => r.actions;
+var Xt = /*#__PURE__*/ U("<main class=review-app><header class=masthead><div class=brand><span class=brand-wordmark role=img aria-label=Quanta></span><span class=brand-product></span></div><a id=open-viewer class=viewer-link target=_blank rel=\"noopener noreferrer\">Open in Studio <span class=external-icon aria-hidden=true></span></a></header><section id=connection class=connection role=status><p id=connection-message></p></section><p id=studio-status role=status hidden></p><button id=studio-back type=button>‹ Back to studio");
+function Zt(e) {
+	let [t, n] = Yt(), r, i = () => r.actions;
 	return E(() => {
-		r = Et(n), D(r.dispose);
+		r = At(n), D(r.dispose);
 	}), [(() => {
-		var n = Kt(), r = n.firstChild, a = r.firstChild, o = a.firstChild.nextSibling, s = a.nextSibling, c = r.nextSibling, l = c.firstChild, u = c.nextSibling, d = u.nextSibling;
-		return K(o, () => t.screen === "studio" ? "Studio" : "Photo Review"), s.$$click = (e) => i().openViewer(e), K(l, () => t.connectionMessage), K(n, V(Je, {
+		var n = Xt(), r = n.firstChild, a = r.firstChild, o = a.firstChild.nextSibling, s = a.nextSibling, c = r.nextSibling, l = c.firstChild, u = c.nextSibling, d = u.nextSibling;
+		return G(o, () => t.screen === "studio" ? "Studio" : "Photo Review"), s.$$click = (e) => i().openViewer(e), G(l, () => t.connectionMessage), G(n, H(Je, {
 			get examplePhoto() {
 				return e.examplePhoto;
 			},
@@ -2520,7 +2536,7 @@ function qt(e) {
 				return t.project;
 			},
 			actions: i
-		}), u), d.$$click = () => i().backToStudio(), K(n, V(He, {
+		}), u), d.$$click = () => i().backToStudio(), G(n, H(He, {
 			get active() {
 				return t.screen === "review";
 			},
@@ -2531,29 +2547,29 @@ function qt(e) {
 				return t.comparison;
 			},
 			actions: i
-		}), null), K(n, V(Ne, {
+		}), null), G(n, H(Ne, {
 			get view() {
 				return t.project.decision;
 			},
 			actions: () => i().project
-		}), null), K(n, V(Pe, {}), null), x((e) => {
+		}), null), G(n, H(Pe, {}), null), x((e) => {
 			var n = t.viewerLink, r = !t.viewerLink, i = t.screen !== "connecting", a = t.screen !== "review" || !t.hasStudio;
-			return n !== e.e && G(s, "href", e.e = n), r !== e.t && (s.hidden = e.t = r), i !== e.a && (c.hidden = e.a = i), a !== e.o && (d.hidden = e.o = a), e;
+			return n !== e.e && W(s, "href", e.e = n), r !== e.t && (s.hidden = e.t = r), i !== e.a && (c.hidden = e.a = i), a !== e.o && (d.hidden = e.o = a), e;
 		}, {
 			e: void 0,
 			t: void 0,
 			a: void 0,
 			o: void 0
 		}), n;
-	})(), V(Fe, {
+	})(), H(Fe, {
 		get view() {
 			return t.summary;
 		},
 		actions: i
 	})];
 }
-var Jt = document.querySelector("#app");
-Jt && xe(() => V(qt, { get examplePhoto() {
-	return Jt.dataset.examplePhoto ?? "";
-} }), Jt), W(["click"]);
-export { qt as ReviewApp };
+var Qt = document.querySelector("#app");
+Qt && xe(() => H(Zt, { get examplePhoto() {
+	return Qt.dataset.examplePhoto ?? "";
+} }), Qt), Se(["click"]);
+export { Zt as ReviewApp };
