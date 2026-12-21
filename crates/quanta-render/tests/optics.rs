@@ -276,3 +276,89 @@ fn chroma_moire_reduces_color_oscillation_and_retains_weave_and_single_color_edg
         assert_eq!(corrected.pixels[i], base.pixels[i]);
     }
 }
+
+#[test]
+fn highlight_diffusion_spreads_light_without_blurring_or_tinting_the_source() {
+    let mut pixels = vec![[0.08, 0.09, 0.10, 1.0]; 31 * 15];
+    let center = 7 * 31 + 15;
+    pixels[center] = [2.0, 1.6, 1.1, 1.0];
+    pixels[center + 2] = [1.0, 0.5, 0.0, 0.0];
+    let image = raster(31, 15, pixels);
+    let base = develop(&image, &[]);
+    let apply = |params| develop(&image, &[edit("highlight_diffusion", 1, params)]);
+    let neutral = apply(json!({"sigma": 1.0, "strength": 1.0}));
+    let warm = apply(json!({"sigma": 1.0, "strength": 1.0, "warmth": 0.7}));
+
+    assert_eq!(neutral.pixels[center], base.pixels[center]);
+    assert_eq!(warm.pixels[center], base.pixels[center]);
+    assert_eq!(warm.pixels[center + 2], base.pixels[center + 2]);
+    assert_eq!(warm.pixels[center + 4], base.pixels[center + 4]);
+    let receiver = center - 1;
+    let delta = |result: &Rendered, c: usize| result.pixels[receiver][c] - base.pixels[receiver][c];
+    assert!(delta(&neutral, 0) > 0.0);
+    assert!((delta(&neutral, 0) - delta(&neutral, 2)).abs() < 1e-6);
+    assert!(delta(&warm, 0) > delta(&warm, 2));
+    assert!((luma(neutral.pixels[receiver]) - luma(warm.pixels[receiver])).abs() < 1e-6);
+    assert_eq!(
+        neutral.pixels,
+        apply(json!({"sigma": 1.0, "strength": 1.0})).pixels
+    );
+    assert_eq!(base.pixels, apply(json!({"sigma": 0.0})).pixels);
+    assert_eq!(base.pixels, apply(json!({"strength": 0.0})).pixels);
+}
+
+#[test]
+fn highlight_diffusion_only_uses_visible_sources_and_respects_the_receiving_mask() {
+    let mut pixels = vec![[0.12, 0.12, 0.12, 1.0]; 11 * 9];
+    let at = |x, y| (y * 11 + x) as usize;
+    pixels[at(5, 4)] = [100.0, 100.0, 100.0, 0.0];
+    let transparent = raster(11, 9, pixels.clone());
+    let edit_op = || {
+        edit(
+            "highlight_diffusion",
+            1,
+            json!({"sigma": 1.0, "strength": 1.0}),
+        )
+    };
+    assert_eq!(
+        develop(&transparent, &[]).pixels,
+        develop(&transparent, &[edit_op()]).pixels
+    );
+    for value in [0.2, 1.6] {
+        let flat = raster(3, 2, vec![[value, value, value, 1.0]; 6]);
+        assert_eq!(
+            develop(&flat, &[]).pixels,
+            develop(&flat, &[edit_op()]).pixels
+        );
+    }
+
+    pixels[at(5, 4)] = [2.0, 2.0, 2.0, 1.0];
+    let image = raster(11, 9, pixels);
+    let base = develop(&image, &[]);
+    let mask = create_mask(
+        &base.frame,
+        MaskKind::Rectangle {
+            x: 6.0,
+            y: 4.0,
+            width: 1.0,
+            height: 1.0,
+            feather: 0.0,
+        },
+    )
+    .unwrap();
+    let Edit::Insert { mut node, after } = edit_op() else {
+        unreachable!()
+    };
+    node.mask = Some(mask.id.clone());
+    let result = develop_masked(
+        &image,
+        &[Edit::Insert { node, after }],
+        &BTreeMap::from([(mask.id.clone(), mask)]),
+    );
+    assert!(result.pixels[at(6, 4)][0] > base.pixels[at(6, 4)][0]);
+    for (i, pixel) in result.pixels.iter().enumerate() {
+        if i != at(6, 4) {
+            assert_eq!(pixel, &base.pixels[i]);
+        }
+    }
+}

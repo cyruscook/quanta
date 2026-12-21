@@ -11,6 +11,7 @@ mod frequency_heal;
 mod geometry;
 mod grain;
 mod graph;
+mod highlight_diffusion;
 mod masks;
 mod measure;
 mod optical_artifacts;
@@ -61,6 +62,7 @@ pub use detail::detail_scratch_bytes;
 pub use frequency_heal::frequency_heal_scratch_bytes;
 pub use geometry::{point_from_source, point_to_source};
 pub use graph::{ExecutionGraph, GraphInput, GraphNode, KernelClass};
+pub use highlight_diffusion::scratch_bytes as highlight_diffusion_scratch_bytes;
 pub use masks::{MaskResources, RasterCoverage, RasterSource, create_mask};
 pub use measure::{
     BlackMeasurement, ChannelMeasurement, Comparison, ComparisonChannel, MeasureSpec, MeasureStage,

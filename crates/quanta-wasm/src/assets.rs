@@ -168,6 +168,16 @@ impl<'a> Dependencies<'a> {
                     self.neighborhood_scratch_bytes = self.neighborhood_scratch_bytes.max(bytes);
                     0
                 }
+                "highlight_diffusion" => {
+                    let source = &recipe.source.interpretation;
+                    let bytes = quanta_render::highlight_diffusion_scratch_bytes(
+                        node,
+                        source.width,
+                        source.height,
+                    );
+                    self.neighborhood_scratch_bytes = self.neighborhood_scratch_bytes.max(bytes);
+                    0
+                }
                 "mask_to_alpha" => {
                     let source = &recipe.source.interpretation;
                     self.neighborhood_scratch_bytes =
