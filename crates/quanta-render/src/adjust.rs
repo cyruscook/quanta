@@ -31,6 +31,9 @@ pub(crate) fn apply(
             crate::detail::adjust_detail(node, pixels, width, height, coverage)
         }
         "blur" => blur(node, pixels, width, height, coverage),
+        "highlight_diffusion" => {
+            crate::highlight_diffusion::apply(node, pixels, width, height, coverage)
+        }
         "clone" | "heal" => retouch(node, pixels, width, height, sample, coverage),
         _ => {
             if let Some(adjustment) = PointAdjustment::new(node)? {

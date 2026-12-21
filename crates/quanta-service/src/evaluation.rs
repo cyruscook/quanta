@@ -603,6 +603,11 @@ impl Dependencies<'_> {
                     interpretation.height,
                 ),
                 "blur" => blur_scratch_bytes(node, interpretation.width, interpretation.height),
+                "highlight_diffusion" => quanta_render::highlight_diffusion_scratch_bytes(
+                    node,
+                    interpretation.width,
+                    interpretation.height,
+                ),
                 "mask_to_alpha" => quanta_render::cutout_scratch_bytes(
                     node,
                     interpretation.width,

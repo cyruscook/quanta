@@ -18330,6 +18330,113 @@
       "version": 2
     },
     {
+      "description": "Spread light from bright areas into nearby darker pixels without blurring source detail. Use neutral diffusion for optical softness or warm diffusion for subtle halation.",
+      "domains": [
+        "display_referred",
+        "scene_linear",
+        "raw"
+      ],
+      "neighborhood": "Gaussian support within three sigma in full-resolution source pixels on each axis; mask limits the receiving pixels",
+      "parameters": [
+        {
+          "default": 0.2,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "name": "strength",
+          "required": false,
+          "type": "number",
+          "units": "blend fraction"
+        },
+        {
+          "default": 0.65,
+          "maximum": 16.0,
+          "minimum": 0.0,
+          "name": "threshold",
+          "required": false,
+          "type": "number",
+          "units": "linear working luminance"
+        },
+        {
+          "default": 3,
+          "maximum": 32.0,
+          "minimum": 0.0,
+          "name": "sigma",
+          "required": false,
+          "type": "number",
+          "units": "full-resolution source pixels"
+        },
+        {
+          "default": 0,
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "name": "warmth",
+          "required": false,
+          "type": "number",
+          "units": "cool (-1) to warm (+1); zero is neutral"
+        }
+      ],
+      "signal_contracts": [
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "display",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "display_referred"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "scene_linear"
+        },
+        {
+          "grid": "source",
+          "input": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "output": {
+            "alpha": "straight",
+            "intent": "scene",
+            "primaries": "srgb",
+            "transfer": "linear",
+            "white_point": "D65"
+          },
+          "source_domain": "raw"
+        }
+      ],
+      "stage": "detail",
+      "supports_mask": true,
+      "type": "highlight_diffusion",
+      "version": 1
+    },
+    {
       "description": "Estimate clipped camera channels from the mean of the unclipped white-balanced channels before converting to working RGB.",
       "domains": [
         "raw"

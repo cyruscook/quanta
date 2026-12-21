@@ -234,6 +234,7 @@ pub fn operation_schema_for_renderer(
         | "remove"
         | "repair"
         | "mask_to_alpha"
+        | "highlight_diffusion"
         | "film_grain"
         | "rgb_matrix"
         | "hue_grade"

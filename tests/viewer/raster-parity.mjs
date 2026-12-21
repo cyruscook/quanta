@@ -157,6 +157,7 @@ async function checkPhotographicEdits() {
       edit('denoise', 2, { luminance: 0.4, chroma: 0.6 }),
       edit('texture', 1, { amount: 0.25 }),
       edit('local_contrast', 1, { amount: -0.25 }),
+      edit('highlight_diffusion', 1, { threshold: 0.1, sigma: 2, warmth: 0.4 }),
     ],
   });
   const native = cli(binary, 'render', { document, revision: revision.id });
