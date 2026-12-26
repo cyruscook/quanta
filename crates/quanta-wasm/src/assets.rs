@@ -75,7 +75,7 @@ pub(super) struct Dependencies<'a> {
     mask_guides: BTreeSet<String>,
     luminance: BTreeSet<String>,
     selection_planes: u64,
-    refinement: bool,
+    selection_scratch_bytes_per_pixel: u64,
     retouch: BTreeSet<(String, String)>,
     scratch_bytes_per_pixel: u64,
     fixed_scratch_bytes: u64,
@@ -106,7 +106,7 @@ impl<'a> Dependencies<'a> {
             mask_guides: BTreeSet::new(),
             luminance: BTreeSet::new(),
             selection_planes: 0,
-            refinement: false,
+            selection_scratch_bytes_per_pixel: 0,
             retouch: BTreeSet::new(),
             scratch_bytes_per_pixel: 0,
             fixed_scratch_bytes: 0,
@@ -308,7 +308,9 @@ impl<'a> Dependencies<'a> {
                 .insert(self.manifest.revisions[revision].recipe_digest.clone());
         }
         self.selection_planes += u64::from(mask.kind.has_selection_plane());
-        self.refinement |= matches!(mask.kind, MaskKind::Refine { .. });
+        self.selection_scratch_bytes_per_pixel = self
+            .selection_scratch_bytes_per_pixel
+            .max(quanta_render::selection_scratch_bytes_per_pixel(&mask.kind));
         if let MaskKind::Raster {
             digest,
             width,
@@ -386,9 +388,7 @@ impl<'a> Dependencies<'a> {
         } else {
             0
         };
-        let selection_scratch = source_pixels
-            * quanta_render::SELECTION_SCRATCH_BYTES_PER_PIXEL
-            * u64::from(self.refinement);
+        let selection_scratch = source_pixels * self.selection_scratch_bytes_per_pixel;
         let develop_peak = if coverage_only && self.mask_guides.is_empty() {
             selection_scratch
         } else {

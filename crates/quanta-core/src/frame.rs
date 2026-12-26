@@ -84,6 +84,23 @@ pub enum MaskKind {
         #[serde(default)]
         feather: f64,
     },
+    /// Elliptical falloff from full coverage at the center to zero at the outer radii.
+    RadialGradient {
+        #[schemars(range(min = 1, max = 1))]
+        version: u32,
+        /// Center [x, y] on the observed image in continuous frame pixels.
+        center: [f64; 2],
+        /// Positive outer radii [rx, ry] in frame pixels. May extend past the image.
+        radii: [f64; 2],
+        /// Clockwise rotation around the center, in degrees.
+        #[serde(default)]
+        #[schemars(range(min = -360.0, max = 360.0))]
+        rotation_degrees: f64,
+        /// Fraction of each radius over which coverage fades smoothly inward from the edge. Zero gives a hard edge.
+        #[schemars(range(min = 0.0, max = 1.0))]
+        feather: f64,
+    },
+    /// Linear ramp from zero coverage at start to full coverage at end, clamped beyond both.
     Gradient {
         /// Gradient start point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from end.
         start: [f64; 2],
@@ -135,6 +152,22 @@ pub enum MaskKind {
         #[schemars(range(max = 8))]
         edge_radius: u32,
     },
+    /// Soften a retained mask, optionally invert coverage, then scale its strength.
+    Adjust {
+        #[schemars(range(min = 1, max = 1))]
+        version: u32,
+        mask: String,
+        /// Softening radius in full-resolution source pixels. Zero preserves the original edge.
+        #[serde(default)]
+        #[schemars(range(max = 256))]
+        feather: u32,
+        #[serde(default)]
+        invert: bool,
+        /// Final coverage multiplier, including for inverted selections.
+        #[serde(default = "full_opacity")]
+        #[schemars(range(min = 0.0, max = 1.0))]
+        opacity: f64,
+    },
     Combine {
         operation: MaskOperation,
         left: String,
@@ -147,6 +180,10 @@ pub enum MaskKind {
     },
 }
 
+fn full_opacity() -> f64 {
+    1.0
+}
+
 impl MaskKind {
     pub fn child_masks(&self) -> impl Iterator<Item = (&'static str, &str)> {
         match self {
@@ -154,7 +191,9 @@ impl MaskKind {
                 Some(("left", left.as_str())),
                 Some(("right", right.as_str())),
             ],
-            Self::Refine { mask, .. } => [Some(("mask", mask.as_str())), None],
+            Self::Refine { mask, .. } | Self::Adjust { mask, .. } => {
+                [Some(("mask", mask.as_str())), None]
+            }
             _ => [None, None],
         }
         .into_iter()
@@ -170,7 +209,10 @@ impl MaskKind {
     }
 
     pub fn has_selection_plane(&self) -> bool {
-        matches!(self, Self::SampledColor { .. } | Self::Refine { .. })
+        matches!(
+            self,
+            Self::SampledColor { .. } | Self::Refine { .. } | Self::Adjust { feather: 1.., .. }
+        )
     }
 
     pub fn upstream_revision(&self) -> Option<&str> {

@@ -667,8 +667,10 @@ pub(crate) fn validate(manifest: &Manifest, path: &Path) -> Result<()> {
         {
             return Err(invalid("Invalid mask identity, geometry or frame"));
         }
-        if mask.kind.has_selection_plane()
-            && mask.kind.upstream_revision() != Some(frame.revision.as_str())
+        if matches!(
+            mask.kind,
+            MaskKind::SampledColor { .. } | MaskKind::Refine { .. }
+        ) && mask.kind.upstream_revision() != Some(frame.revision.as_str())
         {
             return Err(invalid(
                 "Selection mask revision differs from its observation frame",

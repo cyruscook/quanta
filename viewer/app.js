@@ -1,3 +1,4 @@
+import { defaultGradient, drawGuides, handles, hitHandle, moveHandle } from "./mask-guides.js";
 import { ProjectStorage } from "./storage.js";
 import { RenderClient, drawFrame } from "./render-client.js";
 import { readReviewLink } from "./review-link.js";
@@ -1563,6 +1564,11 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
     canvas.style.width = `${canvas.width * scale}px`;
     canvas.style.height = `${canvas.height * scale}px`;
     const context = canvas.getContext("2d");
+    if (session.maskImage && session.maskView === "coverage") return;
+    if (session.gradient) {
+      drawGuides(context, session.gradient, scale);
+      return;
+    }
     for (const { point: [x, y], include } of session.points) {
       context.beginPath();
       context.arc(x, y, 5 / scale, 0, Math.PI * 2);
@@ -1582,8 +1588,11 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
 
   function updateSelection(session) {
     if (selectionSession !== session) return;
-    byId("selection-preview").disabled = session.busy || !session.points.some(({ include }) => include);
-    byId("selection-undo").disabled = session.busy || !session.points.length;
+    for (const control of [maskTool, maskView, opacity, feather, invert, byId("selection-mode")]) {
+      control.disabled = session.busy || !session.image;
+    }
+    byId("selection-preview").disabled = session.busy || !(session.gradient || session.points.some(({ include }) => include));
+    byId("selection-undo").disabled = session.busy || !(session.gradient || session.points.length);
     byId("selection-apply").disabled = session.busy || !session.mask;
     paintSelection(session);
   }
@@ -1604,6 +1613,53 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
 
   const selectionDialog = byId("selection-dialog");
   const selectionCanvas = byId("selection-canvas");
+  const maskTool = byId("selection-tool");
+  const maskView = byId("selection-view");
+  const opacity = byId("selection-opacity");
+  const feather = byId("selection-feather");
+  const invert = byId("selection-invert");
+  const subjectInstructions = byId("selection-instructions").textContent;
+
+  function configureTool(session) {
+    const subject = maskTool.value === "subject";
+    const radial = maskTool.value === "radial_gradient";
+    session.gradient = subject ? null : defaultGradient(maskTool.value, session.image.width, session.image.height);
+    session.handle = 0;
+    session.drag = null;
+    byId("selection-point-tools").hidden = !subject;
+    write("selection-undo", subject ? "Undo point" : "Reset gradient");
+    byId("selection-softness").hidden = !subject && !radial;
+    selectionCanvas.style.touchAction = subject ? "auto" : "none";
+    selectionCanvas.setAttribute("aria-label", subject ? "Place selection points" : "Adjust gradient handles");
+    feather.max = radial ? "100" : "256";
+    feather.value = radial ? String(Math.round(session.gradient.feather * 100)) : "0";
+    const guide = radial ? "Drag the center to move, the side to rotate and resize, or the bottom to change height."
+      : "Drag the endpoints from zero to full coverage. Drag the middle to move the gradient.";
+    write("selection-instructions", subject ? subjectInstructions : guide + " Space cycles handles. Arrow keys move them.");
+    maskChanged(session);
+  }
+
+  function maskChanged(session) {
+    opacity.nextElementSibling.textContent = opacity.value + "%";
+    const radial = session.gradient?.type === "radial_gradient";
+    if (radial) session.gradient.feather = feather.valueAsNumber / 100;
+    feather.nextElementSibling.textContent = feather.value + (radial ? "%" : " px");
+    session.maskImage = undefined;
+    session.mask = undefined;
+    write("selection-status", session.gradient ? "Preview to check coverage." :
+      `${session.points.length} selection ${session.points.length === 1 ? "point" : "points"}`);
+    updateSelection(session);
+  }
+
+  maskTool.addEventListener("change", () => configureTool(selectionSession));
+  maskView.addEventListener("change", () => {
+    const session = selectionSession;
+    if (session?.mask) void selectionAction(session, options => showMask(session, session.mask, options));
+  });
+  for (const control of [opacity, feather, invert]) {
+    control.addEventListener("input", () => maskChanged(selectionSession));
+  }
+
   new ResizeObserver(() => { if (selectionDialog.open) paintSelection(selectionSession); }).observe(selectionCanvas.parentElement);
   byId("show-selection").addEventListener("click", () => {
     if (selectionDialog.open || !state.selected || state.project?.mode !== "managed") return;
@@ -1614,6 +1670,11 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
     selectionSession = session;
     selectionCanvas.hidden = true;
     byId("selection-mode").value = "include";
+    maskTool.value = "subject";
+    maskView.value = "overlay";
+    opacity.value = "100";
+    invert.checked = false;
+    configureTool(session);
     write("selection-status", "Preparing the photograph…");
     selectionDialog.showModal();
     void selectionAction(session, async (options) => {
@@ -1637,22 +1698,42 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
     selectionSession = undefined;
   });
 
-  function pointsChanged(session) {
-    session.maskImage = undefined;
-    session.mask = undefined;
-    write("selection-status", `${session.points.length} selection ${session.points.length === 1 ? "point" : "points"}`);
-    updateSelection(session);
+  function gradientPoint(event) {
+    const bounds = selectionCanvas.getBoundingClientRect();
+    return [(event.clientX - bounds.left) * selectionCanvas.width / bounds.width,
+      (event.clientY - bounds.top) * selectionCanvas.height / bounds.height];
   }
+
+  selectionCanvas.addEventListener("pointerdown", (event) => {
+    const session = selectionSession;
+    if (!session?.gradient || session.busy || (session.maskImage && session.maskView === "coverage") || event.button !== 0 || !event.isPrimary) return;
+    const scale = selectionCanvas.getBoundingClientRect().width / selectionCanvas.width;
+    const name = hitHandle(session.gradient, gradientPoint(event), scale);
+    if (!name) return;
+    session.drag = { name, id: event.pointerId };
+    selectionCanvas.setPointerCapture(event.pointerId);
+  });
+  selectionCanvas.addEventListener("lostpointercapture", () => {
+    if (selectionSession) selectionSession.drag = null;
+  });
+  selectionCanvas.addEventListener("pointermove", (event) => {
+    const session = selectionSession;
+    if (session?.drag?.id !== event.pointerId || session.busy) return;
+    session.gradient = moveHandle(session.gradient, session.drag.name, gradientPoint(event),
+      session.image.width, session.image.height);
+    maskChanged(session);
+  });
 
   function addSelectionPoint(session) {
     if (session.points.length >= 64) return;
     session.points.push({ point: session.cursor.slice(), include: byId("selection-mode").value === "include" });
-    pointsChanged(session);
+    session.subjectMask = undefined;
+    maskChanged(session);
   }
 
   selectionCanvas.addEventListener("click", (event) => {
     const session = selectionSession;
-    if (!session?.image || session.busy) return;
+    if (!session?.image || session.busy || session.gradient) return;
     const bounds = selectionCanvas.getBoundingClientRect();
     session.showCursor = false;
     session.cursor = [Math.max(0, Math.min(session.image.width - 1, (event.clientX - bounds.left) * session.image.width / bounds.width)),
@@ -1662,6 +1743,21 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
   selectionCanvas.addEventListener("keydown", (event) => {
     const session = selectionSession;
     if (!session?.image || session.busy) return;
+    if (session.gradient) {
+      const items = handles(session.gradient);
+      if (event.key === " ") {
+        session.handle = (session.handle + 1) % items.length;
+      } else if (Object.hasOwn(panKeys, event.key)) {
+        const { name, point } = items[session.handle];
+        const step = event.shiftKey ? 10 : 1;
+        const next = point.map((v, i) => v - step * Math.sign(panKeys[event.key][i]));
+        session.gradient = moveHandle(session.gradient, name, next, session.image.width, session.image.height);
+        maskChanged(session);
+      } else return;
+      write("selection-status", "Active handle — " + items[session.handle].name);
+      event.preventDefault();
+      return;
+    }
     if (Object.hasOwn(panKeys, event.key)) {
       const [dx, dy] = panKeys[event.key];
       const step = event.shiftKey ? 1 : Math.max(1, Math.round(session.image.width / 80));
@@ -1676,25 +1772,44 @@ export function startViewer(setView, indexedDB = globalThis.indexedDB) {
   });
   byId("selection-undo").addEventListener("click", () => {
     const session = selectionSession;
+    if (session.gradient) return configureTool(session);
     session.points.pop();
-    pointsChanged(session);
+    session.subjectMask = undefined;
+    maskChanged(session);
   });
+  async function showMask(session, mask, options) {
+    const view = maskView.value;
+    const image = await renderer.render(session.revision, { ...session.settings, [view]: mask }, options);
+    if (selectionSession !== session) return;
+    session.maskView = view;
+    session.maskImage = image;
+    session.mask = mask;
+    write("selection-status", "Mask ready. Adjust exposure or refine the selection.");
+  }
+
   byId("selection-preview").addEventListener("click", () => {
     const session = selectionSession;
     void selectionAction(session, async (options) => {
       write("selection-status", "Computing selection…");
-      const { result } = await author.run("segment", {
-        document: session.document, revision: session.revision, frame: session.frame,
-        model: "cpu-point-v2", idempotency_key: crypto.randomUUID(),
-        positive_points: session.points.filter(({ include }) => include).map(({ point }) => point),
-        negative_points: session.points.filter(({ include }) => !include).map(({ point }) => point),
-      }, options);
-      const [mask] = result.mask_ids;
-      const image = await renderer.render(session.revision, { ...session.settings, overlay: mask }, options);
-      if (selectionSession !== session) return;
-      session.maskImage = image;
-      session.mask = mask;
-      write("selection-status", "Mask ready. Add or undo points to refine it.");
+      const createMask = async geometry => (await author.run("mask", {
+        document: session.document, frame: session.frame, geometry,
+      }, options)).result.mask.id;
+      if (!session.gradient && !session.subjectMask) {
+        const { result } = await author.run("segment", {
+          document: session.document, revision: session.revision, frame: session.frame,
+          model: "cpu-point-v2", idempotency_key: crypto.randomUUID(),
+          positive_points: session.points.filter(({ include }) => include).map(({ point }) => point),
+          negative_points: session.points.filter(({ include }) => !include).map(({ point }) => point),
+        }, options);
+        session.subjectMask = result.mask_ids[0];
+      }
+      let mask = session.gradient ? await createMask(session.gradient) : session.subjectMask;
+      const radius = session.gradient ? 0 : feather.valueAsNumber;
+      if (radius || invert.checked || opacity.valueAsNumber !== 100) {
+        mask = await createMask({ type: "adjust", version: 1, mask, feather: radius,
+          invert: invert.checked, opacity: opacity.valueAsNumber / 100 });
+      }
+      await showMask(session, mask, options);
     });
   });
   byId("selection-form").addEventListener("submit", (event) => {

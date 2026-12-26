@@ -301,6 +301,22 @@ impl<'a> Compiler<'a> {
         let mut inputs = Vec::new();
         let mut kind = mask.kind.clone();
         match &mut kind {
+            MaskKind::RadialGradient {
+                version,
+                center,
+                radii,
+                rotation_degrees,
+                feather,
+            } => {
+                crate::masks::validate_radial_gradient(
+                    *version,
+                    *center,
+                    *radii,
+                    *rotation_degrees,
+                    *feather,
+                )
+                .map_err(|error| error.detail("mask", id))?;
+            }
             MaskKind::Combine { left, right, .. } => {
                 for (role, child) in [("left", left), ("right", right)] {
                     inputs.push(input(role, &self.mask(child)?));
@@ -328,6 +344,18 @@ impl<'a> Compiler<'a> {
                 let upstream = self.revision(upstream_revision, RetainedRole::Mask(id))?;
                 inputs.push(input("color_samples", &upstream));
                 upstream_revision.clear();
+            }
+            MaskKind::Adjust {
+                version,
+                mask,
+                feather,
+                opacity,
+                ..
+            } => {
+                crate::masks::validate_adjust(*version, mask, *feather, *opacity)
+                    .map_err(|error| error.detail("mask", id))?;
+                inputs.push(input("mask", &self.mask(mask)?));
+                mask.clear();
             }
             MaskKind::Refine {
                 version,
@@ -359,6 +387,7 @@ impl<'a> Compiler<'a> {
         }
         let (kernel, operation) = match &kind {
             MaskKind::SampledColor { .. } => (KernelClass::Coverage, "sampled_color"),
+            MaskKind::Adjust { feather: 1.., .. } => (KernelClass::Neighborhood, "feather_mask"),
             MaskKind::Refine { .. } => (KernelClass::Neighborhood, "refine_mask"),
             _ => (KernelClass::Coverage, "mask"),
         };

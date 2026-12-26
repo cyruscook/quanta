@@ -146,7 +146,13 @@ async function checkPhotographicEdits() {
   });
   const refined = mask({ type: 'refine', version: 1, mask: color, upstream_revision: head, edge_radius: 2 });
   const spatial = mask({ type: 'rectangle', x: 12, y: 12, width: 488, height: 40, feather: 1 });
-  const selection = mask({ type: 'combine', operation: 'intersection', left: refined, right: spatial });
+  const local = mask({ type: 'combine', operation: 'intersection', left: refined, right: spatial });
+  const radial = mask({
+    type: 'radial_gradient', version: 1, center: [180.5, 32.5], radii: [64, 26], rotation_degrees: 13, feather: 0.5,
+  });
+  const outside = mask({ type: 'adjust', version: 1, mask: radial, invert: true });
+  const unprotected = mask({ type: 'combine', operation: 'intersection', left: local, right: outside });
+  const selection = mask({ type: 'adjust', version: 1, mask: unprotected, feather: 2, opacity: 0.75 });
   const edit = (type, version, params) => ({
     action: 'insert', node: { id: type, type, version, params, mask: selection },
   });
@@ -168,6 +174,7 @@ async function checkPhotographicEdits() {
   const after = await decode(native);
   const pixel = (samples, x, y) => samples.slice((y * 512 + x) * 4, (y * 512 + x + 1) * 4);
   assert.notDeepEqual(pixel(after, 64, 32), pixel(before, 64, 32));
+  assert.deepEqual(pixel(after, 180, 32), pixel(before, 180, 32));
   assert.deepEqual(pixel(after, 64, 4), pixel(before, 64, 4));
   assert.deepEqual(pixel(after, 320, 32), pixel(before, 320, 32));
 
@@ -185,7 +192,7 @@ async function checkPhotographicEdits() {
   } finally {
     renderer.free();
   }
-  console.log('Sampled, refined and intersected photographic edits match the native preview');
+  console.log('Sampled, refined, radial and adjusted masks match the native preview');
 }
 
 try {

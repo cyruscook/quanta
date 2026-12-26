@@ -241,3 +241,70 @@ async fn refinement_offsets_in_source_pixels_and_recovers_fractional_translucent
         weights
     );
 }
+
+#[tokio::test]
+async fn radial_adjustments_replay_across_cli_and_mcp_without_changing_the_input() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("portrait.png");
+    let document = directory.path().join("portrait.quanta");
+    RgbImage::from_pixel(33, 33, Rgb([100u8, 100, 100]))
+        .save(&source)
+        .unwrap();
+    let (head, frame) = open(Transport::Cli, &document, &source).await;
+    let radial = mask(
+        Transport::Cli,
+        &document,
+        &frame,
+        json!({
+            "type": "radial_gradient", "version": 1, "center": [16.5, 16.5],
+            "radii": [8, 4], "rotation_degrees": 90, "feather": 0.5
+        }),
+    )
+    .await;
+    let original = coverage(Transport::Mcp, &document, &head, &radial).await;
+    let at = |x: usize, y: usize| y * 33 + x;
+    assert_eq!(original[at(16, 16)], 1.0);
+    assert_eq!(original[at(16, 22)], 0.5);
+    assert_eq!(original[at(20, 16)], 0.0);
+
+    let vignette = json!({
+        "type": "adjust", "version": 1, "mask": radial, "invert": true, "opacity": 0.25
+    });
+    let adjusted = mask(Transport::Mcp, &document, &frame, vignette.clone()).await;
+    let weights = coverage(Transport::Cli, &document, &head, &adjusted).await;
+    for (input, result) in original.iter().zip(weights) {
+        assert!((result - (1.0 - input) * 0.25).abs() < 1e-7);
+    }
+    let mut soft = vignette.clone();
+    soft["feather"] = json!(2);
+    let softened = mask(Transport::Cli, &document, &frame, soft).await;
+    assert_ne!(softened, adjusted);
+    let replay = coverage(Transport::Mcp, &document, &head, &softened).await;
+    assert!(replay[at(20, 16)] > 0.0 && replay[at(20, 16)] < 0.25);
+    assert_eq!(
+        replay,
+        coverage(Transport::Cli, &document, &head, &softened).await
+    );
+    assert_eq!(
+        original,
+        coverage(Transport::Cli, &document, &head, &radial).await
+    );
+
+    for (field, value) in [
+        ("opacity", json!(-0.1)),
+        ("opacity", json!(1.01)),
+        ("feather", json!(257)),
+    ] {
+        let mut invalid = vignette.clone();
+        invalid[field] = value;
+        let reply = Transport::Cli
+            .call(
+                Command::Mask,
+                json!({"document": document, "frame": frame, "geometry": invalid}),
+                &ProcessEnvironment::default(),
+            )
+            .await;
+        assert!(reply.error);
+        assert_eq!(reply.body["error"]["code"], "invalid_parameter");
+    }
+}

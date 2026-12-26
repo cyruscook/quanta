@@ -73,7 +73,7 @@ pub use raw_highlight::scratch_bytes as raw_highlight_scratch_bytes;
 pub use relative_depth::{DepthRange, RelativeDepth};
 pub use remove::{REMOVE_FIXED_SCRATCH_BYTES, REMOVE_SCRATCH_BYTES_PER_PIXEL};
 pub use repair::REPAIR_SCRATCH_BYTES_PER_PIXEL;
-pub use selection::SELECTION_SCRATCH_BYTES_PER_PIXEL;
+pub use selection::{SELECTION_SCRATCH_BYTES_PER_PIXEL, selection_scratch_bytes_per_pixel};
 pub use styled_rgb::StyledRgb;
 pub use tone_equalizer::TONE_EQUALIZER_SCRATCH_BYTES_PER_PIXEL;
 pub use view::{FilmicRgbSettings, GamutMapping, PrintProof, ProofSettings};
@@ -1089,6 +1089,14 @@ impl<'a> Pipeline<'a> {
                 let coverage = selection::sampled_color(mask, &pixels, width, height)
                     .map_err(|error| error.detail("mask", id))?;
                 self.selections.insert(id.to_owned(), coverage);
+            }
+            MaskKind::Adjust { mask, feather, .. } if *feather > 0 => {
+                let evaluator = self.evaluator();
+                let coverage = selection::input_coverage(width, height, |point| {
+                    evaluator.coverage(mask, point)
+                })?;
+                let result = selection::feather(coverage, width as usize, *feather)?;
+                self.selections.insert(id.to_owned(), result);
             }
             MaskKind::Refine {
                 mask,

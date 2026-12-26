@@ -295,13 +295,21 @@ export function Dialogs(props: {
       </dialog>
       <dialog id="selection-dialog" aria-labelledby="selection-heading">
         <header class="dialog-heading">
-          <h2 id="selection-heading">Select subject</h2>
+          <h2 id="selection-heading">Create mask</h2>
           <form method="dialog">
             <button type="submit">Close</button>
           </form>
         </header>
         <div class="dialog-tools">
           <label>
+            Tool
+            <select id="selection-tool">
+              <option value="subject">Subject</option>
+              <option value="gradient">Linear gradient</option>
+              <option value="radial_gradient">Radial gradient</option>
+            </select>
+          </label>
+          <label id="selection-point-tools">
             Click mode{" "}
             <select id="selection-mode">
               <option value="include">Include</option>
@@ -311,6 +319,13 @@ export function Dialogs(props: {
           <button id="selection-undo" type="button" disabled>
             Undo point
           </button>
+          <label>
+            View
+            <select id="selection-view">
+              <option value="overlay">Overlay</option>
+              <option value="coverage">Black &amp; white</option>
+            </select>
+          </label>
           <button id="selection-preview" type="button" disabled>
             Preview mask
           </button>
@@ -322,6 +337,22 @@ export function Dialogs(props: {
             aria-label="Place selection points on the photograph"
             aria-describedby="selection-instructions"
           ></canvas>
+        </div>
+        <div id="selection-controls" class="dialog-tools">
+          <label>
+            Opacity
+            <input id="selection-opacity" type="range" min="0" max="100" value="100" />
+            <output for="selection-opacity">100%</output>
+          </label>
+          <label id="selection-softness">
+            Feather
+            <input id="selection-feather" type="range" min="0" max="256" value="0" />
+            <output for="selection-feather">0 px</output>
+          </label>
+          <label>
+            <input id="selection-invert" type="checkbox" />
+            Invert
+          </label>
         </div>
         <p id="selection-instructions">
           Click to place an include or exclude point. Use the arrow keys and Space to place points

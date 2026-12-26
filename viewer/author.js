@@ -5,7 +5,7 @@ import { modelPackStatus } from './model-packs.js';
 const COMMAND_VERSION = 3;
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024;
 const MAX_PENDING = 16;
-const commands = new Set(['open', 'describe', 'discover', 'render', 'segment', 'grade', 'apply', 'save', 'export', 'backup']);
+const commands = new Set(['open', 'describe', 'discover', 'render', 'mask', 'segment', 'grade', 'apply', 'save', 'export', 'backup']);
 const exportFields = new Set([
   'document', 'revision', 'destination', 'profile', 'gamut_mapping', 'quality', 'format', 'bit_depth', 'jpeg_quality',
   'replace', 'alpha_handling', 'compression', 'metadata',
@@ -94,7 +94,7 @@ export function createAuthoring({ storage, renderer, enabled }) {
     if (project?.mode === 'managed') project = await storage.refresh();
     signal?.throwIfAborted();
     if (command !== 'discover' || request.document != null) checkDocument(project, request);
-    const editable = ['render', 'segment', 'grade', 'apply', 'save'].includes(command);
+    const editable = ['render', 'mask', 'segment', 'grade', 'apply', 'save'].includes(command);
     requireCommand(!editable || project.mode === 'managed', 'read_only_project', 'This command requires a browser project.', 'document');
     if (command === 'open') {
       requireCommand(request.source == null && request.relink !== true, 'invalid_request', 'The managed original is fixed when the project is created.', 'source');

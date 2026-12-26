@@ -9,6 +9,15 @@ use crate::{
 };
 
 pub const SELECTION_SCRATCH_BYTES_PER_PIXEL: u64 = 5;
+
+pub fn selection_scratch_bytes_per_pixel(kind: &MaskKind) -> u64 {
+    match kind {
+        MaskKind::Refine { .. } => SELECTION_SCRATCH_BYTES_PER_PIXEL,
+        MaskKind::Adjust { feather: 1.., .. } => 4,
+        _ => 0,
+    }
+}
+
 const FOREGROUND: u8 = 1;
 const BACKGROUND: u8 = 2;
 
@@ -182,6 +191,67 @@ pub(crate) fn sampled_color(
         }
     }
     Ok(result)
+}
+
+pub(crate) fn feather(mut coverage: Vec<f32>, width: usize, radius: u32) -> QResult<Vec<f32>> {
+    let height = coverage.len() / width;
+    let mut horizontal = coverage_plane(coverage.len())?;
+    // Three nearly equal box radii approximate a Gaussian, with total support
+    // exactly the requested radius. Extend the boundary to avoid dark borders.
+    for pass in 0..3 {
+        let r = ((radius + pass) / 3) as usize;
+        if r == 0 {
+            continue;
+        }
+        for (row, output) in coverage
+            .chunks_exact(width)
+            .zip(horizontal.chunks_exact_mut(width))
+        {
+            box_filter(width, r, |x| row[x], |x, v| output[x] = v);
+        }
+        for x in 0..width {
+            box_filter(
+                height,
+                r,
+                |y| horizontal[y * width + x],
+                |y, v| coverage[y * width + x] = v,
+            );
+        }
+    }
+    Ok(coverage)
+}
+
+fn box_filter(
+    length: usize,
+    radius: usize,
+    input: impl Fn(usize) -> f32,
+    mut output: impl FnMut(usize, f32),
+) {
+    let last = length - 1;
+    let scale = 1.0 / (2 * radius + 1) as f64;
+    let mut sum = f64::from(input(0)) * (radius + 1) as f64
+        + f64::from(input(last)) * radius.saturating_sub(last) as f64;
+    // Repair uses exact zero to identify donors. Reset rounding residue
+    // as soon as the last positive sample leaves the window.
+    let mut support_end = radius;
+    for i in 1..=radius.min(last) {
+        let value = input(i);
+        sum += f64::from(value);
+        if value > 0.0 {
+            support_end = i + radius;
+        }
+    }
+    output(0, (sum * scale) as f32);
+    for i in 1..length {
+        let entering = input((i + radius).min(last));
+        sum += f64::from(entering) - f64::from(input(i.saturating_sub(radius + 1)));
+        if entering > 0.0 {
+            support_end = i + 2 * radius;
+        } else if i > support_end {
+            sum = 0.0;
+        }
+        output(i, (sum * scale).clamp(0.0, 1.0) as f32);
+    }
 }
 
 pub(crate) fn refine(
@@ -462,4 +532,47 @@ fn difference(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn squared_length(vector: [f64; 3]) -> f64 {
     vector.into_iter().map(|n| n * n).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::feather;
+
+    #[test]
+    fn feather_has_exact_support_and_preserves_interior_energy() {
+        let mut plane = vec![0.0; 11 * 9];
+        plane[4 * 11 + 5] = 1.0;
+        let result = feather(plane, 11, 3).unwrap();
+        // Three radius-one passes convolve [1,1,1]/3 with itself twice.
+        let kernel = [0., 1., 3., 6., 7., 6., 3., 1., 0.];
+        for (index, actual) in result.iter().enumerate() {
+            let x = index % 11;
+            let y = index / 11;
+            let expected = if (1..10).contains(&x) {
+                kernel[x - 1] * kernel[y] / 729.
+            } else {
+                0.
+            };
+            assert!((actual - expected).abs() < 1e-7);
+        }
+    }
+
+    #[test]
+    fn feather_leaves_exact_zero_outside_a_faint_edge() {
+        let result = feather(vec![0., 1., 1.5e-16, 0., 0., 0.], 6, 1).unwrap();
+        assert_eq!(&result[4..], &[0., 0.]);
+    }
+
+    #[test]
+    fn feather_extends_edges_even_on_small_images() {
+        for radius in [1, 2, 4, 17, 256] {
+            for width in [1, 3, 9] {
+                assert_eq!(feather(vec![0.375; 9], width, radius).unwrap(), [0.375; 9]);
+            }
+        }
+        let ramp = feather(vec![0., 0., 1., 1.], 4, 256).unwrap();
+        assert!(ramp.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!((ramp[0] + ramp[3] - 1.).abs() < 1e-6);
+        assert!((ramp[1] + ramp[2] - 1.).abs() < 1e-6);
+    }
 }

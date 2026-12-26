@@ -119,6 +119,16 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             }
             valid_feather(*feather)?;
         }
+        MaskKind::RadialGradient {
+            version,
+            center,
+            radii,
+            rotation_degrees,
+            feather,
+        } => {
+            validate_radial_gradient(*version, *center, *radii, *rotation_degrees, *feather)?;
+            point_to_source(frame, *center).map_err(|error| error.field("center"))?;
+        }
         MaskKind::Gradient { start, end } => {
             for (field, [x, y]) in [("start", *start), ("end", *end)] {
                 if !(0.0..=f64::from(frame.width)).contains(&x)
@@ -211,6 +221,15 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
             crate::selection::validate_refinement(*offset, *edge_radius)?;
             validate_observed_revision(frame, upstream_revision)?;
         }
+        MaskKind::Adjust {
+            version,
+            mask,
+            feather,
+            opacity,
+            ..
+        } => {
+            validate_adjust(*version, mask, *feather, *opacity)?;
+        }
         MaskKind::Combine { left, right, .. } => {
             if left.is_empty() || right.is_empty() {
                 return Err(invalid("kind", "Mask composition requires two mask IDs"));
@@ -257,6 +276,29 @@ pub fn create_mask(frame: &Frame, kind: MaskKind) -> QResult<Mask> {
         geometry: frame.geometry.clone(),
         kind,
     })
+}
+
+pub(crate) fn validate_adjust(version: u32, mask: &str, feather: u32, opacity: f64) -> QResult<()> {
+    crate::selection::validate_version(version)?;
+    if mask.is_empty() {
+        return Err(
+            Error::new("invalid_parameter", "Adjustment requires a retained mask").field("mask"),
+        );
+    }
+    if feather > 256 {
+        return Err(Error::new(
+            "invalid_parameter",
+            "Feather radius cannot exceed 256 source pixels",
+        )
+        .field("feather"));
+    }
+    if !(0.0..=1.0).contains(&opacity) {
+        return Err(
+            Error::new("invalid_parameter", "Opacity must be between zero and one")
+                .field("opacity"),
+        );
+    }
+    Ok(())
 }
 
 fn validate_observed_revision(frame: &Frame, upstream_revision: &str) -> QResult<()> {
@@ -336,6 +378,7 @@ impl MaskEvaluator<'_> {
             MaskKind::Combine { .. }
                 | MaskKind::LuminanceRange { .. }
                 | MaskKind::SampledColor { .. }
+                | MaskKind::Adjust { .. }
                 | MaskKind::Refine { .. }
         ) {
             // These definitions refer directly to source-stage coverage.
@@ -397,6 +440,13 @@ impl MaskEvaluator<'_> {
                 }
                 edge(if inside { distance } else { -distance }, *feather, inside)
             }
+            MaskKind::RadialGradient {
+                center,
+                radii,
+                rotation_degrees,
+                feather,
+                ..
+            } => radial_gradient(p, *center, *radii, *rotation_degrees, *feather),
             MaskKind::Gradient { start, end } => projection(p, *start, *end),
             MaskKind::Brush {
                 points,
@@ -436,6 +486,26 @@ impl MaskEvaluator<'_> {
                 self.height,
                 source,
             )),
+            MaskKind::Adjust {
+                mask,
+                feather,
+                invert,
+                opacity,
+                ..
+            } => {
+                let input = if *feather == 0 {
+                    self.coverage(mask, source)
+                } else {
+                    sample_coverage(
+                        RasterCoverage::Float(&self.selections[id]),
+                        self.width,
+                        self.height,
+                        source,
+                    )
+                };
+                let value = f64::from(input);
+                opacity * if *invert { 1.0 - value } else { value }
+            }
             MaskKind::Combine {
                 operation,
                 left,
@@ -480,6 +550,70 @@ fn polygon_area(points: &[[f64; 2]]) -> f64 {
         .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
         .sum::<f64>()
         / 2.0
+}
+
+pub(crate) fn validate_radial_gradient(
+    version: u32,
+    center: [f64; 2],
+    radii: [f64; 2],
+    degrees: f64,
+    feather: f64,
+) -> QResult<()> {
+    use crate::selection::parameter;
+    crate::selection::validate_version(version)?;
+    if !center.iter().all(|c| c.is_finite() && *c >= 0.0) {
+        return Err(parameter(
+            "center",
+            "Center coordinates must be finite and nonnegative",
+        ));
+    }
+    if !radii.iter().all(|&r| r.is_finite() && r > 0.0) {
+        return Err(parameter(
+            "radii",
+            "Both outer radii must be positive finite frame distances",
+        ));
+    }
+    if !(-360.0..=360.0).contains(&degrees) {
+        return Err(parameter(
+            "rotation_degrees",
+            "Rotation must be in [-360, 360] degrees",
+        ));
+    }
+    if !(0.0..=1.0).contains(&feather) {
+        return Err(parameter(
+            "feather",
+            "Radial feather must be a fraction in [0, 1]",
+        ));
+    }
+    Ok(())
+}
+
+fn radial_gradient(
+    [x, y]: [f64; 2],
+    [cx, cy]: [f64; 2],
+    [rx, ry]: [f64; 2],
+    degrees: f64,
+    feather: f64,
+) -> f64 {
+    let (dx, dy) = (x - cx, y - cy);
+    let (u, v) = match degrees {
+        0.0 | 180.0 | -180.0 | 360.0 | -360.0 => (dx, dy),
+        90.0 | -90.0 | 270.0 | -270.0 => (dy, dx),
+        _ => {
+            let (sin, cos) = libm::sincos(degrees.to_radians());
+            (dx * cos + dy * sin, dy * cos - dx * sin)
+        }
+    };
+    let (u, v) = (u / rx, v / ry);
+    let r2 = u * u + v * v;
+    if feather == 0.0 {
+        return f64::from(u8::from(r2 <= 1.0));
+    }
+    if r2 >= 1.0 {
+        return 0.0;
+    }
+    let t = ((1.0 - r2.sqrt()) / feather).min(1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 fn projection(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {

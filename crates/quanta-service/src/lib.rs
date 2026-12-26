@@ -54,9 +54,9 @@ use std::{
 };
 
 #[cfg(feature = "native")]
-use quanta_core::{Frame, MaskKind, Revision, sha256};
+use quanta_core::{Frame, Revision, sha256};
 #[cfg(feature = "native")]
-use quanta_render::{MeasureStage, OutputProfile, RenderSpec, create_mask};
+use quanta_render::{MeasureStage, OutputProfile, RenderSpec};
 #[cfg(feature = "native")]
 use quanta_store::{Manifest, SourceStorage, Store};
 #[cfg(feature = "native")]
@@ -387,14 +387,15 @@ impl Service {
         let (store, manifest) = self.open_snapshot(&request.document)?;
         let document = store.root().to_path_buf();
         store.verify_source_from(&manifest)?;
-        let mask = store.transact(|manifest| {
-            let frame = manifest.frame(&request.frame)?;
-            validate_mask_geometry(manifest, frame, &request.geometry)?;
-            let mask = create_mask(frame, request.geometry)?;
-            manifest.masks.insert(mask.id.clone(), mask.clone());
-            Ok(mask)
-        })?;
-        Ok(MaskResult { document, mask })
+        store.transact(|manifest| {
+            portable::mask(
+                manifest,
+                MaskRequest {
+                    document,
+                    ..request
+                },
+            )
+        })
     }
 
     pub fn render(&self, request: RenderRequest) -> Result<RenderResult> {
@@ -708,32 +709,4 @@ fn persist_frame(
         return Ok(());
     }
     store.transact(|manifest| record_frame(manifest, frame, settings))
-}
-
-#[cfg(feature = "native")]
-fn validate_mask_geometry(manifest: &Manifest, frame: &Frame, kind: &MaskKind) -> Result<()> {
-    for (role, id) in kind.child_masks() {
-        let field = format!("geometry.{role}");
-        let mask = manifest.mask(id).map_err(|error| error.field(&field))?;
-        if mask.source_fingerprint != frame.source_fingerprint {
-            return Err(
-                Error::new("mask_source_mismatch", "Mask belongs to another source")
-                    .field(field)
-                    .detail("mask_id", id),
-            );
-        }
-    }
-    if let Some(upstream_revision) = kind.upstream_revision() {
-        manifest
-            .revision(upstream_revision)
-            .map_err(|error| error.field("geometry.upstream_revision"))?;
-    }
-    if matches!(kind, MaskKind::Raster { .. }) {
-        return Err(Error::new(
-            "invalid_request",
-            "Raster coverage is materialized by segment",
-        )
-        .field("geometry.type"));
-    }
-    Ok(())
 }

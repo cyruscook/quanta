@@ -205,7 +205,7 @@ impl Service {
             retained: BTreeSet::new(),
             luminance_guides: BTreeSet::new(),
             selection_planes: 0,
-            refinement: false,
+            selection_scratch_bytes_per_pixel: 0,
             visited_masks: BTreeSet::new(),
             recipes: BTreeMap::new(),
         };
@@ -548,7 +548,7 @@ struct Dependencies<'a> {
     retained: BTreeSet<String>,
     luminance_guides: BTreeSet<String>,
     selection_planes: u64,
-    refinement: bool,
+    selection_scratch_bytes_per_pixel: u64,
     visited_masks: BTreeSet<String>,
     recipes: BTreeMap<String, Recipe>,
 }
@@ -640,9 +640,7 @@ impl Dependencies<'_> {
         };
         let selection = (source_pixels * 4)
             .saturating_mul(self.selection_planes + self.luminance_guides.len() as u64);
-        let selection_scratch = source_pixels
-            * quanta_render::SELECTION_SCRATCH_BYTES_PER_PIXEL
-            * u64::from(self.refinement);
+        let selection_scratch = source_pixels * self.selection_scratch_bytes_per_pixel;
         let develop = if settings.coverage.is_none()
             || !self.retained.is_empty()
             || matches!(work, Work::InspectDehaze)
@@ -785,7 +783,9 @@ impl Dependencies<'_> {
             self.add_revision(revision, depth + 1)?;
         }
         self.selection_planes += u64::from(mask.kind.has_selection_plane());
-        self.refinement |= matches!(mask.kind, MaskKind::Refine { .. });
+        self.selection_scratch_bytes_per_pixel = self
+            .selection_scratch_bytes_per_pixel
+            .max(quanta_render::selection_scratch_bytes_per_pixel(&mask.kind));
         if let MaskKind::Raster {
             digest,
             width,

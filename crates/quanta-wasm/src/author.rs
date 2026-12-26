@@ -291,6 +291,10 @@ fn project_command(
             let request: DiscoverRequest = parse_request(Command::Discover, request_json)?;
             return encode_reply(portable::discover(Some(&manifest), request)?, None, None);
         }
+        "mask" => serde_json::to_value(portable::mask(
+            &mut manifest,
+            parse_request(Command::Mask, request_json)?,
+        )?),
         "apply" => serde_json::to_value(portable::apply(
             &mut manifest,
             parse_request::<ApplyRequest>(Command::Apply, request_json)?,

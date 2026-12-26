@@ -2318,6 +2318,67 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Elliptical falloff from full coverage at the center to zero at the outer radii.",
+                "properties": {
+                  "center": {
+                    "description": "Center [x, y] on the observed image in continuous frame pixels.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "feather": {
+                    "description": "Fraction of each radius over which coverage fades smoothly inward from the edge. Zero gives a hard edge.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "radii": {
+                    "description": "Positive outer radii [rx, ry] in frame pixels. May extend past the image.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "rotation_degrees": {
+                    "default": 0.0,
+                    "description": "Clockwise rotation around the center, in degrees.",
+                    "format": "double",
+                    "maximum": 360.0,
+                    "minimum": -360.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "radial_gradient",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "center",
+                  "radii",
+                  "rotation_degrees",
+                  "feather"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Linear ramp from zero coverage at start to full coverage at end, clamped beyond both.",
                 "properties": {
                   "end": {
                     "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
@@ -2534,6 +2595,54 @@
                   "upstream_revision",
                   "offset",
                   "edge_radius"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Soften a retained mask, optionally invert coverage, then scale its strength.",
+                "properties": {
+                  "feather": {
+                    "default": 0,
+                    "description": "Softening radius in full-resolution source pixels. Zero preserves the original edge.",
+                    "format": "uint32",
+                    "maximum": 256,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "invert": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "description": "Final coverage multiplier, including for inverted selections.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "adjust",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask",
+                  "feather",
+                  "invert",
+                  "opacity"
                 ],
                 "type": "object"
               },
@@ -6525,6 +6634,66 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Elliptical falloff from full coverage at the center to zero at the outer radii.",
+                "properties": {
+                  "center": {
+                    "description": "Center [x, y] on the observed image in continuous frame pixels.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "feather": {
+                    "description": "Fraction of each radius over which coverage fades smoothly inward from the edge. Zero gives a hard edge.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "radii": {
+                    "description": "Positive outer radii [rx, ry] in frame pixels. May extend past the image.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "rotation_degrees": {
+                    "default": 0.0,
+                    "description": "Clockwise rotation around the center, in degrees.",
+                    "format": "double",
+                    "maximum": 360.0,
+                    "minimum": -360.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "radial_gradient",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "center",
+                  "radii",
+                  "feather"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Linear ramp from zero coverage at start to full coverage at end, clamped beyond both.",
                 "properties": {
                   "end": {
                     "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
@@ -6735,6 +6904,51 @@
                   "version",
                   "mask",
                   "upstream_revision"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Soften a retained mask, optionally invert coverage, then scale its strength.",
+                "properties": {
+                  "feather": {
+                    "default": 0,
+                    "description": "Softening radius in full-resolution source pixels. Zero preserves the original edge.",
+                    "format": "uint32",
+                    "maximum": 256,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "invert": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "description": "Final coverage multiplier, including for inverted selections.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "adjust",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask"
                 ],
                 "type": "object"
               },
@@ -7198,6 +7412,67 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Elliptical falloff from full coverage at the center to zero at the outer radii.",
+                "properties": {
+                  "center": {
+                    "description": "Center [x, y] on the observed image in continuous frame pixels.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "feather": {
+                    "description": "Fraction of each radius over which coverage fades smoothly inward from the edge. Zero gives a hard edge.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "radii": {
+                    "description": "Positive outer radii [rx, ry] in frame pixels. May extend past the image.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "rotation_degrees": {
+                    "default": 0.0,
+                    "description": "Clockwise rotation around the center, in degrees.",
+                    "format": "double",
+                    "maximum": 360.0,
+                    "minimum": -360.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "radial_gradient",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "center",
+                  "radii",
+                  "rotation_degrees",
+                  "feather"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Linear ramp from zero coverage at start to full coverage at end, clamped beyond both.",
                 "properties": {
                   "end": {
                     "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
@@ -7414,6 +7689,54 @@
                   "upstream_revision",
                   "offset",
                   "edge_radius"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Soften a retained mask, optionally invert coverage, then scale its strength.",
+                "properties": {
+                  "feather": {
+                    "default": 0,
+                    "description": "Softening radius in full-resolution source pixels. Zero preserves the original edge.",
+                    "format": "uint32",
+                    "maximum": 256,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "invert": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "description": "Final coverage multiplier, including for inverted selections.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "adjust",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask",
+                  "feather",
+                  "invert",
+                  "opacity"
                 ],
                 "type": "object"
               },
@@ -9755,6 +10078,67 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Elliptical falloff from full coverage at the center to zero at the outer radii.",
+                "properties": {
+                  "center": {
+                    "description": "Center [x, y] on the observed image in continuous frame pixels.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "feather": {
+                    "description": "Fraction of each radius over which coverage fades smoothly inward from the edge. Zero gives a hard edge.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "radii": {
+                    "description": "Positive outer radii [rx, ry] in frame pixels. May extend past the image.",
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "rotation_degrees": {
+                    "default": 0.0,
+                    "description": "Clockwise rotation around the center, in degrees.",
+                    "format": "double",
+                    "maximum": 360.0,
+                    "minimum": -360.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "radial_gradient",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "center",
+                  "radii",
+                  "rotation_degrees",
+                  "feather"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Linear ramp from zero coverage at start to full coverage at end, clamped beyond both.",
                 "properties": {
                   "end": {
                     "description": "Gradient end point [x, y] in continuous observed-frame pixels. Bounds are inclusive (0 <= x <= frame width, 0 <= y <= frame height). The point must map to the source and differ from start.",
@@ -9971,6 +10355,54 @@
                   "upstream_revision",
                   "offset",
                   "edge_radius"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Soften a retained mask, optionally invert coverage, then scale its strength.",
+                "properties": {
+                  "feather": {
+                    "default": 0,
+                    "description": "Softening radius in full-resolution source pixels. Zero preserves the original edge.",
+                    "format": "uint32",
+                    "maximum": 256,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "invert": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "mask": {
+                    "type": "string"
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "description": "Final coverage multiplier, including for inverted selections.",
+                    "format": "double",
+                    "maximum": 1.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "type": {
+                    "const": "adjust",
+                    "type": "string"
+                  },
+                  "version": {
+                    "format": "uint32",
+                    "maximum": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "version",
+                  "mask",
+                  "feather",
+                  "invert",
+                  "opacity"
                 ],
                 "type": "object"
               },
